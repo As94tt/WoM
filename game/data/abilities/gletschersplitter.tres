@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_area_effect.gd" id="7_erx85"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="8_1cl4r"]
 [ext_resource type="Texture2D" uid="uid://bbet3i1hhu0uy" path="res://assets/ui/icons/abilities/mage/frost/glacier_shard.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/gletschersplitter.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_63k71"]
 script = ExtResource("4_0b2q0")
@@ -43,3 +44,4 @@ is_spell = true
 school = &"frost"
 effects = Array[ExtResource("1_63k71")]([SubResource("Resource_63k71"), SubResource("Resource_0b2q0")])
 highlight_auras = PackedStringArray("eiskalte_praezision")
+vfx = ExtResource("vfx_set")

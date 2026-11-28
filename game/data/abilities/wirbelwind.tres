@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
 [ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="x3"]
 [ext_resource type="Texture2D" uid="uid://de8lsi80mv2td" path="res://assets/ui/icons/abilities/warrior/berserker/whirlwind.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/wirbelwind.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x3")
@@ -26,3 +27,4 @@ school = &"physisch"
 effects = Array[ExtResource("x2")]([SubResource("R1")])
 target_kind = 0
 requires_facing = false
+vfx = ExtResource("vfx_set")

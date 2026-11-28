@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="x3"]
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="x4"]
 [ext_resource type="Texture2D" uid="uid://vy8ru81ddaw6" path="res://assets/ui/icons/abilities/warrior/battle_master/mortal_strike.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/toedlicher_stoss.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x4")
@@ -28,3 +29,4 @@ required_level = 3
 school = &"physisch"
 effects = Array[ExtResource("x2")]([SubResource("R2")])
 starts_auto_attack = true
+vfx = ExtResource("vfx_set")

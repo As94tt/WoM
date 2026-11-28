@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="11_hgbmb"]
 [ext_resource type="Script" path="res://scripts/stats/stat_modifier_data.gd" id="12_ohevk"]
 [ext_resource type="Texture2D" uid="uid://bgm7obfk71cg4" path="res://assets/ui/icons/abilities/mage/frost/ice_shield.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_schild_frost.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_nhq8g"]
 script = ExtResource("3_0jn2r")
@@ -76,3 +77,4 @@ grants_immunities = PackedStringArray()
 procs = Array[ExtResource("9_saum3")]([SubResource("Resource_fjal5")])
 absorb_schools = PackedStringArray()
 logic = SubResource("Resource_ickkl")
+vfx = ExtResource("vfx_set")

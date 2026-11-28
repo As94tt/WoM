@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/flipbooks/dust_burst_4x4_18fps.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+blend = 1
+color_role = 3
+hot_core = 0.15
+alpha = 0.75
+lifetime = 0
+size = 2.97
+scale_curve = 0
+alpha_curve = 3
+anchor = 1
+offset = Vector3(0, 0.6, 0)

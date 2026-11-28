@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_ground_crack.tres" id="3_release_ground_crack"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ground_wave.tres" id="4_impact_ground_wave"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_dust_ring.tres" id="5_impact_dust_ring"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/ground_warning_ring.tres" id="6_ground_warning_ring"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"physisch"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_ground_crack")])
+impact = Array[ExtResource("2_layer")]([ExtResource("4_impact_ground_wave"), ExtResource("5_impact_dust_ring")])
+ground = Array[ExtResource("2_layer")]([ExtResource("6_ground_warning_ring")])
+impact_at = 2
+shake = 0.5

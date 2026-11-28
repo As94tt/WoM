@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_scaling.gd" id="8_cuj1q"]
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_damage_effect.gd" id="9_d0jrf"]
 [ext_resource type="Resource" path="res://data/abilities/brand.tres" id="10_00fpw"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_brand.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_qkeuo"]
 script = ExtResource("3_eci6a")
@@ -39,3 +40,4 @@ tick_effects = Array[ExtResource("2_mepuo")]([SubResource("Resource_mepuo")])
 grants_immunities = PackedStringArray()
 absorb_schools = PackedStringArray()
 logic = SubResource("Resource_qkeuo")
+vfx = ExtResource("vfx_set")

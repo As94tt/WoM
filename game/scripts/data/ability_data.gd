@@ -136,6 +136,11 @@ enum WeaponRequirement { NONE, MELEE, SHIELD, OFFHAND, RANGED }
 ## Auren hat (Proc, z. B. „Meteor sofort wirkbar“).
 @export var highlight_auras: PackedStringArray = []
 
+@export_group("Darstellung")
+## Zaubereffekte (#77): Wirken, Ausbruch, Waffenspur, Flug, Treffer, Boden
+## (VfxSet, res://data/vfx/sets/). Leer = keine Effekte. Reine Darstellung.
+@export var vfx: VfxSet
+
 
 ## Effekte inklusive der durch Talente usw. angehängten (Host).
 func get_effects_for(caster: Unit) -> Array[EffectData]:

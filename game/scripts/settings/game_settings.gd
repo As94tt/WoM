@@ -7,7 +7,8 @@ extends RefCounted
 ##
 ## „Aktionsleisten sperren“ (Spielmenü, #21), die Namensplaketten für
 ## Feinde (V) und Freunde (Shift + V, #31) und „Kampftext anzeigen“
-## (Spielmenü, #34). Spätere Optionen (Optionen-Menü)
+## (Spielmenü, #34) und „Effekte reduzieren“ (Spielmenü, #77). Spätere
+## Optionen (Optionen-Menü)
 ## kommen als weitere Schlüssel dazu.
 
 const PATH := "user://settings.cfg"
@@ -16,6 +17,8 @@ const KEY_ACTION_BARS_LOCKED := "action_bars_locked"
 const KEY_NAMEPLATES_ENEMY := "nameplates_enemy"
 const KEY_NAMEPLATES_FRIENDLY := "nameplates_friendly"
 const KEY_COMBAT_TEXT := "combat_text"
+const SECTION_GRAPHICS := "graphics"
+const KEY_REDUCED_EFFECTS := "reduced_effects"
 
 static var _config: ConfigFile = null
 
@@ -56,6 +59,16 @@ static func is_combat_text_shown() -> bool:
 
 static func set_combat_text_shown(shown: bool) -> void:
 	_write(SECTION_INTERFACE, KEY_COMBAT_TEXT, shown)
+
+
+## Effekte reduzieren (#77): weniger Partikel, keine Nebeneffekte, kein
+## Bildschirmwackeln; Warnflächen bleiben. Standard: aus.
+static func is_effects_reduced() -> bool:
+	return bool(_read(SECTION_GRAPHICS, KEY_REDUCED_EFFECTS, false))
+
+
+static func set_effects_reduced(reduced: bool) -> void:
+	_write(SECTION_GRAPHICS, KEY_REDUCED_EFFECTS, reduced)
 
 
 static func _read(section: String, key: String, fallback: Variant) -> Variant:

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/swing_slash_big.tres" id="3_swing_slash_big"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/swing_slash_second.tres" id="4_swing_slash_second"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_star.tres" id="5_impact_star"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_explosion.tres" id="6_impact_explosion"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_debris.tres" id="7_impact_debris"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/ground_charge_impact.tres" id="8_ground_charge_impact"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"wut"
+swing = Array[ExtResource("2_layer")]([ExtResource("3_swing_slash_big"), ExtResource("4_swing_slash_second")])
+impact = Array[ExtResource("2_layer")]([ExtResource("5_impact_star"), ExtResource("6_impact_explosion"), ExtResource("7_impact_debris")])
+ground = Array[ExtResource("2_layer")]([ExtResource("8_ground_charge_impact")])
+impact_delay = 0.1
+shake = 0.45

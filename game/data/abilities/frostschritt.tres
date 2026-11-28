@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_blink_effect.gd" id="6_1x5re"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="7_k7kyp"]
 [ext_resource type="Texture2D" uid="uid://bgmywamakjfby" path="res://assets/ui/icons/abilities/mage/frost/frost_step.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/frostschritt.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_roc68"]
 script = ExtResource("3_5lvbp")
@@ -39,3 +40,4 @@ school = &"frost"
 effects = Array[ExtResource("1_roc68")]([SubResource("Resource_f01m6"), SubResource("Resource_5lvbp")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

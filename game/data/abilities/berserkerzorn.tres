@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="x3"]
 [ext_resource type="Resource" path="res://data/abilities/raserei.tres" id="x4"]
+[ext_resource type="Resource" path="res://data/vfx/sets/berserkerzorn.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x3")
@@ -29,3 +30,4 @@ school = &"physisch"
 effects = Array[ExtResource("x2")]([SubResource("R1"), SubResource("R2")])
 target_kind = 0
 ignores_gcd = true
+vfx = ExtResource("vfx_set")

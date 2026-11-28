@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/flipbooks/flame_loop_4x4_16fps.png" id="2_tex"]
+[ext_resource type="Texture2D" path="res://assets/vfx/noise/streak_noise_tile.png" id="3_noise"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+color_role = 1
+brightness = 1.1
+hot_core = 0.15
+occlusion = 0.93
+amount = 5
+lifetime = 0.6
+size = 1.215
+velocity = 1.5
+spread = 50
+emission_radius = 0.3
+local_coords = false
+flipbook_loops = 0.8
+noise_strength = 0.45
+noise_scroll = Vector2(0, -1.5)
+noise = ExtResource("3_noise")

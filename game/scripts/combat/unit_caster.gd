@@ -1530,7 +1530,11 @@ func _update_glow() -> void:
 	if _unit == null or not _unit.is_inside_tree():
 		return
 	var info := get_cast_info()
-	if info.is_empty():
+	# Seit #77 zeigen Zaubereffekte an den Händen das Wirken (UnitVfx); die
+	# Hülle bleibt nur für Fähigkeiten ohne eigenen Wirkeffekt.
+	var ability: AbilityData = info.get("ability")
+	if info.is_empty() or (ability != null and ability.vfx != null and not ability.vfx.cast.is_empty() \
+			and Vfx.is_enabled()):
 		if _glow != null:
 			_glow.visible = false
 		return

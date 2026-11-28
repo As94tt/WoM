@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/particles/glow_soft.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+blend = 1
+color_role = 4
+brightness = 1
+hot_core = 0.15
+alpha = 0.5
+amount = 3
+lifetime = 0.3
+one_shot = false
+explosiveness = 0
+size = 1.54
+size_random = 0.1
+scale_curve = 0
+alpha_curve = 1

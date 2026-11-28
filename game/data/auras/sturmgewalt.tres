@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://scripts/combat/proc_data.gd" id="7_gqc4p"]
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="8_nt5pd"]
 [ext_resource type="Script" path="res://scripts/stats/stat_modifier_data.gd" id="9_woaa5"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_sturmkoerper.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_aey3q"]
 script = ExtResource("4_git2c")
@@ -97,3 +98,4 @@ ability_id = &"sturmgewalt"
 apply_effects = Array[ExtResource("2_wkot7")]([SubResource("Resource_0i0a5")])
 grants_immunities = PackedStringArray()
 absorb_schools = PackedStringArray()
+vfx = ExtResource("vfx_set")

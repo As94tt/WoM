@@ -7,6 +7,7 @@
 [ext_resource type="Resource" path="res://data/effects/brand_explosion.tres" id="5_iq1on"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="6_k41si"]
 [ext_resource type="Texture2D" uid="uid://c516x6f25loh7" path="res://assets/ui/icons/abilities/mage/fire/meteor.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/meteor.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_44o2s"]
 script = ExtResource("4_o1ktq")
@@ -25,3 +26,4 @@ is_spell = true
 school = &"feuer"
 effects = Array[ExtResource("1_44o2s")]([SubResource("Resource_44o2s"), ExtResource("5_iq1on")])
 highlight_auras = PackedStringArray("hitzewelle")
+vfx = ExtResource("vfx_set")

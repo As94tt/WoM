@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/swing_slash.tres" id="3_swing_slash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/swing_streaks.tres" id="4_swing_streaks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shade.tres" id="5_impact_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_star.tres" id="6_impact_star"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_sparks.tres" id="7_impact_sparks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_blood_drops.tres" id="8_impact_blood_drops"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_blood_spray.tres" id="9_impact_blood_spray"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"blut"
+swing = Array[ExtResource("2_layer")]([ExtResource("3_swing_slash"), ExtResource("4_swing_streaks")])
+impact = Array[ExtResource("2_layer")]([ExtResource("5_impact_shade"), ExtResource("6_impact_star"), ExtResource("7_impact_sparks"), ExtResource("8_impact_blood_drops"), ExtResource("9_impact_blood_spray")])
+impact_delay = 0.08

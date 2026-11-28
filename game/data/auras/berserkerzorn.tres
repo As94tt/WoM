@@ -1,6 +1,7 @@
 [gd_resource type="Resource" script_class="AuraData" format=3]
 
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="x1"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_wut_glut.tres" id="vfx_set"]
 
 [resource]
 script = ExtResource("x1")
@@ -9,3 +10,4 @@ display_name = "Berserkerzorn"
 description = "Immun gegen Furcht und Betäubung."
 ability_id = &"berserkerzorn"
 grants_immunities = PackedStringArray("betaeubung", "furcht")
+vfx = ExtResource("vfx_set")

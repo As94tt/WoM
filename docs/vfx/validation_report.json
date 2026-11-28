@@ -1,0 +1,14 @@
+{
+  "assets": 67,
+  "by_category": {
+    "particle": 36,
+    "flipbook": 15,
+    "noise": 3,
+    "decal": 13
+  },
+  "abilities_mapped": 60,
+  "mage": 28,
+  "warrior": 32,
+  "all_rgba_srgb_gray": true,
+  "issues": []
+}

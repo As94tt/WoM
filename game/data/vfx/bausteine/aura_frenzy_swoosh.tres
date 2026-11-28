@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/particles/wind_swoosh.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+facing = 2
+color_role = 1
+brightness = 1.1
+hot_core = 0.15
+alpha = 0.7
+occlusion = 0.93
+lifetime = 0.6
+one_shot = false
+explosiveness = 0
+size = 1.6
+scale_curve = 0
+alpha_curve = 1
+spin = 420
+scales_with_stacks = true

@@ -8,6 +8,7 @@
 [ext_resource type="Resource" path="res://data/abilities/rache.tres" id="x6"]
 [ext_resource type="Script" path="res://scripts/combat/effects/resource_effect.gd" id="x7"]
 [ext_resource type="Resource" path="res://data/abilities/bollwerk_haltung.tres" id="x8"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_bollwerk_haltung.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x2")
@@ -57,3 +58,4 @@ ability_id = &"bollwerk_haltung"
 cancelable = false
 amount_modifiers = Array[ExtResource("x2")]([SubResource("R1"), SubResource("R2")])
 procs = Array[ExtResource("x3")]([SubResource("R4"), SubResource("R5"), SubResource("R7")])
+vfx = ExtResource("vfx_set")

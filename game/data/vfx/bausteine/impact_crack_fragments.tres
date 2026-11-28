@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/particles/ground_crack_fragment.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+facing = 2
+color_role = 1
+brightness = 1.1
+hot_core = 0.15
+occlusion = 0.93
+amount = 8
+lifetime = 0.9
+size = 1.62
+scale_curve = 0
+alpha_curve = 1
+emission_radius = 1.5
+anchor = 1
+offset = Vector3(0, 0.06, 0)

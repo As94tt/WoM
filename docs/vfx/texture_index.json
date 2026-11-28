@@ -1,0 +1,586 @@
+{
+  "generated_texture_count": 67,
+  "textures": [
+    {
+      "path": "game/assets/vfx/particles/glow_soft.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/glow_core.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/spark_soft.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/spark_sharp.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/spark_cross.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/spark_streak.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/ember_speck.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/energy_orb.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/magic_ribbon.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/flame_tongue.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/fireball_core.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/smoke_puff.png",
+      "category": "particle",
+      "size": 256,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/smoke_wisp.png",
+      "category": "particle",
+      "size": 256,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/dust_puff.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/ice_shard.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/ice_chip.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/snow_speck.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/lightning_branch.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/lightning_arc.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/electric_spark.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/impact_star.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/impact_shock.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/hit_ring.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/slash_arc.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/wind_swoosh.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/charge_trail.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/shield_glint.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/chain_link.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/armor_glint.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/debris_fragment.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/blood_drop.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/blood_spray.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/ground_crack_fragment.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/battle_aura.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/orbital_dots.png",
+      "category": "particle",
+      "size": 128,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/particles/radial_sparkle.png",
+      "category": "particle",
+      "size": 64,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/flame_loop_4x4_16fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": true,
+      "fps": 16,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/smoke_loop_4x4_12fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": true,
+      "fps": 12,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/lightning_loop_4x4_20fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": true,
+      "fps": 20,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": true,
+      "fps": 16,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/wind_swirl_loop_4x4_16fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": true,
+      "fps": 16,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": true,
+      "fps": 12,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/teleport_wisp_loop_4x4_16fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": true,
+      "fps": 16,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/frenzy_aura_loop_4x4_16fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": true,
+      "fps": 16,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/explosion_burst_4x4_24fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": false,
+      "fps": 24,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/ice_burst_4x4_20fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": false,
+      "fps": 20,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/dust_burst_4x4_18fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": false,
+      "fps": 18,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": false,
+      "fps": 24,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/blood_spray_4x4_20fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": false,
+      "fps": 20,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/ground_wave_4x4_18fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": false,
+      "fps": 18,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/flipbooks/chain_snap_4x4_18fps.png",
+      "category": "flipbook",
+      "size": 512,
+      "loop": false,
+      "fps": 18,
+      "grid": [
+        4,
+        4
+      ]
+    },
+    {
+      "path": "game/assets/vfx/noise/cloud_noise_tile.png",
+      "category": "noise",
+      "size": 512,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/noise/cellular_noise_tile.png",
+      "category": "noise",
+      "size": 512,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/noise/streak_noise_tile.png",
+      "category": "noise",
+      "size": 512,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_target_ring.png",
+      "category": "decal",
+      "size": 256,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_warning_ring.png",
+      "category": "decal",
+      "size": 512,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_soft_ring.png",
+      "category": "decal",
+      "size": 256,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_spell_ring.png",
+      "category": "decal",
+      "size": 256,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_pulse_ring.png",
+      "category": "decal",
+      "size": 256,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_fire_zone.png",
+      "category": "decal",
+      "size": 512,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_frost_zone.png",
+      "category": "decal",
+      "size": 512,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_storm_zone.png",
+      "category": "decal",
+      "size": 512,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_earthquake.png",
+      "category": "decal",
+      "size": 512,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_whirlwind.png",
+      "category": "decal",
+      "size": 512,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_charge_impact.png",
+      "category": "decal",
+      "size": 256,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_teleport.png",
+      "category": "decal",
+      "size": 256,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    },
+    {
+      "path": "game/assets/vfx/decals/ground_fill_soft.png",
+      "category": "decal",
+      "size": 256,
+      "loop": null,
+      "fps": null,
+      "grid": null
+    }
+  ]
+}

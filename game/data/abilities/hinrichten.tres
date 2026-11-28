@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/spread_aura_effect.gd" id="x5"]
 [ext_resource type="Script" path="res://scripts/combat/effect_condition.gd" id="x6"]
 [ext_resource type="Texture2D" uid="uid://cctxgepgj3gy7" path="res://assets/ui/icons/abilities/warrior/battle_master/execute.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/hinrichten.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x4")
@@ -49,3 +50,4 @@ school = &"physisch"
 effects = Array[ExtResource("x2")]([SubResource("R2"), SubResource("R4")])
 starts_auto_attack = true
 highlight_auras = PackedStringArray("ploetzlicher_tod")
+vfx = ExtResource("vfx_set")

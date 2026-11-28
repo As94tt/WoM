@@ -111,6 +111,11 @@ const CATEGORY_NAMES := {
 ## Eigene Logik einer Klasse (Unterklasse von AuraLogic), optional.
 @export var logic: AuraLogic
 
+@export_group("Darstellung")
+## Zaubereffekt am Träger, solange die Aura liegt (#77, Phase „persistent“
+## des VfxSet). Leer = keiner. Reine Darstellung.
+@export var vfx: VfxSet
+
 
 func is_permanent() -> bool:
 	return get_duration() <= 0.0

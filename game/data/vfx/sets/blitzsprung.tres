@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_teleport.tres" id="3_release_teleport"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_teleport_streaks.tres" id="4_release_teleport_streaks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_teleport_glow.tres" id="5_impact_teleport_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_spark_ring.tres" id="6_impact_spark_ring"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_lightning_arcs.tres" id="7_impact_lightning_arcs"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/ground_teleport.tres" id="8_ground_teleport"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"blitz"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_teleport"), ExtResource("4_release_teleport_streaks")])
+impact = Array[ExtResource("2_layer")]([ExtResource("5_impact_teleport_glow"), ExtResource("6_impact_spark_ring"), ExtResource("7_impact_lightning_arcs")])
+ground = Array[ExtResource("2_layer")]([ExtResource("8_ground_teleport")])
+impact_at = 3

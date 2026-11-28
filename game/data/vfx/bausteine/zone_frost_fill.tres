@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/decals/ground_fill_soft.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+kind = 1
+brightness = 0.8
+hot_core = 0.15
+alpha = 0.35
+occlusion = 0.9
+lifetime = 1
+one_shot = false
+size = 4
+scale_curve = 4
+essential = true

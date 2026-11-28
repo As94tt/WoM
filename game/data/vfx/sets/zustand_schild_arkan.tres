@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_shield_glow.tres" id="3_aura_shield_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_shield_shimmer.tres" id="4_aura_shield_shimmer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_shield_glints.tres" id="5_aura_shield_glints"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"arkan"
+persistent = Array[ExtResource("2_layer")]([ExtResource("3_aura_shield_glow"), ExtResource("4_aura_shield_shimmer"), ExtResource("5_aura_shield_glints")])

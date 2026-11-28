@@ -1,0 +1,1679 @@
+{
+  "schema_version": "1.0",
+  "usage": "Shared VFX texture recipes; game code must implement mechanics, animation, movement, spawning and tinting.",
+  "tint_rule": "Tint all particle/flipbook/decal assets at runtime. Noise assets are opaque grayscale.",
+  "source": "Mage (28) and Warrior (32) icon manifests supplied in previous WoM packs.",
+  "abilities": [
+    {
+      "class": "mage",
+      "specialization": "arcane",
+      "ability_id": "arcane_missile",
+      "ability_name_de": "Magisches Geschoss",
+      "base_ability_de": "Magisches Geschoss",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/arcane/arcane_missile.png",
+      "school_tint": "arcane",
+      "cast": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/spark_soft.png"
+      ],
+      "projectile": [
+        "game/assets/vfx/particles/energy_orb.png",
+        "game/assets/vfx/particles/magic_ribbon.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/particles/hit_ring.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": []
+    },
+    {
+      "class": "mage",
+      "specialization": "arcane",
+      "ability_id": "arcane_touch",
+      "ability_name_de": "Magische Berührung",
+      "base_ability_de": "Magische Berührung",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/arcane/arcane_touch.png",
+      "school_tint": "arcane",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/spark_soft.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/energy_orb.png",
+        "game/assets/vfx/particles/magic_ribbon.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/orbital_dots.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "DoT 8 s (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "arcane",
+      "ability_id": "arcane_impact",
+      "ability_name_de": "Magischer Einschlag",
+      "base_ability_de": "Magischer Einschlag",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/arcane/arcane_impact.png",
+      "school_tint": "arcane",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/radial_sparkle.png",
+        "game/assets/vfx/flipbooks/explosion_burst_4x4_24fps.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": []
+    },
+    {
+      "class": "mage",
+      "specialization": "arcane",
+      "ability_id": "arcane_shield",
+      "ability_name_de": "Magischer Schild",
+      "base_ability_de": "Magischer Schild",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/arcane/arcane_shield.png",
+      "school_tint": "arcane",
+      "cast": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/particles/glow_soft.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Absorptionsschild (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "arcane",
+      "ability_id": "arcane_step",
+      "ability_name_de": "Magischer Schritt",
+      "base_ability_de": "Magischer Schritt",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/arcane/arcane_step.png",
+      "school_tint": "arcane",
+      "cast": [
+        "game/assets/vfx/flipbooks/teleport_wisp_loop_4x4_16fps.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/magic_ribbon.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_teleport.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "15 m vorwärts teleportieren über Gameplay-Code; Spezialisation beeinflusst nur Farbe/Aussehen"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "arcane",
+      "ability_id": "arcane_nova",
+      "ability_name_de": "Magische Nova",
+      "base_ability_de": "Magische Nova",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/arcane/arcane_nova.png",
+      "school_tint": "arcane",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/magic_ribbon.png",
+        "game/assets/vfx/flipbooks/ground_wave_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_spell_ring.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "8 m AoE (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "arcane",
+      "ability_id": "arcane_bind",
+      "ability_name_de": "Magische Fessel",
+      "base_ability_de": "Magische Fessel",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/arcane/arcane_bind.png",
+      "school_tint": "arcane",
+      "cast": [
+        "game/assets/vfx/particles/magic_ribbon.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/chain_link.png",
+        "game/assets/vfx/flipbooks/chain_snap_4x4_18fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/chain_link.png",
+        "game/assets/vfx/particles/glow_soft.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Kontrolle 6 s, bricht bei Schaden; Elementvariante nur optisch"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "fire",
+      "ability_id": "fireball",
+      "ability_name_de": "Feuerball",
+      "base_ability_de": "Magisches Geschoss",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/fire/fireball.png",
+      "school_tint": "fire",
+      "cast": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/spark_soft.png"
+      ],
+      "projectile": [
+        "game/assets/vfx/particles/fireball_core.png",
+        "game/assets/vfx/particles/flame_tongue.png",
+        "game/assets/vfx/flipbooks/flame_loop_4x4_16fps.png"
+      ],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/particles/hit_ring.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/ember_speck.png",
+        "game/assets/vfx/flipbooks/flame_loop_4x4_16fps.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Bei Treffer 1 Brand auftragen (Code), kein Stapeltext in der Textur"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "fire",
+      "ability_id": "ignite",
+      "ability_name_de": "Entzünden",
+      "base_ability_de": "Magische Berührung",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/fire/ignite.png",
+      "school_tint": "fire",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/spark_soft.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/energy_orb.png",
+        "game/assets/vfx/particles/flame_tongue.png",
+        "game/assets/vfx/flipbooks/flame_loop_4x4_16fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/flipbooks/flame_loop_4x4_16fps.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "+2 Brand-Stapel (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "fire",
+      "ability_id": "meteor",
+      "ability_name_de": "Meteor",
+      "base_ability_de": "Magischer Einschlag",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/fire/meteor.png",
+      "school_tint": "fire",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [
+        "game/assets/vfx/particles/fireball_core.png",
+        "game/assets/vfx/particles/charge_trail.png"
+      ],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/radial_sparkle.png",
+        "game/assets/vfx/flipbooks/explosion_burst_4x4_24fps.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Brand-Stapel beim Treffer explodieren lassen (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "fire",
+      "ability_id": "flame_shield",
+      "ability_name_de": "Flammenschild",
+      "base_ability_de": "Magischer Schild",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/fire/flame_shield.png",
+      "school_tint": "fire",
+      "cast": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/particles/glow_soft.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Angreifer bekommen 1 Brand (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "fire",
+      "ability_id": "flame_step",
+      "ability_name_de": "Flammensprung",
+      "base_ability_de": "Magischer Schritt",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/fire/flame_step.png",
+      "school_tint": "fire",
+      "cast": [
+        "game/assets/vfx/flipbooks/teleport_wisp_loop_4x4_16fps.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/flame_tongue.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_teleport.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "15 m vorwärts teleportieren über Gameplay-Code; Spezialisation beeinflusst nur Farbe/Aussehen"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "fire",
+      "ability_id": "fire_nova",
+      "ability_name_de": "Feuernova",
+      "base_ability_de": "Magische Nova",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/fire/fire_nova.png",
+      "school_tint": "fire",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/flame_tongue.png",
+        "game/assets/vfx/flipbooks/ground_wave_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_fire_zone.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "+1 Brand auf Getroffene (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "fire",
+      "ability_id": "flame_bind",
+      "ability_name_de": "Flammenfessel",
+      "base_ability_de": "Magische Fessel",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/fire/flame_bind.png",
+      "school_tint": "fire",
+      "cast": [
+        "game/assets/vfx/particles/magic_ribbon.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/chain_link.png",
+        "game/assets/vfx/flipbooks/chain_snap_4x4_18fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/chain_link.png",
+        "game/assets/vfx/particles/glow_soft.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Kontrolle 6 s, bricht bei Schaden; Elementvariante nur optisch"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "frost",
+      "ability_id": "frostbolt",
+      "ability_name_de": "Frostblitz",
+      "base_ability_de": "Magisches Geschoss",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/frost/frostbolt.png",
+      "school_tint": "frost",
+      "cast": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/spark_soft.png"
+      ],
+      "projectile": [
+        "game/assets/vfx/particles/ice_shard.png",
+        "game/assets/vfx/particles/snow_speck.png",
+        "game/assets/vfx/flipbooks/ice_burst_4x4_20fps.png"
+      ],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/particles/hit_ring.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/ice_chip.png",
+        "game/assets/vfx/particles/snow_speck.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "30 % Verlangsamung für 6 s (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "frost",
+      "ability_id": "frostbite",
+      "ability_name_de": "Erfrierung",
+      "base_ability_de": "Magische Berührung",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/frost/frostbite.png",
+      "school_tint": "frost",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/spark_soft.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/energy_orb.png",
+        "game/assets/vfx/particles/snow_speck.png",
+        "game/assets/vfx/flipbooks/ice_burst_4x4_20fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/snow_speck.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "DoT + Verlangsamung (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "frost",
+      "ability_id": "glacier_shard",
+      "ability_name_de": "Gletschersplitter",
+      "base_ability_de": "Magischer Einschlag",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/frost/glacier_shard.png",
+      "school_tint": "frost",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/radial_sparkle.png",
+        "game/assets/vfx/flipbooks/ice_burst_4x4_20fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/ice_chip.png",
+        "game/assets/vfx/flipbooks/ice_burst_4x4_20fps.png"
+      ],
+      "ground": [
+        "game/assets/vfx/decals/ground_frost_zone.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Eisfläche 6 s mit DoT/Verlangsamung aus Code"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "frost",
+      "ability_id": "ice_shield",
+      "ability_name_de": "Eisschild",
+      "base_ability_de": "Magischer Schild",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/frost/ice_shield.png",
+      "school_tint": "frost",
+      "cast": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/particles/glow_soft.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Nahkampfangreifer verlangsamen (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "frost",
+      "ability_id": "frost_step",
+      "ability_name_de": "Frostschritt",
+      "base_ability_de": "Magischer Schritt",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/frost/frost_step.png",
+      "school_tint": "frost",
+      "cast": [
+        "game/assets/vfx/flipbooks/teleport_wisp_loop_4x4_16fps.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/snow_speck.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_teleport.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "15 m vorwärts teleportieren über Gameplay-Code; Spezialisation beeinflusst nur Farbe/Aussehen"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "frost",
+      "ability_id": "frost_nova",
+      "ability_name_de": "Frostnova",
+      "base_ability_de": "Magische Nova",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/frost/frost_nova.png",
+      "school_tint": "frost",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/snow_speck.png",
+        "game/assets/vfx/flipbooks/ground_wave_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_frost_zone.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "60 % Verlangsamung für 4 s (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "frost",
+      "ability_id": "ice_bind",
+      "ability_name_de": "Eisfessel",
+      "base_ability_de": "Magische Fessel",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/frost/ice_bind.png",
+      "school_tint": "frost",
+      "cast": [
+        "game/assets/vfx/particles/magic_ribbon.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/chain_link.png",
+        "game/assets/vfx/flipbooks/chain_snap_4x4_18fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/chain_link.png",
+        "game/assets/vfx/particles/glow_soft.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Kontrolle 6 s, bricht bei Schaden; Elementvariante nur optisch"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "lightning",
+      "ability_id": "lightning_arrow",
+      "ability_name_de": "Blitzpfeil",
+      "base_ability_de": "Magisches Geschoss",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/lightning/lightning_arrow.png",
+      "school_tint": "lightning",
+      "cast": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/spark_soft.png"
+      ],
+      "projectile": [
+        "game/assets/vfx/particles/lightning_branch.png",
+        "game/assets/vfx/particles/electric_spark.png",
+        "game/assets/vfx/flipbooks/lightning_loop_4x4_20fps.png"
+      ],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/particles/hit_ring.png",
+        "game/assets/vfx/particles/lightning_arc.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cellular_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "1 Ladung aufs Ziel; höhere Manakosten (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "lightning",
+      "ability_id": "electrify",
+      "ability_name_de": "Elektrisieren",
+      "base_ability_de": "Magische Berührung",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/lightning/electrify.png",
+      "school_tint": "lightning",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/spark_soft.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/energy_orb.png",
+        "game/assets/vfx/particles/electric_spark.png",
+        "game/assets/vfx/flipbooks/lightning_loop_4x4_20fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/orbital_dots.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cellular_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "+2 Ladungen (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "lightning",
+      "ability_id": "thunderstrike",
+      "ability_name_de": "Donnerschlag",
+      "base_ability_de": "Magischer Einschlag",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/lightning/thunderstrike.png",
+      "school_tint": "lightning",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/radial_sparkle.png",
+        "game/assets/vfx/flipbooks/lightning_loop_4x4_20fps.png",
+        "game/assets/vfx/particles/lightning_branch.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cellular_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Ladungen verbrauchen; auf ein weiteres Ziel springen (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "lightning",
+      "ability_id": "storm_shield",
+      "ability_name_de": "Sturmschild",
+      "base_ability_de": "Magischer Schild",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/lightning/storm_shield.png",
+      "school_tint": "lightning",
+      "cast": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/particles/glow_soft.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cellular_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Angreifer bekommen 1 Ladung (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "lightning",
+      "ability_id": "lightning_step",
+      "ability_name_de": "Blitzsprung",
+      "base_ability_de": "Magischer Schritt",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/lightning/lightning_step.png",
+      "school_tint": "lightning",
+      "cast": [
+        "game/assets/vfx/flipbooks/teleport_wisp_loop_4x4_16fps.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/particles/electric_spark.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_teleport.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cellular_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "15 m vorwärts teleportieren über Gameplay-Code; Spezialisation beeinflusst nur Farbe/Aussehen"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "lightning",
+      "ability_id": "storm_nova",
+      "ability_name_de": "Gewitternova",
+      "base_ability_de": "Magische Nova",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/lightning/storm_nova.png",
+      "school_tint": "lightning",
+      "cast": [
+        "game/assets/vfx/particles/glow_core.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/electric_spark.png",
+        "game/assets/vfx/flipbooks/ground_wave_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_storm_zone.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cellular_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "5 m AoE, +1 Ladung auf Getroffene (Code)"
+      ]
+    },
+    {
+      "class": "mage",
+      "specialization": "lightning",
+      "ability_id": "static_bind",
+      "ability_name_de": "Statische Fessel",
+      "base_ability_de": "Magische Fessel",
+      "ui_icon_path": "game/assets/ui/icons/abilities/mage/lightning/static_bind.png",
+      "school_tint": "lightning",
+      "cast": [
+        "game/assets/vfx/particles/magic_ribbon.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/chain_link.png",
+        "game/assets/vfx/flipbooks/chain_snap_4x4_18fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/particles/chain_link.png",
+        "game/assets/vfx/particles/glow_soft.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cellular_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Kontrolle 6 s, bricht bei Schaden; Elementvariante nur optisch"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "base",
+      "ability_id": "strike",
+      "ability_name_de": "Hieb",
+      "base_ability_de": "Hieb",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/base/strike.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/particles/charge_trail.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": []
+    },
+    {
+      "class": "warrior",
+      "specialization": "bulwark",
+      "ability_id": "shield_strike",
+      "ability_name_de": "Schildstoß",
+      "base_ability_de": "Hieb",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/bulwark/shield_strike.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/particles/charge_trail.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png",
+        "game/assets/vfx/particles/shield_glint.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": []
+    },
+    {
+      "class": "warrior",
+      "specialization": "berserker",
+      "ability_id": "wild_strike",
+      "ability_name_de": "Wilder Hieb",
+      "base_ability_de": "Hieb",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/berserker/wild_strike.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/particles/charge_trail.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Zwei schnelle Schläge (Timing/VFX per Code), erzeugt 12 Wut"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "battle_master",
+      "ability_id": "gaping_strike",
+      "ability_name_de": "Klaffender Hieb",
+      "base_ability_de": "Hieb",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/battle_master/gaping_strike.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/particles/charge_trail.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png",
+        "game/assets/vfx/particles/blood_drop.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/flipbooks/blood_spray_4x4_20fps.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "1 Tiefe Wunde auftragen (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "base",
+      "ability_id": "taunt",
+      "ability_name_de": "Spott",
+      "base_ability_de": "Spott",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/base/taunt.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/wind_swoosh.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/hit_ring.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Spott/Bedrohung und 3 s Zielwahl bleiben im Code; Varianten nur Aussehen"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "bulwark",
+      "ability_id": "taunt",
+      "ability_name_de": "Spott",
+      "base_ability_de": "Spott",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/bulwark/taunt.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/wind_swoosh.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/hit_ring.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Spott/Bedrohung und 3 s Zielwahl bleiben im Code; Varianten nur Aussehen"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "berserker",
+      "ability_id": "challenge",
+      "ability_name_de": "Herausforderung",
+      "base_ability_de": "Spott",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/berserker/challenge.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/wind_swoosh.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/hit_ring.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Spott/Bedrohung und 3 s Zielwahl bleiben im Code; Varianten nur Aussehen"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "battle_master",
+      "ability_id": "roar",
+      "ability_name_de": "Brüllen",
+      "base_ability_de": "Spott",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/battle_master/roar.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/wind_swoosh.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/hit_ring.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Spott/Bedrohung und 3 s Zielwahl bleiben im Code; Varianten nur Aussehen"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "base",
+      "ability_id": "shield_bash",
+      "ability_name_de": "Schildschlag",
+      "base_ability_de": "Schildschlag",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/base/shield_bash.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/particles/charge_trail.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/armor_glint.png",
+        "game/assets/vfx/flipbooks/dust_burst_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Benötigt Schild; ohne Schild deaktiviert und „Benötigt einen Schild“ anzeigen"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "bulwark",
+      "ability_id": "shield_bash",
+      "ability_name_de": "Schildschlag",
+      "base_ability_de": "Schildschlag",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/bulwark/shield_bash.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/particles/charge_trail.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/particles/armor_glint.png",
+        "game/assets/vfx/flipbooks/dust_burst_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Benötigt Schild; ohne Schild deaktiviert und „Benötigt einen Schild“ anzeigen"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "berserker",
+      "ability_id": "rage_strike",
+      "ability_name_de": "Wutschlag",
+      "base_ability_de": "Schildschlag",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/berserker/rage_strike.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Wutschlag ohne Schild; erzeugt 15 Wut (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "battle_master",
+      "ability_id": "mortal_strike",
+      "ability_name_de": "Tödlicher Stoß",
+      "base_ability_de": "Schildschlag",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/battle_master/mortal_strike.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/particles/spark_streak.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png",
+        "game/assets/vfx/particles/blood_drop.png"
+      ],
+      "persistent": [],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Tödlicher Stoß: -50 % erhaltene Heilung 8 s (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "base",
+      "ability_id": "battle_shout",
+      "ability_name_de": "Kampfschrei",
+      "base_ability_de": "Kampfschrei",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/base/battle_shout.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/battle_aura.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/orbital_dots.png"
+      ],
+      "ground": [
+        "game/assets/vfx/decals/ground_soft_ring.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "+10 % Kampfkraft (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "bulwark",
+      "ability_id": "rallying_cry",
+      "ability_name_de": "Sammelruf",
+      "base_ability_de": "Kampfschrei",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/bulwark/rallying_cry.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/battle_aura.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/orbital_dots.png"
+      ],
+      "ground": [
+        "game/assets/vfx/decals/ground_soft_ring.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "+10 % Rüstung zusätzlich (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "berserker",
+      "ability_id": "battle_roar",
+      "ability_name_de": "Schlachtgebrüll",
+      "base_ability_de": "Kampfschrei",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/berserker/battle_roar.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/battle_aura.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/orbital_dots.png"
+      ],
+      "ground": [
+        "game/assets/vfx/decals/ground_soft_ring.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "+1 Raserei zusätzlich (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "battle_master",
+      "ability_id": "war_cry",
+      "ability_name_de": "Kriegsruf",
+      "base_ability_de": "Kampfschrei",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/battle_master/war_cry.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/battle_aura.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/orbital_dots.png"
+      ],
+      "ground": [
+        "game/assets/vfx/decals/ground_soft_ring.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "+5 % kritische Trefferchance zusätzlich (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "base",
+      "ability_id": "charge",
+      "ability_name_de": "Sturmangriff",
+      "base_ability_de": "Sturmangriff",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/base/charge.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/charge_trail.png",
+        "game/assets/vfx/particles/dust_puff.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/flipbooks/dust_burst_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_charge_impact.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "8–25 m Sprung, 1 s Betäubung und Wut-Zuwachs im Code; Varianten nur optisch"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "bulwark",
+      "ability_id": "shield_charge",
+      "ability_name_de": "Schildansturm",
+      "base_ability_de": "Sturmangriff",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/bulwark/shield_charge.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/charge_trail.png",
+        "game/assets/vfx/particles/dust_puff.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/flipbooks/dust_burst_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_charge_impact.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "8–25 m Sprung, 1 s Betäubung und Wut-Zuwachs im Code; Varianten nur optisch"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "berserker",
+      "ability_id": "frenzied_charge",
+      "ability_name_de": "Rasender Ansturm",
+      "base_ability_de": "Sturmangriff",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/berserker/frenzied_charge.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/charge_trail.png",
+        "game/assets/vfx/particles/dust_puff.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/flipbooks/dust_burst_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_charge_impact.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "8–25 m Sprung, 1 s Betäubung und Wut-Zuwachs im Code; Varianten nur optisch"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "battle_master",
+      "ability_id": "heavy_charge",
+      "ability_name_de": "Schwerer Ansturm",
+      "base_ability_de": "Sturmangriff",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/battle_master/heavy_charge.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/charge_trail.png",
+        "game/assets/vfx/particles/dust_puff.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_shock.png",
+        "game/assets/vfx/flipbooks/dust_burst_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_charge_impact.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "8–25 m Sprung, 1 s Betäubung und Wut-Zuwachs im Code; Varianten nur optisch"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "base",
+      "ability_id": "smash",
+      "ability_name_de": "Zerschmettern",
+      "base_ability_de": "Zerschmettern",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/base/smash.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/particles/debris_fragment.png",
+        "game/assets/vfx/flipbooks/explosion_burst_4x4_24fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_charge_impact.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": []
+    },
+    {
+      "class": "warrior",
+      "specialization": "bulwark",
+      "ability_id": "retaliation",
+      "ability_name_de": "Vergeltung",
+      "base_ability_de": "Zerschmettern",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/bulwark/retaliation.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/shield_glint.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/particles/debris_fragment.png",
+        "game/assets/vfx/flipbooks/explosion_burst_4x4_24fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_charge_impact.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Vergeltung nur während Rache-Proc (5 s); 0 Wut (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "berserker",
+      "ability_id": "frenzy_strike",
+      "ability_name_de": "Raserei-Schlag",
+      "base_ability_de": "Zerschmettern",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/berserker/frenzy_strike.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/particles/debris_fragment.png",
+        "game/assets/vfx/flipbooks/explosion_burst_4x4_24fps.png"
+      ],
+      "persistent": [
+        "game/assets/vfx/flipbooks/frenzy_aura_loop_4x4_16fps.png"
+      ],
+      "ground": [
+        "game/assets/vfx/decals/ground_charge_impact.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Raserei-Schlag: +1 Raserei, 30 Wut (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "battle_master",
+      "ability_id": "execute",
+      "ability_name_de": "Hinrichten",
+      "base_ability_de": "Zerschmettern",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/battle_master/execute.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/particles/debris_fragment.png",
+        "game/assets/vfx/flipbooks/explosion_burst_4x4_24fps.png",
+        "game/assets/vfx/particles/blood_spray.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_charge_impact.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/streak_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Hinrichten nur bei Ziel unter 20 % Leben, Wutboni (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "base",
+      "ability_id": "thunder_clap",
+      "ability_name_de": "Donnerknall",
+      "base_ability_de": "Donnerknall",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/base/thunder_clap.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/impact_shock.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/flipbooks/ground_wave_4x4_18fps.png",
+        "game/assets/vfx/particles/dust_puff.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_warning_ring.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Donnerknall: 20 % Verlangsamung 6 s (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "bulwark",
+      "ability_id": "thunder_clap",
+      "ability_name_de": "Donnerknall",
+      "base_ability_de": "Donnerknall",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/bulwark/thunder_clap.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/impact_shock.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/flipbooks/ground_wave_4x4_18fps.png",
+        "game/assets/vfx/particles/dust_puff.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_warning_ring.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Donnerknall: zusätzlich -10 % Angriffstempo (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "berserker",
+      "ability_id": "whirlwind",
+      "ability_name_de": "Wirbelwind",
+      "base_ability_de": "Donnerknall",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/berserker/whirlwind.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/wind_swoosh.png",
+        "game/assets/vfx/flipbooks/wind_swirl_loop_4x4_16fps.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/particles/slash_arc.png",
+        "game/assets/vfx/flipbooks/slash_swipe_4x4_24fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_whirlwind.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Wirbelwind 8 m, keine Verlangsamung (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "battle_master",
+      "ability_id": "earthquake",
+      "ability_name_de": "Erdbeben",
+      "base_ability_de": "Donnerknall",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/battle_master/earthquake.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/impact_shock.png"
+      ],
+      "projectile": [],
+      "impact": [
+        "game/assets/vfx/flipbooks/ground_wave_4x4_18fps.png",
+        "game/assets/vfx/particles/dust_puff.png",
+        "game/assets/vfx/particles/ground_crack_fragment.png",
+        "game/assets/vfx/flipbooks/dust_burst_4x4_18fps.png"
+      ],
+      "persistent": [],
+      "ground": [
+        "game/assets/vfx/decals/ground_earthquake.png"
+      ],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Erdbeben: 6 s Bodenfläche und 1 Tiefe Wunde (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "base",
+      "ability_id": "last_stand",
+      "ability_name_de": "Letztes Gefecht",
+      "base_ability_de": "Letztes Gefecht",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/base/last_stand.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/battle_aura.png",
+        "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/shield_glint.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "30 % maximales Leben für 15 s (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "bulwark",
+      "ability_id": "shield_wall",
+      "ability_name_de": "Schildwall",
+      "base_ability_de": "Letztes Gefecht",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/bulwark/shield_wall.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/battle_aura.png",
+        "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/shield_glint.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "Schildwall: 40 % weniger erlittenen Schaden (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "berserker",
+      "ability_id": "last_stand",
+      "ability_name_de": "Letztes Gefecht",
+      "base_ability_de": "Letztes Gefecht",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/berserker/last_stand.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/battle_aura.png",
+        "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/shield_glint.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "30 % maximales Leben für 15 s (Code)"
+      ]
+    },
+    {
+      "class": "warrior",
+      "specialization": "battle_master",
+      "ability_id": "last_stand",
+      "ability_name_de": "Letztes Gefecht",
+      "base_ability_de": "Letztes Gefecht",
+      "ui_icon_path": "game/assets/ui/icons/abilities/warrior/battle_master/last_stand.png",
+      "school_tint": "physical",
+      "cast": [
+        "game/assets/vfx/particles/battle_aura.png",
+        "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png"
+      ],
+      "projectile": [],
+      "impact": [],
+      "persistent": [
+        "game/assets/vfx/particles/glow_soft.png",
+        "game/assets/vfx/particles/shield_glint.png"
+      ],
+      "ground": [],
+      "noise": [
+        "game/assets/vfx/noise/cloud_noise_tile.png"
+      ],
+      "implementation_notes_de": [
+        "30 % maximales Leben für 15 s (Code)"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/particles/smoke_wisp.png" id="2_tex"]
+[ext_resource type="Texture2D" path="res://assets/vfx/noise/cloud_noise_tile.png" id="3_noise"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+blend = 1
+color_role = 3
+hot_core = 0.15
+alpha = 0.35
+amount = 3
+lifetime = 0.9
+one_shot = false
+explosiveness = 0
+size = 0.63
+scale_curve = 1
+alpha_curve = 1
+velocity = 0.15
+spread = 60
+gravity = Vector3(0, -0.2, 0)
+noise_strength = 0.3
+optional = true
+noise = ExtResource("3_noise")

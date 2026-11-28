@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="x5"]
 [ext_resource type="Resource" path="res://data/abilities/tiefe_wunde.tres" id="x6"]
 [ext_resource type="Texture2D" uid="uid://hxjmbt81e70f" path="res://assets/ui/icons/abilities/warrior/battle_master/earthquake.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/erdbeben.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x4")
@@ -39,3 +40,4 @@ school = &"physisch"
 effects = Array[ExtResource("x2")]([SubResource("R3")])
 target_kind = 0
 requires_facing = false
+vfx = ExtResource("vfx_set")

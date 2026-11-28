@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="7_41fbm"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="8_xki0x"]
 [ext_resource type="Texture2D" uid="uid://dxi2obvv7x0ow" path="res://assets/ui/icons/abilities/mage/frost/frostbite.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/erfrierung.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_bn55v"]
 script = ExtResource("5_2mi1m")
@@ -31,3 +32,4 @@ is_spell = true
 school = &"frost"
 effects = Array[ExtResource("1_bn55v")]([SubResource("Resource_bn55v"), SubResource("Resource_aggp6")])
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

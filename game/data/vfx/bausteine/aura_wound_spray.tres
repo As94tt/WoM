@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/flipbooks/blood_spray_4x4_20fps.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+blend = 1
+brightness = 1
+hot_core = 0.15
+alpha = 0.8
+lifetime = 1.6
+one_shot = false
+explosiveness = 0
+size = 1.1
+scale_curve = 0
+alpha_curve = 1
+scales_with_stacks = true

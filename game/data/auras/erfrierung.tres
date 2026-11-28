@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_scaling.gd" id="8_7l8kc"]
 [ext_resource type="Script" path="res://scripts/combat/effects/damage_effect.gd" id="9_r0sjy"]
 [ext_resource type="Texture2D" uid="uid://dxi2obvv7x0ow" path="res://assets/ui/icons/abilities/mage/frost/frostbite.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_dot_frost.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_40d42"]
 script = ExtResource("3_ihwyr")
@@ -39,3 +40,4 @@ tick_effects = Array[ExtResource("2_lh6tn")]([SubResource("Resource_lh6tn")])
 grants_immunities = PackedStringArray()
 absorb_schools = PackedStringArray()
 logic = SubResource("Resource_40d42")
+vfx = ExtResource("vfx_set")

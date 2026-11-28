@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_shade.tres" id="3_hand_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_glow.tres" id="4_hand_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_core.tres" id="5_hand_core"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_pulse_arcane.tres" id="6_hand_pulse_arcane"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_sparks_arcane.tres" id="7_hand_sparks_arcane"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="8_release_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_sparks.tres" id="9_release_sparks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shade.tres" id="10_impact_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shock.tres" id="11_impact_shock"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_radial.tres" id="12_impact_radial"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_explosion.tres" id="13_impact_explosion"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_sparks.tres" id="14_impact_sparks"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"arkan"
+cast = Array[ExtResource("2_layer")]([ExtResource("3_hand_shade"), ExtResource("4_hand_glow"), ExtResource("5_hand_core"), ExtResource("6_hand_pulse_arcane"), ExtResource("7_hand_sparks_arcane")])
+release = Array[ExtResource("2_layer")]([ExtResource("8_release_flash"), ExtResource("9_release_sparks")])
+impact = Array[ExtResource("2_layer")]([ExtResource("10_impact_shade"), ExtResource("11_impact_shock"), ExtResource("12_impact_radial"), ExtResource("13_impact_explosion"), ExtResource("14_impact_sparks")])
+shake = 0.35

@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_nova_flash.tres" id="3_release_nova_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shock.tres" id="4_impact_shock"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_nova_ribbons.tres" id="5_impact_nova_ribbons"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ground_wave.tres" id="6_impact_ground_wave"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/ground_spell_ring.tres" id="7_ground_spell_ring"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"arkan"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_nova_flash")])
+impact = Array[ExtResource("2_layer")]([ExtResource("4_impact_shock"), ExtResource("5_impact_nova_ribbons"), ExtResource("6_impact_ground_wave")])
+ground = Array[ExtResource("2_layer")]([ExtResource("7_ground_spell_ring")])
+impact_at = 2
+shake = 0.25

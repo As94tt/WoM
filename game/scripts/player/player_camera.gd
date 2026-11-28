@@ -26,6 +26,10 @@ var follow_behind := false
 @onready var _camera: Camera3D = $SpringArm/Camera
 
 var _target_distance := 0.0
+## Bildschirmwackeln (#77): Stärke (Meter) und Restzeit.
+var _shake_strength := 0.0
+var _shake_left := 0.0
+var _shake_time := 0.0
 
 
 func _ready() -> void:
@@ -47,6 +51,30 @@ func _process(delta: float) -> void:
 	_arm.spring_length = lerpf(_arm.spring_length, _target_distance,
 			1.0 - exp(-settings.zoom_smoothing * delta))
 	_update_transform()
+	_update_shake(delta)
+
+
+## Kurzes Wackeln der Kamera (#77, Zaubereffekte). Nur über Vfx.shake, das
+## „Effekte reduzieren“ beachtet.
+func shake(strength: float, duration: float) -> void:
+	if strength <= 0.0 or duration <= 0.0:
+		return
+	_shake_strength = maxf(_shake_strength if _shake_left > 0.0 else 0.0, strength)
+	_shake_time = maxf(duration, 0.01)
+	_shake_left = _shake_time
+
+
+func _update_shake(delta: float) -> void:
+	if _shake_left <= 0.0:
+		if _camera.h_offset != 0.0 or _camera.v_offset != 0.0:
+			_camera.h_offset = 0.0
+			_camera.v_offset = 0.0
+		return
+	_shake_left = maxf(0.0, _shake_left - delta)
+	var k := _shake_left / _shake_time
+	var amount := _shake_strength * k * k
+	_camera.h_offset = randf_range(-amount, amount)
+	_camera.v_offset = randf_range(-amount, amount)
 
 
 ## Dreht nur die Kamera um die Figur (Bogenmaß, positiv = nach links).

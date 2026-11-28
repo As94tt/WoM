@@ -12,6 +12,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_nearby_effect.gd" id="10_nyk04"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="11_w2v8c"]
 [ext_resource type="Texture2D" uid="uid://bmsmn2dvjw1q2" path="res://assets/ui/icons/abilities/mage/frost/frostbolt.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/frostblitz.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_suuf5"]
 script = ExtResource("2_0l7ih")
@@ -66,3 +67,4 @@ is_spell = true
 school = &"frost"
 effects = Array[ExtResource("1_suuf5")]([SubResource("Resource_ejrlr"), SubResource("Resource_jkcpl")])
 highlight_auras = PackedStringArray("eisige_adern")
+vfx = ExtResource("vfx_set")

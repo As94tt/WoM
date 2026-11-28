@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/apply_aura_effect.gd" id="5_hjtpa"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="6_bbrxu"]
 [ext_resource type="Texture2D" uid="uid://dmt4fqp6guick" path="res://assets/ui/icons/abilities/mage/arcane/arcane_shield.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/magischer_schild.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_5sea5"]
 script = ExtResource("5_hjtpa")
@@ -26,3 +27,4 @@ school = &"arkan"
 effects = Array[ExtResource("1_5sea5")]([SubResource("Resource_5sea5")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")
