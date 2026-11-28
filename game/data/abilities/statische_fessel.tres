@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/apply_aura_effect.gd" id="5_exfqd"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="6_h25cu"]
 [ext_resource type="Texture2D" uid="uid://cxwvr5wlea5im" path="res://assets/ui/icons/abilities/mage/lightning/static_bind.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/statische_fessel.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_ex8jn"]
 script = ExtResource("5_exfqd")
@@ -24,3 +25,4 @@ is_spell = true
 school = &"blitz"
 effects = Array[ExtResource("1_ex8jn")]([SubResource("Resource_ex8jn")])
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

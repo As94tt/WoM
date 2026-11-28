@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_scaling.gd" id="4_3upux"]
 [ext_resource type="Script" path="res://scripts/combat/effects/apply_aura_effect.gd" id="5_lsh0i"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="6_d2kp0"]
+[ext_resource type="Resource" path="res://data/vfx/sets/kugelblitz.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_djg0y"]
 script = ExtResource("5_lsh0i")
@@ -24,3 +25,4 @@ school = &"blitz"
 effects = Array[ExtResource("1_djg0y")]([SubResource("Resource_djg0y")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

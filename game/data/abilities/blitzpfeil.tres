@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/projectile_effect.gd" id="8_720wh"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="9_77f8c"]
 [ext_resource type="Texture2D" uid="uid://f8a5jvxynn76" path="res://assets/ui/icons/abilities/mage/lightning/lightning_arrow.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/blitzpfeil.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_pykmd"]
 script = ExtResource("4_awwpg")
@@ -40,3 +41,4 @@ is_spell = true
 school = &"blitz"
 effects = Array[ExtResource("1_pykmd")]([SubResource("Resource_bylpj")])
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

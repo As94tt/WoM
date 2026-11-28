@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_scaling.gd" id="3_2he6n"]
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_damage_effect.gd" id="4_nc6b2"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="5_up5ve"]
+[ext_resource type="Resource" path="res://data/vfx/sets/sonnenzorn.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_0m5wu"]
 script = ExtResource("4_nc6b2")
@@ -24,3 +25,4 @@ is_spell = true
 school = &"feuer"
 effects = Array[ExtResource("1_0m5wu")]([SubResource("Resource_0m5wu")])
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/particles/dust_puff.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+blend = 1
+color_role = 3
+alpha = 0.4
+amount = 10
+lifetime = 1.6
+one_shot = false
+explosiveness = 0
+size = 1.2
+scale_curve = 1
+alpha_curve = 1
+velocity = 0.6
+spread = 30
+emission_radius = 3
+optional = true

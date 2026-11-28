@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/flipbooks/lightning_loop_4x4_20fps.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+color_role = 1
+brightness = 2
+hot_core = 0.6
+amount = 2
+lifetime = 0.35
+size = 1.6
+scale_curve = 0
+alpha_curve = 2

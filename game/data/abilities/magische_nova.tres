@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/damage_effect.gd" id="4_g1kma"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="5_tws06"]
 [ext_resource type="Texture2D" uid="uid://gkte7xhppwb0" path="res://assets/ui/icons/abilities/mage/arcane/arcane_nova.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/magische_nova.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_7a5to"]
 script = ExtResource("4_g1kma")
@@ -28,3 +29,4 @@ school = &"arkan"
 effects = Array[ExtResource("1_7a5to")]([SubResource("Resource_7a5to")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

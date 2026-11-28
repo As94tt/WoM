@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+color_role = 1
+brightness = 1.6
+size = 1.6
+scale_curve = 4
+rotation_range = 0

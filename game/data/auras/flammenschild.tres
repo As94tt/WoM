@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="11_cgt8m"]
 [ext_resource type="Script" path="res://scripts/stats/stat_modifier_data.gd" id="12_0i2d7"]
 [ext_resource type="Texture2D" uid="uid://d4hpxx34geuvb" path="res://assets/ui/icons/abilities/mage/fire/flame_shield.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_schild_feuer.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_8m6wb"]
 script = ExtResource("3_pso7c")
@@ -50,3 +51,4 @@ grants_immunities = PackedStringArray()
 procs = Array[ExtResource("4_a8jop")]([SubResource("Resource_a8jop")])
 absorb_schools = PackedStringArray()
 logic = SubResource("Resource_8m6wb")
+vfx = ExtResource("vfx_set")

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_shout_wave.tres" id="3_release_shout_wave"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_shout_pulse.tres" id="4_release_shout_pulse"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_taunt_mark.tres" id="5_impact_taunt_mark"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_taunt_star.tres" id="6_impact_taunt_star"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"blut"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_shout_wave"), ExtResource("4_release_shout_pulse")])
+impact = Array[ExtResource("2_layer")]([ExtResource("5_impact_taunt_mark"), ExtResource("6_impact_taunt_star")])

@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/proc_data.gd" id="3_vldle"]
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="4_mfjjm"]
 [ext_resource type="Script" path="res://scripts/stats/stat_modifier_data.gd" id="5_4dahp"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_verlangsamung.tres" id="vfx_set"]
 
 [resource]
 script = ExtResource("4_mfjjm")
@@ -18,3 +19,4 @@ states = 4
 slow_percent = 30.0
 grants_immunities = PackedStringArray()
 absorb_schools = PackedStringArray()
+vfx = ExtResource("vfx_set")

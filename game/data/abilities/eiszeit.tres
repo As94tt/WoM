@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_scaling.gd" id="4_cd443"]
 [ext_resource type="Script" path="res://scripts/combat/effects/apply_aura_effect.gd" id="5_i1y54"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="6_ft11o"]
+[ext_resource type="Resource" path="res://data/vfx/sets/eiszeit.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_7078v"]
 script = ExtResource("5_i1y54")
@@ -24,3 +25,4 @@ school = &"frost"
 effects = Array[ExtResource("1_7078v")]([SubResource("Resource_7078v")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

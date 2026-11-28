@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="x1"]
 [ext_resource type="Script" path="res://scripts/combat/logic/hit_chance_logic.gd" id="x2"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_schildwall.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x2")
@@ -16,3 +17,4 @@ display_name = "Schildorkan"
 description = "Blockt jeden Angriff von vorne."
 ability_id = &"schildorkan"
 logic = SubResource("R1")
+vfx = ExtResource("vfx_set")

@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_blink_effect.gd" id="9_i21av"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="10_308dt"]
 [ext_resource type="Texture2D" uid="uid://bdls8hdaimdwc" path="res://assets/ui/icons/abilities/mage/fire/flame_step.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/flammensprung.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_j8pjw"]
 script = ExtResource("6_o4q87")
@@ -55,3 +56,4 @@ school = &"feuer"
 effects = Array[ExtResource("1_j8pjw")]([SubResource("Resource_loh5n"), SubResource("Resource_5h0cj")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

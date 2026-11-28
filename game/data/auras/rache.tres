@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="x1"]
 [ext_resource type="Script" path="res://scripts/combat/proc_data.gd" id="x2"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_rache.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x2")
@@ -16,3 +17,4 @@ display_name = "Rache"
 description = "Vergeltung ist verfügbar."
 ability_id = &"rache"
 procs = Array[ExtResource("x2")]([SubResource("R1")])
+vfx = ExtResource("vfx_set")

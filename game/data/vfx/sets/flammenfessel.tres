@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_glow.tres" id="3_hand_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_flame.tres" id="4_hand_flame"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_embers.tres" id="5_hand_embers"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_ribbon.tres" id="6_release_ribbon"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="7_release_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_chain_snap.tres" id="8_impact_chain_snap"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_chain_links.tres" id="9_impact_chain_links"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_star_small.tres" id="10_impact_star_small"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/beam_chain.tres" id="11_beam_chain"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"feuer"
+cast = Array[ExtResource("2_layer")]([ExtResource("3_hand_glow"), ExtResource("4_hand_flame"), ExtResource("5_hand_embers")])
+release = Array[ExtResource("2_layer")]([ExtResource("6_release_ribbon"), ExtResource("7_release_flash")])
+impact = Array[ExtResource("2_layer")]([ExtResource("8_impact_chain_snap"), ExtResource("9_impact_chain_links"), ExtResource("10_impact_star_small")])
+beam = Array[ExtResource("2_layer")]([ExtResource("11_beam_chain")])

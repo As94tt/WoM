@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_glow.tres" id="3_hand_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_core.tres" id="4_hand_core"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_pulse_arcane.tres" id="5_hand_pulse_arcane"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_sparks_arcane.tres" id="6_hand_sparks_arcane"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="7_release_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_sparks.tres" id="8_release_sparks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_glow.tres" id="9_proj_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_arcane_orb.tres" id="10_proj_arcane_orb"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_arcane_pulse.tres" id="11_proj_arcane_pulse"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_trail_glow.tres" id="12_proj_trail_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_trail_ribbon.tres" id="13_proj_trail_ribbon"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_star.tres" id="14_impact_star"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ring.tres" id="15_impact_ring"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ribbons.tres" id="16_impact_ribbons"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_sparks.tres" id="17_impact_sparks"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"arkan"
+cast = Array[ExtResource("2_layer")]([ExtResource("3_hand_glow"), ExtResource("4_hand_core"), ExtResource("5_hand_pulse_arcane"), ExtResource("6_hand_sparks_arcane")])
+release = Array[ExtResource("2_layer")]([ExtResource("7_release_flash"), ExtResource("8_release_sparks")])
+projectile = Array[ExtResource("2_layer")]([ExtResource("9_proj_glow"), ExtResource("10_proj_arcane_orb"), ExtResource("11_proj_arcane_pulse"), ExtResource("12_proj_trail_glow"), ExtResource("13_proj_trail_ribbon")])
+impact = Array[ExtResource("2_layer")]([ExtResource("14_impact_star"), ExtResource("15_impact_ring"), ExtResource("16_impact_ribbons"), ExtResource("17_impact_sparks")])

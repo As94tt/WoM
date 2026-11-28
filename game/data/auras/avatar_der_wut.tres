@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x3"]
 [ext_resource type="Script" path="res://scripts/combat/effects/modify_ability_effect.gd" id="x4"]
 [ext_resource type="Script" path="res://scripts/combat/ability_modifier_data.gd" id="x5"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_wut_glut.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x2")
@@ -29,3 +30,4 @@ description = "+25 % Schaden, Raserei stapelt doppelt."
 ability_id = &"avatar_der_wut"
 amount_modifiers = Array[ExtResource("x2")]([SubResource("R1")])
 apply_effects = Array[ExtResource("x3")]([SubResource("R3")])
+vfx = ExtResource("vfx_set")

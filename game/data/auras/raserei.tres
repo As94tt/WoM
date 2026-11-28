@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/logic/stack_threshold_logic.gd" id="x3"]
 [ext_resource type="Resource" path="res://data/auras/blutrausch.tres" id="x4"]
 [ext_resource type="Resource" path="res://data/abilities/blutrausch.tres" id="x5"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_raserei.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x2")
@@ -27,3 +28,4 @@ max_stacks = 5
 stack_mode = 1
 stat_modifiers = Array[ExtResource("x2")]([SubResource("R1")])
 logic = SubResource("R2")
+vfx = ExtResource("vfx_set")

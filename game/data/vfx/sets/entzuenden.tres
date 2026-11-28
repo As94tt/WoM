@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="3_release_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_sparks.tres" id="4_release_sparks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_ribbon.tres" id="5_release_ribbon"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_energy_orb.tres" id="6_impact_energy_orb"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_fire_loop.tres" id="7_impact_fire_loop"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_flames.tres" id="8_impact_flames"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_embers.tres" id="9_impact_embers"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"feuer"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_flash"), ExtResource("4_release_sparks"), ExtResource("5_release_ribbon")])
+impact = Array[ExtResource("2_layer")]([ExtResource("6_impact_energy_orb"), ExtResource("7_impact_fire_loop"), ExtResource("8_impact_flames"), ExtResource("9_impact_embers")])

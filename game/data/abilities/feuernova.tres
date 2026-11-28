@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="7_by0jq"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="8_0hcag"]
 [ext_resource type="Texture2D" uid="uid://c4dvlqwvnbgvo" path="res://assets/ui/icons/abilities/mage/fire/fire_nova.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/feuernova.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_8mrrt"]
 script = ExtResource("4_lk824")
@@ -40,3 +41,4 @@ school = &"feuer"
 effects = Array[ExtResource("1_8mrrt")]([SubResource("Resource_8mrrt"), SubResource("Resource_i760s")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

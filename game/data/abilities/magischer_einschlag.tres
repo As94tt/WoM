@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/damage_effect.gd" id="4_m3ldc"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="5_jip0d"]
 [ext_resource type="Texture2D" uid="uid://c66f0tstv5b4i" path="res://assets/ui/icons/abilities/mage/arcane/arcane_impact.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/magischer_einschlag.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_iwb25"]
 script = ExtResource("4_m3ldc")
@@ -24,3 +25,4 @@ is_spell = true
 school = &"arkan"
 effects = Array[ExtResource("1_iwb25")]([SubResource("Resource_iwb25")])
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

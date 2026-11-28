@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_dust_feet.tres" id="3_release_dust_feet"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_charge_trail.tres" id="4_release_charge_trail"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_shield_flash.tres" id="5_release_shield_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shock.tres" id="6_impact_shock"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_dust_burst.tres" id="7_impact_dust_burst"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shield_glint.tres" id="8_impact_shield_glint"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/ground_charge_impact.tres" id="9_ground_charge_impact"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"stahl"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_dust_feet"), ExtResource("4_release_charge_trail"), ExtResource("5_release_shield_flash")])
+impact = Array[ExtResource("2_layer")]([ExtResource("6_impact_shock"), ExtResource("7_impact_dust_burst"), ExtResource("8_impact_shield_glint")])
+ground = Array[ExtResource("2_layer")]([ExtResource("9_ground_charge_impact")])
+impact_at = 1
+impact_delay = 0.25
+shake = 0.4

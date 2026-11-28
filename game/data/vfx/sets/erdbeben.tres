@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_ground_crack.tres" id="3_release_ground_crack"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ground_wave.tres" id="4_impact_ground_wave"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_dust_ring.tres" id="5_impact_dust_ring"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_crack_fragments.tres" id="6_impact_crack_fragments"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_dust_burst.tres" id="7_impact_dust_burst"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/ground_earthquake.tres" id="8_ground_earthquake"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_earthquake.tres" id="9_zone_earthquake"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_earth_dust.tres" id="10_zone_earth_dust"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_earth_debris.tres" id="11_zone_earth_debris"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"blut"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_ground_crack")])
+impact = Array[ExtResource("2_layer")]([ExtResource("4_impact_ground_wave"), ExtResource("5_impact_dust_ring"), ExtResource("6_impact_crack_fragments"), ExtResource("7_impact_dust_burst")])
+ground = Array[ExtResource("2_layer")]([ExtResource("8_ground_earthquake")])
+zone = Array[ExtResource("2_layer")]([ExtResource("9_zone_earthquake"), ExtResource("10_zone_earth_dust"), ExtResource("11_zone_earth_debris")])
+impact_at = 2
+shake = 0.6

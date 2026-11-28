@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/resource_effect.gd" id="x6"]
 [ext_resource type="Script" path="res://scripts/combat/effect_condition.gd" id="x7"]
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_condition.gd" id="x8"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_tiefe_wunde.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x5")
@@ -51,3 +52,4 @@ max_stacks_key = "werte.max_stapel"
 stack_mode = 2
 ticks_scale_with_stacks = false
 tick_effects = Array[ExtResource("x2")]([SubResource("R2"), SubResource("R4")])
+vfx = ExtResource("vfx_set")

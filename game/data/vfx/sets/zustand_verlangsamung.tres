@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_slow_ring.tres" id="3_aura_slow_ring"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_slow_snow.tres" id="4_aura_slow_snow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_slow_chips.tres" id="5_aura_slow_chips"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"frost"
+persistent = Array[ExtResource("2_layer")]([ExtResource("3_aura_slow_ring"), ExtResource("4_aura_slow_snow"), ExtResource("5_aura_slow_chips")])

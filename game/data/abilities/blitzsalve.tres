@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="7_asgqw"]
 [ext_resource type="Script" path="res://scripts/combat/effects/projectile_effect.gd" id="8_1xsqq"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="9_mpob0"]
+[ext_resource type="Resource" path="res://data/vfx/sets/blitzsalve.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_bve3y"]
 script = ExtResource("4_hhdbx")
@@ -38,3 +39,4 @@ is_spell = true
 school = &"blitz"
 effects = Array[ExtResource("1_bve3y")]([SubResource("Resource_c4tx6")])
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
 [ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="x3"]
 [ext_resource type="Script" path="res://scripts/combat/effects/threat_effect.gd" id="x4"]
+[ext_resource type="Resource" path="res://data/vfx/sets/schildwurf.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x3")
@@ -33,3 +34,4 @@ required_level = 10
 school = &"physisch"
 effects = Array[ExtResource("x2")]([SubResource("R1"), SubResource("R2")])
 required_weapon = 2
+vfx = ExtResource("vfx_set")

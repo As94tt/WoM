@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/apply_aura_effect.gd" id="5_cwnjw"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="6_lprrw"]
 [ext_resource type="Texture2D" uid="uid://6wntuj7na6qw" path="res://assets/ui/icons/abilities/mage/lightning/storm_shield.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/sturmschild.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_heav3"]
 script = ExtResource("5_cwnjw")
@@ -26,3 +27,4 @@ school = &"blitz"
 effects = Array[ExtResource("1_heav3")]([SubResource("Resource_heav3")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

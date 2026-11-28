@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_damage_effect.gd" id="9_khriv"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="10_y6nx2"]
 [ext_resource type="Texture2D" uid="uid://dudd51qsxmpqu" path="res://assets/ui/icons/abilities/mage/lightning/thunderstrike.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/donnerschlag.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_cv0mi"]
 script = ExtResource("2_2j22y")
@@ -70,3 +71,4 @@ is_spell = true
 school = &"blitz"
 effects = Array[ExtResource("1_cv0mi")]([SubResource("Resource_uerac")])
 highlight_auras = PackedStringArray("ueberspannung")
+vfx = ExtResource("vfx_set")

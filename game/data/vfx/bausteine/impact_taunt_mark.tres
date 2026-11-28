@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/particles/hit_ring.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+color_role = 2
+brightness = 1.8
+lifetime = 0.6
+size = 0.9
+scale_curve = 3
+alpha_curve = 1
+rotation_range = 0
+anchor = 3
+offset = Vector3(0, 0.4, 0)

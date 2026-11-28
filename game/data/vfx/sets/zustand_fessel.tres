@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_bind_glow.tres" id="3_aura_bind_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_bind_chains.tres" id="4_aura_bind_chains"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_bind_chains_feet.tres" id="5_aura_bind_chains_feet"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"arkan"
+palette_from_ability = &"magische_fessel"
+persistent = Array[ExtResource("2_layer")]([ExtResource("3_aura_bind_glow"), ExtResource("4_aura_bind_chains"), ExtResource("5_aura_bind_chains_feet")])

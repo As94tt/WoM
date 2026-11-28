@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_glow.tres" id="3_hand_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_core.tres" id="4_hand_core"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_snow.tres" id="5_hand_snow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_ice_chips.tres" id="6_hand_ice_chips"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_mist_frost.tres" id="7_hand_mist_frost"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_ribbon.tres" id="8_release_ribbon"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="9_release_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_chain_snap.tres" id="10_impact_chain_snap"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_chain_links.tres" id="11_impact_chain_links"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_star_small.tres" id="12_impact_star_small"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/beam_chain.tres" id="13_beam_chain"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"frost"
+cast = Array[ExtResource("2_layer")]([ExtResource("3_hand_glow"), ExtResource("4_hand_core"), ExtResource("5_hand_snow"), ExtResource("6_hand_ice_chips"), ExtResource("7_hand_mist_frost")])
+release = Array[ExtResource("2_layer")]([ExtResource("8_release_ribbon"), ExtResource("9_release_flash")])
+impact = Array[ExtResource("2_layer")]([ExtResource("10_impact_chain_snap"), ExtResource("11_impact_chain_links"), ExtResource("12_impact_star_small")])
+beam = Array[ExtResource("2_layer")]([ExtResource("13_beam_chain")])

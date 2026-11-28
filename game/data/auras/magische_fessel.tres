@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="4_vcj05"]
 [ext_resource type="Script" path="res://scripts/stats/stat_modifier_data.gd" id="5_3f3rj"]
 [ext_resource type="Texture2D" uid="uid://b40sxgompk6k5" path="res://assets/ui/icons/abilities/mage/arcane/arcane_bind.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_fessel.tres" id="vfx_set"]
 
 [resource]
 script = ExtResource("4_vcj05")
@@ -21,3 +22,4 @@ states = 2
 breaks_on_damage = true
 grants_immunities = PackedStringArray()
 absorb_schools = PackedStringArray()
+vfx = ExtResource("vfx_set")

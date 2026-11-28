@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+color_role = 1
+brightness = 1.3
+alpha = 0.7
+amount = 2
+lifetime = 2.6
+one_shot = false
+explosiveness = 0
+size = 1.8
+scale_curve = 0
+alpha_curve = 1
+rotation_range = 0
+flipbook_loops = 2
+offset = Vector3(0, 0, -0.6)

@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/projectile_effect.gd" id="5_rj51f"]
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_nearby_effect.gd" id="6_pfw68"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="7_81ohp"]
+[ext_resource type="Resource" path="res://data/vfx/sets/eissplittersalve.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_gh8po"]
 script = ExtResource("4_jbsom")
@@ -37,3 +38,4 @@ is_spell = true
 school = &"frost"
 effects = Array[ExtResource("1_gh8po")]([SubResource("Resource_ivdkq")])
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

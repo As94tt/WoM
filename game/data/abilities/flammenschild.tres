@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/apply_aura_effect.gd" id="5_tghr3"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="6_7eytk"]
 [ext_resource type="Texture2D" uid="uid://d4hpxx34geuvb" path="res://assets/ui/icons/abilities/mage/fire/flame_shield.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/flammenschild.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_jyv3p"]
 script = ExtResource("5_tghr3")
@@ -26,3 +27,4 @@ school = &"feuer"
 effects = Array[ExtResource("1_jyv3p")]([SubResource("Resource_jyv3p")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

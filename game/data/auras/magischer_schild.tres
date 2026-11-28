@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="5_1uopd"]
 [ext_resource type="Script" path="res://scripts/stats/stat_modifier_data.gd" id="6_8e1mh"]
 [ext_resource type="Texture2D" uid="uid://dmt4fqp6guick" path="res://assets/ui/icons/abilities/mage/arcane/arcane_shield.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_schild_arkan.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_rt45o"]
 script = ExtResource("3_taoty")
@@ -25,3 +26,4 @@ ability_id = &"magischer_schild"
 grants_immunities = PackedStringArray()
 absorb_schools = PackedStringArray()
 logic = SubResource("Resource_rt45o")
+vfx = ExtResource("vfx_set")

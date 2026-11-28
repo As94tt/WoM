@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_nova_flash.tres" id="3_release_nova_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_shield_glint.tres" id="4_release_shield_glint"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ice_burst.tres" id="5_impact_ice_burst"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_snow_ring.tres" id="6_impact_snow_ring"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"frost"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_nova_flash"), ExtResource("4_release_shield_glint")])
+impact = Array[ExtResource("2_layer")]([ExtResource("5_impact_ice_burst"), ExtResource("6_impact_snow_ring")])
+impact_at = 2

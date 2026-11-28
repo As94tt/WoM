@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_shout_wave.tres" id="3_release_shout_wave"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_wind_swirl.tres" id="4_impact_wind_swirl"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_whirl_slashes.tres" id="5_impact_whirl_slashes"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/ground_whirlwind.tres" id="6_ground_whirlwind"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"wut"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_shout_wave")])
+impact = Array[ExtResource("2_layer")]([ExtResource("4_impact_wind_swirl"), ExtResource("5_impact_whirl_slashes")])
+ground = Array[ExtResource("2_layer")]([ExtResource("6_ground_whirlwind")])
+impact_at = 2
+shake = 0.2

@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effect_condition.gd" id="x7"]
 [ext_resource type="Script" path="res://scripts/combat/proc_data.gd" id="x8"]
 [ext_resource type="Script" path="res://scripts/combat/effects/remove_aura_effect.gd" id="x9"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_blutrausch.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x4")
@@ -81,3 +82,4 @@ ability_id = &"blutrausch"
 cancelable = false
 apply_effects = Array[ExtResource("x2")]([SubResource("R7"), SubResource("R9")])
 procs = Array[ExtResource("x8")]([SubResource("R11")])
+vfx = ExtResource("vfx_set")

@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="x3"]
 [ext_resource type="Script" path="res://scripts/combat/effects/resource_effect.gd" id="x4"]
 [ext_resource type="Texture2D" uid="uid://cxr3edg5gtq1c" path="res://assets/ui/icons/abilities/warrior/bulwark/shield_strike.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/schildstoss.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x3")
@@ -29,3 +30,4 @@ required_level = 1
 school = &"physisch"
 effects = Array[ExtResource("x2")]([SubResource("R1"), SubResource("R2")])
 starts_auto_attack = true
+vfx = ExtResource("vfx_set")

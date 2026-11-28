@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_shield_glint.tres" id="3_release_shield_glint"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_shield_shimmer.tres" id="4_release_shield_shimmer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="5_release_flash"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"feuer"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_shield_glint"), ExtResource("4_release_shield_shimmer"), ExtResource("5_release_flash")])
+impact_at = 2

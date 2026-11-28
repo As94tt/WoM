@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="x3"]
 [ext_resource type="Script" path="res://scripts/combat/effects/resource_effect.gd" id="x4"]
 [ext_resource type="Texture2D" uid="uid://c0obmaqubh2um" path="res://assets/ui/icons/abilities/warrior/bulwark/retaliation.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/vergeltung.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("x3")
@@ -30,3 +31,4 @@ effects = Array[ExtResource("x2")]([SubResource("R1"), SubResource("R2")])
 starts_auto_attack = true
 required_aura = &"rache"
 highlight_auras = PackedStringArray("rache")
+vfx = ExtResource("vfx_set")

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/decals/ground_pulse_ring.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+kind = 1
+color_role = 1
+lifetime = 0.7
+size = 2.4
+scale_curve = 4

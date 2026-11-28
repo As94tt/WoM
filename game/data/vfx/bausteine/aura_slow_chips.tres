@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/particles/ice_chip.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+color_role = 2
+brightness = 1.6
+amount = 4
+lifetime = 1
+one_shot = false
+explosiveness = 0
+size = 0.08
+scale_curve = 0
+alpha_curve = 1
+emission_radius = 0.45
+emission_ring = true
+spin = 60
+anchor = 1
+offset = Vector3(0, 0.25, 0)

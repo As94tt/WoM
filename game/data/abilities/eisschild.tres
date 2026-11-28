@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/apply_aura_effect.gd" id="5_1cabu"]
 [ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="6_vshwd"]
 [ext_resource type="Texture2D" uid="uid://bgm7obfk71cg4" path="res://assets/ui/icons/abilities/mage/frost/ice_shield.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/eisschild.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_hqvr8"]
 script = ExtResource("5_1cabu")
@@ -26,3 +27,4 @@ school = &"frost"
 effects = Array[ExtResource("1_hqvr8")]([SubResource("Resource_hqvr8")])
 target_kind = 0
 highlight_auras = PackedStringArray()
+vfx = ExtResource("vfx_set")

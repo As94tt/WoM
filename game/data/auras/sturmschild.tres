@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="11_3cesv"]
 [ext_resource type="Script" path="res://scripts/stats/stat_modifier_data.gd" id="12_42ueh"]
 [ext_resource type="Texture2D" uid="uid://6wntuj7na6qw" path="res://assets/ui/icons/abilities/mage/lightning/storm_shield.png" id="icon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_schild_blitz.tres" id="vfx_set"]
 
 [sub_resource type="Resource" id="Resource_en4dc"]
 script = ExtResource("3_ugmwx")
@@ -62,3 +63,4 @@ grants_immunities = PackedStringArray()
 procs = Array[ExtResource("4_uxj61")]([SubResource("Resource_ugmwx"), SubResource("Resource_ya82x")])
 absorb_schools = PackedStringArray()
 logic = SubResource("Resource_en4dc")
+vfx = ExtResource("vfx_set")

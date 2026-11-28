@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/particles/charge_trail.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+facing = 1
+color_role = 2
+brightness = 1.6
+amount = 10
+lifetime = 0.4
+explosiveness = 0.4
+size = 0.9
+velocity = 6
+direction = Vector3(0, 0, 1)
+spread = 12
+emission_radius = 0.4
+local_coords = false
+texture_rotation = 45
+anchor = 2

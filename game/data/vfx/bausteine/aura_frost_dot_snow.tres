@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="VfxLayer" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="1_layer"]
+[ext_resource type="Texture2D" path="res://assets/vfx/particles/snow_speck.png" id="2_tex"]
+
+[resource]
+script = ExtResource("1_layer")
+texture = ExtResource("2_tex")
+brightness = 1.8
+amount = 5
+lifetime = 1.2
+one_shot = false
+explosiveness = 0
+size = 0.08
+alpha_curve = 1
+velocity = 0.3
+emission_radius = 0.45
+spin = 60
