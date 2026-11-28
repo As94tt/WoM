@@ -2,24 +2,27 @@
 
 [ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
 [ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_glow.tres" id="3_hand_glow"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_arcs.tres" id="4_hand_arcs"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_lightning.tres" id="5_hand_lightning"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="6_release_flash"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/release_sparks.tres" id="7_release_sparks"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_glow.tres" id="8_proj_glow"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_lightning_core.tres" id="9_proj_lightning_core"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_lightning_branches.tres" id="10_proj_lightning_branches"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_electric_trail.tres" id="11_proj_electric_trail"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_star.tres" id="12_impact_star"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ring.tres" id="13_impact_ring"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_lightning_arcs.tres" id="14_impact_lightning_arcs"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_electric_sparks.tres" id="15_impact_electric_sparks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_shade.tres" id="3_hand_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_glow.tres" id="4_hand_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_arcs.tres" id="5_hand_arcs"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_lightning.tres" id="6_hand_lightning"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="7_release_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_sparks.tres" id="8_release_sparks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_shade.tres" id="9_proj_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_glow.tres" id="10_proj_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_lightning_core.tres" id="11_proj_lightning_core"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_lightning_branches.tres" id="12_proj_lightning_branches"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/proj_electric_trail.tres" id="13_proj_electric_trail"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shade.tres" id="14_impact_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_star.tres" id="15_impact_star"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ring.tres" id="16_impact_ring"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_lightning_arcs.tres" id="17_impact_lightning_arcs"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_electric_sparks.tres" id="18_impact_electric_sparks"]
 
 [resource]
 script = ExtResource("1_set")
 palette = &"blitz"
-cast = Array[ExtResource("2_layer")]([ExtResource("3_hand_glow"), ExtResource("4_hand_arcs"), ExtResource("5_hand_lightning")])
-release = Array[ExtResource("2_layer")]([ExtResource("6_release_flash"), ExtResource("7_release_sparks")])
-projectile = Array[ExtResource("2_layer")]([ExtResource("8_proj_glow"), ExtResource("9_proj_lightning_core"), ExtResource("10_proj_lightning_branches"), ExtResource("11_proj_electric_trail")])
-impact = Array[ExtResource("2_layer")]([ExtResource("12_impact_star"), ExtResource("13_impact_ring"), ExtResource("14_impact_lightning_arcs"), ExtResource("15_impact_electric_sparks")])
+cast = Array[ExtResource("2_layer")]([ExtResource("3_hand_shade"), ExtResource("4_hand_glow"), ExtResource("5_hand_arcs"), ExtResource("6_hand_lightning")])
+release = Array[ExtResource("2_layer")]([ExtResource("7_release_flash"), ExtResource("8_release_sparks")])
+projectile = Array[ExtResource("2_layer")]([ExtResource("9_proj_shade"), ExtResource("10_proj_glow"), ExtResource("11_proj_lightning_core"), ExtResource("12_proj_lightning_branches"), ExtResource("13_proj_electric_trail")])
+impact = Array[ExtResource("2_layer")]([ExtResource("14_impact_shade"), ExtResource("15_impact_star"), ExtResource("16_impact_ring"), ExtResource("17_impact_lightning_arcs"), ExtResource("18_impact_electric_sparks")])

@@ -9,6 +9,7 @@ script = ExtResource("1_layer")
 texture = ExtResource("2_tex")
 blend = 1
 color_role = 3
+hot_core = 0.15
 alpha = 0.25
 amount = 8
 lifetime = 2

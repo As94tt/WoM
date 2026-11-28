@@ -7,10 +7,12 @@
 script = ExtResource("1_layer")
 texture = ExtResource("2_tex")
 color_role = 2
-brightness = 2
+brightness = 1.3
+hot_core = 0.15
+occlusion = 0.85
 amount = 3
 lifetime = 0.3
-size = 0.8
+size = 1.08
 scale_curve = 3
 alpha_curve = 2
 emission_radius = 0.3

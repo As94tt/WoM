@@ -7,11 +7,13 @@
 script = ExtResource("1_layer")
 texture = ExtResource("2_tex")
 color_role = 2
-brightness = 1.6
+brightness = 1.3
+hot_core = 0.15
+occlusion = 0.85
 amount = 8
 one_shot = false
 explosiveness = 0
-size = 0.08
+size = 0.112
 velocity = 0.8
 direction = Vector3(0, -1, 0)
 spread = 60

@@ -2,31 +2,33 @@
 
 [ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
 [ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_glow.tres" id="3_hand_glow"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_core.tres" id="4_hand_core"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_snow.tres" id="5_hand_snow"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_ice_chips.tres" id="6_hand_ice_chips"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_mist_frost.tres" id="7_hand_mist_frost"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="8_release_flash"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/release_sparks.tres" id="9_release_sparks"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shock.tres" id="10_impact_shock"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_radial.tres" id="11_impact_radial"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ice_burst.tres" id="12_impact_ice_burst"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ice_shards.tres" id="13_impact_ice_shards"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ice_chips.tres" id="14_impact_ice_chips"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_frost_mist.tres" id="15_impact_frost_mist"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/ground_frost_ring.tres" id="16_ground_frost_ring"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_frost_fill.tres" id="17_zone_frost_fill"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_frost.tres" id="18_zone_frost"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_frost_glints.tres" id="19_zone_frost_glints"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_frost_mist.tres" id="20_zone_frost_mist"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_shade.tres" id="3_hand_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_glow.tres" id="4_hand_glow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_core.tres" id="5_hand_core"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_snow.tres" id="6_hand_snow"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_ice_chips.tres" id="7_hand_ice_chips"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_mist_frost.tres" id="8_hand_mist_frost"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_flash.tres" id="9_release_flash"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_sparks.tres" id="10_release_sparks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shade.tres" id="11_impact_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shock.tres" id="12_impact_shock"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_radial.tres" id="13_impact_radial"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ice_burst.tres" id="14_impact_ice_burst"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ice_shards.tres" id="15_impact_ice_shards"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_ice_chips.tres" id="16_impact_ice_chips"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_frost_mist.tres" id="17_impact_frost_mist"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/ground_frost_ring.tres" id="18_ground_frost_ring"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_frost_fill.tres" id="19_zone_frost_fill"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_frost.tres" id="20_zone_frost"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_frost_glints.tres" id="21_zone_frost_glints"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/zone_frost_mist.tres" id="22_zone_frost_mist"]
 
 [resource]
 script = ExtResource("1_set")
 palette = &"frost"
-cast = Array[ExtResource("2_layer")]([ExtResource("3_hand_glow"), ExtResource("4_hand_core"), ExtResource("5_hand_snow"), ExtResource("6_hand_ice_chips"), ExtResource("7_hand_mist_frost")])
-release = Array[ExtResource("2_layer")]([ExtResource("8_release_flash"), ExtResource("9_release_sparks")])
-impact = Array[ExtResource("2_layer")]([ExtResource("10_impact_shock"), ExtResource("11_impact_radial"), ExtResource("12_impact_ice_burst"), ExtResource("13_impact_ice_shards"), ExtResource("14_impact_ice_chips"), ExtResource("15_impact_frost_mist")])
-ground = Array[ExtResource("2_layer")]([ExtResource("16_ground_frost_ring")])
-zone = Array[ExtResource("2_layer")]([ExtResource("17_zone_frost_fill"), ExtResource("18_zone_frost"), ExtResource("19_zone_frost_glints"), ExtResource("20_zone_frost_mist")])
+cast = Array[ExtResource("2_layer")]([ExtResource("3_hand_shade"), ExtResource("4_hand_glow"), ExtResource("5_hand_core"), ExtResource("6_hand_snow"), ExtResource("7_hand_ice_chips"), ExtResource("8_hand_mist_frost")])
+release = Array[ExtResource("2_layer")]([ExtResource("9_release_flash"), ExtResource("10_release_sparks")])
+impact = Array[ExtResource("2_layer")]([ExtResource("11_impact_shade"), ExtResource("12_impact_shock"), ExtResource("13_impact_radial"), ExtResource("14_impact_ice_burst"), ExtResource("15_impact_ice_shards"), ExtResource("16_impact_ice_chips"), ExtResource("17_impact_frost_mist")])
+ground = Array[ExtResource("2_layer")]([ExtResource("18_ground_frost_ring")])
+zone = Array[ExtResource("2_layer")]([ExtResource("19_zone_frost_fill"), ExtResource("20_zone_frost"), ExtResource("21_zone_frost_glints"), ExtResource("22_zone_frost_mist")])
 shake = 0.35

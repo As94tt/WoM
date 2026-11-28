@@ -2,10 +2,11 @@
 
 [ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
 [ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_frenzy_swoosh.tres" id="3_aura_frenzy_swoosh"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_frenzy_loop.tres" id="4_aura_frenzy_loop"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_shade.tres" id="3_aura_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_frenzy_swoosh.tres" id="4_aura_frenzy_swoosh"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/aura_frenzy_loop.tres" id="5_aura_frenzy_loop"]
 
 [resource]
 script = ExtResource("1_set")
 palette = &"wut"
-persistent = Array[ExtResource("2_layer")]([ExtResource("3_aura_frenzy_swoosh"), ExtResource("4_aura_frenzy_loop")])
+persistent = Array[ExtResource("2_layer")]([ExtResource("3_aura_shade"), ExtResource("4_aura_frenzy_swoosh"), ExtResource("5_aura_frenzy_loop")])

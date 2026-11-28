@@ -13,3 +13,6 @@ extends Resource
 @export var accent := Color.WHITE
 ## Rauch, Staub, Nebel (Blendmodus MIX).
 @export var smoke := Color(0.5, 0.5, 0.5, 1.0)
+## Dunkler, satter Schatten hinter leuchtenden Effekten (MIX), damit die
+## Schulfarbe auch vor hellem Boden und Himmel lesbar bleibt.
+@export var shade := Color(0.2, 0.2, 0.2, 1.0)

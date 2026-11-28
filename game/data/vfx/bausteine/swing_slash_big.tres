@@ -6,8 +6,8 @@
 [resource]
 script = ExtResource("1_layer")
 texture = ExtResource("2_tex")
-brightness = 2
-hot_core = 0.5
+brightness = 1.3
+occlusion = 0.9
 lifetime = 0
 size = 3
 size_random = 0.1

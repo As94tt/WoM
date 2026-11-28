@@ -44,6 +44,16 @@ func _ready() -> void:
 	get_tree().node_added.connect(_on_node_added)
 
 
+func _exit_tree() -> void:
+	# Zwischenspeicher vor dem Herunterfahren des RenderingServers freigeben.
+	_materials.clear()
+	_beam_materials.clear()
+	_process_materials.clear()
+	_quads.clear()
+	_scale_curves.clear()
+	_alpha_ramps.clear()
+
+
 ## Effekte werden gebaut (Fenster vorhanden oder für Tests erzwungen).
 func is_enabled() -> bool:
 	return force_enabled or DisplayServer.get_name() != "headless"
@@ -207,6 +217,8 @@ func _make_material(layer: VfxLayer) -> ShaderMaterial:
 	material.set_shader_parameter(&"brightness", layer.brightness)
 	material.set_shader_parameter(&"hot_core", layer.hot_core)
 	material.set_shader_parameter(&"texture_rotation", layer.texture_rotation)
+	if layer.blend == VfxLayer.Blend.ADD:
+		material.set_shader_parameter(&"occlusion", layer.occlusion)
 	if layer.noise != null and layer.noise_strength > 0.0:
 		material.set_shader_parameter(&"noise_tex", layer.noise)
 		material.set_shader_parameter(&"noise_strength", layer.noise_strength)
@@ -217,8 +229,9 @@ func _make_material(layer: VfxLayer) -> ShaderMaterial:
 	return material
 
 
-func get_process_material(layer: VfxLayer, color: Color, size: float) -> ParticleProcessMaterial:
-	var key := "%d|%s|%.3f" % [layer.get_instance_id(), color.to_html(), size]
+## extra_radius: kommt zum Entstehungsradius dazu (Körperradius der Einheit).
+func get_process_material(layer: VfxLayer, color: Color, size: float, extra_radius := 0.0) -> ParticleProcessMaterial:
+	var key := "%d|%s|%.3f|%.2f" % [layer.get_instance_id(), color.to_html(), size, extra_radius]
 	if _process_materials.has(key):
 		return _process_materials[key]
 	var m := ParticleProcessMaterial.new()
@@ -230,16 +243,21 @@ func get_process_material(layer: VfxLayer, color: Color, size: float) -> Particl
 	m.gravity = layer.gravity
 	m.damping_min = layer.damping
 	m.damping_max = layer.damping
+	var radius := layer.emission_radius + extra_radius
 	if layer.emission_radius > 0.0:
 		if layer.emission_ring:
 			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
 			m.emission_ring_axis = Vector3.UP
-			m.emission_ring_radius = layer.emission_radius
-			m.emission_ring_inner_radius = layer.emission_radius * 0.85
+			m.emission_ring_radius = radius
+			m.emission_ring_inner_radius = radius * 0.85
 			m.emission_ring_height = 0.05
+		elif extra_radius > 0.0:
+			# Um den Körper: Kugelschale statt Vollkugel.
+			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE_SURFACE
+			m.emission_sphere_radius = radius
 		else:
 			m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-			m.emission_sphere_radius = layer.emission_radius
+			m.emission_sphere_radius = radius
 	m.scale_min = size * (1.0 - layer.size_random)
 	m.scale_max = size
 	m.scale_curve = _scale_curve(layer.scale_curve)

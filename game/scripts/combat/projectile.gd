@@ -163,7 +163,8 @@ func _show_impact(target: Unit, detach := true) -> void:
 	var basis := Basis.looking_at(dir.normalized(), Vector3.UP) if dir.length() > 0.01 else Basis.IDENTITY
 	var xform := Transform3D(basis, target.global_position)
 	var opts := {"palette": vfx.palette, "scale": vfx.scale, "body_height": target.get_body_height(),
-			"default_anchor": VfxLayer.Anchor.CHEST, "ability": GameData.get_ability(vfx_ability)}
+			"body_radius": target.get_body_radius(), "default_anchor": VfxLayer.Anchor.CHEST,
+			"ability": GameData.get_ability(vfx_ability), "beam_to": target, "beam_to_height": 0.0}
 	Vfx.play(vfx.impact, opts, null, xform)
 	var ground_opts := opts.duplicate()
 	ground_opts["default_anchor"] = VfxLayer.Anchor.FEET

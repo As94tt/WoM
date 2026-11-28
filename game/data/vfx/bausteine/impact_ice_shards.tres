@@ -7,10 +7,13 @@
 script = ExtResource("1_layer")
 texture = ExtResource("2_tex")
 facing = 1
-brightness = 1.8
+brightness = 1.3
+hot_core = 0.15
+occlusion = 0.9
 amount = 6
 lifetime = 0.4
+size = 0.675
 velocity = 4
 damping = 6
 local_coords = false
-texture_rotation = -30
+texture_rotation = 20

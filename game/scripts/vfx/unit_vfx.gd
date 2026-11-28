@@ -1,5 +1,5 @@
 class_name UnitVfx
-extends Node
+extends Node3D
 ## Zaubereffekte einer Einheit (Ticket #77), vom Autoload Vfx an jede Einheit
 ## gehängt. Liest nur Ereignisse, die jede Instanz ohnehin bekommt:
 ##
@@ -13,13 +13,16 @@ extends Node
 ## - Auren: UnitCombat.auras_changed (aura_state über den Synchronizer) →
 ##   Phase persistent des VfxSet der Aura, solange sie liegt, mit Stapeln.
 ##
+## Angehängte Effekte (Wirken, Zustände) sind Kinder dieses Knotens und
+## folgen der Sichtbarkeit des Modells (Tarnung).
+##
 ## Netzwerk: nichts wird übertragen, alles ist lokale Darstellung.
 
 ## Hände ohne Skelett (Graubox-Kapsel): Abstand seitlich, Höhe (Anteil der
 ## Körpergröße) und nach vorn, in Metern.
 const HAND_SIDE := 0.32
 const HAND_HEIGHT := 0.62
-const HAND_FORWARD := 0.35
+const HAND_FORWARD := 0.5
 ## Knochen der Hände laut SkeletonProfileHumanoid (#59).
 const HAND_BONES: Array[StringName] = [&"LeftHand", &"RightHand"]
 ## Abstand vor der Brust für Ausbrüche und Waffenspuren (Meter).
@@ -30,7 +33,7 @@ const AFTER_MOVE_DELAY := 0.2
 var _unit: Unit = null
 var _caster: UnitCaster = null
 var _combat: UnitCombat = null
-## Wurzel für angehängte Effekte (folgt der Sichtbarkeit des Modells).
+## Wurzel für angehängte Effekte (dieser Knoten).
 var _root: Node3D = null
 var _hands: Array[Node3D] = [null, null]
 var _cast_key := ""
@@ -46,9 +49,7 @@ func _ready() -> void:
 	if _unit == null:
 		queue_free()
 		return
-	_root = Node3D.new()
-	_root.name = "VfxRoot"
-	_unit.add_child.call_deferred(_root)
+	_root = self
 	_caster = _unit.get_caster_node()
 	_combat = _unit.get_combat()
 	if _caster != null:
@@ -185,7 +186,10 @@ func _impact(ability: AbilityData, target: Unit, opts: Dictionary) -> void:
 	var xform := Transform3D(_yaw_basis(dir.normalized()), where.global_position)
 	var impact_opts := opts.duplicate()
 	impact_opts["body_height"] = where.get_body_height()
+	impact_opts["body_radius"] = where.get_body_radius()
 	impact_opts["default_anchor"] = VfxLayer.Anchor.CHEST
+	impact_opts["beam_to"] = where
+	impact_opts["beam_to_height"] = 0.0
 	Vfx.play(vfx.impact, impact_opts, null, xform)
 	var ground_opts := opts.duplicate()
 	ground_opts["body_height"] = where.get_body_height()
@@ -222,6 +226,7 @@ func _update_auras() -> void:
 		var vfx := inst.data.vfx
 		var opts := _options(vfx, Vfx.resolve_palette(vfx, caster), null)
 		opts["default_anchor"] = VfxLayer.Anchor.CHEST
+		opts["body_radius"] = _unit.get_body_radius()
 		opts["stacks"] = inst.stacks
 		opts["max_stacks"] = _max_stacks(inst)
 		effect = Vfx.play(vfx.persistent, opts, _root)

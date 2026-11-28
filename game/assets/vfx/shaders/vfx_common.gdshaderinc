@@ -23,6 +23,9 @@ uniform vec2 noise_scroll = vec2(0.0, -0.6);
 uniform float soft_distance = 0.35;
 // Farbe für Nicht-Partikel (Band); Partikel bringen ihre Farbe als COLOR mit.
 instance uniform vec4 tint : source_color = vec4(1.0);
+// Effekte an Einheiten: so weit (Meter) zur Kamera gezogen, damit sie nicht im
+// Körper verschwinden.
+instance uniform float camera_pull = 0.0;
 
 varying float v_age;
 varying vec2 v_noise_uv;
@@ -52,6 +55,9 @@ void vertex() {
 		mat4 mat_world = mat4(vec4(x_axis, 0.0), vec4(y_axis, 0.0), vec4(z_axis, 0.0), vec4(pos, 1.0));
 		MODELVIEW_MATRIX = VIEW_MATRIX * mat_world;
 		MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
+	}
+	if (billboard_mode != 0 && camera_pull > 0.0) {
+		MODELVIEW_MATRIX[3].z += camera_pull;
 	}
 	vec2 uv = UV;
 	if (texture_rotation != 0.0) {

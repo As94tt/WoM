@@ -4,12 +4,13 @@
 [ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
 [ext_resource type="Resource" path="res://data/vfx/bausteine/swing_slash.tres" id="3_swing_slash"]
 [ext_resource type="Resource" path="res://data/vfx/bausteine/swing_arc.tres" id="4_swing_arc"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_star.tres" id="5_impact_star"]
-[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_sparks.tres" id="6_impact_sparks"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shade.tres" id="5_impact_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_star.tres" id="6_impact_star"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_sparks.tres" id="7_impact_sparks"]
 
 [resource]
 script = ExtResource("1_set")
 palette = &"physisch"
 swing = Array[ExtResource("2_layer")]([ExtResource("3_swing_slash"), ExtResource("4_swing_arc")])
-impact = Array[ExtResource("2_layer")]([ExtResource("5_impact_star"), ExtResource("6_impact_sparks")])
+impact = Array[ExtResource("2_layer")]([ExtResource("5_impact_shade"), ExtResource("6_impact_star"), ExtResource("7_impact_sparks")])
 impact_delay = 0.08

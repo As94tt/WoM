@@ -44,4 +44,6 @@ func get_color(id: StringName, role: VfxLayer.ColorRole) -> Color:
 			return scheme.accent
 		VfxLayer.ColorRole.SMOKE:
 			return scheme.smoke
+		VfxLayer.ColorRole.SHADE:
+			return scheme.shade
 	return scheme.core

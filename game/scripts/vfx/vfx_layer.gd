@@ -23,8 +23,9 @@ enum Blend { ADD, MIX }
 ## VELOCITY  – entlang der Flugrichtung gestreckt (Schlieren, Splitter)
 ## FLAT      – waagrecht auf dem Boden (Druckwellen, Kreise um die Füße)
 enum Facing { BILLBOARD, VELOCITY, FLAT }
-## Farbrolle im Farbschema (VfxColorScheme).
-enum ColorRole { CORE, GLOW, ACCENT, SMOKE }
+## Farbrolle im Farbschema (VfxColorScheme). SHADE = dunkler, satter
+## Schatten hinter leuchtenden Effekten (Lesbarkeit vor hellem Grund).
+enum ColorRole { CORE, GLOW, ACCENT, SMOKE, SHADE }
 ## Größe über die Lebensdauer.
 enum ScaleCurve { CONSTANT, GROW, SHRINK, POP, EXPAND }
 ## Deckkraft über die Lebensdauer.
@@ -45,6 +46,9 @@ static var _fps_regex: RegEx = null
 ## Anteil der hellen Bildmitte, der zu Weiß aufhellt („heißer Kern“).
 @export_range(0.0, 1.0, 0.05) var hot_core := 0.35
 @export_range(0.0, 1.0, 0.05) var alpha := 1.0
+## Nur ADD: wie stark der Effekt den Hintergrund abdunkelt (0 = rein additiv,
+## leuchtet nur auf dunklem Grund; höher = Farbe auch vor hellem Boden lesbar).
+@export_range(0.0, 1.0, 0.05) var occlusion := 0.6
 
 @export_group("Partikel")
 ## Anzahl (bei Schleifen gleichzeitig sichtbar, bei Ausbrüchen insgesamt).
@@ -68,7 +72,9 @@ static var _fps_regex: RegEx = null
 @export_range(0.0, 180.0, 1.0) var spread := 180.0
 @export var gravity := Vector3.ZERO
 @export var damping := 0.0
-## Radius der Kugel, aus der Partikel entstehen (0 = Punkt).
+## Radius der Kugel, aus der Partikel entstehen (0 = Punkt). An Einheiten
+## (Treffer, Zustände) kommt der Körperradius dazu, damit die Partikel außen
+## am Körper entstehen; flache Ringe wachsen ebenso um den Körper.
 @export var emission_radius := 0.0
 ## Nur auf einem waagrechten Ring (statt Kugel), z. B. um die Füße.
 @export var emission_ring := false

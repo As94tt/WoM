@@ -14,8 +14,9 @@ extends Node3D
 const FADE_OUT_TIME := 0.35
 
 ## Einstellungen beim Erzeugen (siehe Vfx.play):
-## palette, scale, body_height, default_anchor, caster, ability, radius,
-## stacks, max_stacks, beam_from (Node3D), beam_to (Node3D), beam_to_height
+## palette, scale, body_height, body_radius, default_anchor, caster, ability,
+## radius, stacks, max_stacks, beam_from (Node3D), beam_to (Node3D),
+## beam_to_height. Band ohne beam_from: von beam_to + offset (Blitz von oben).
 var options: Dictionary = {}
 
 var _layers: Array[VfxLayer] = []
@@ -160,6 +161,9 @@ func _build(layer: VfxLayer) -> void:
 	if not layer.one_shot:
 		_looping = true
 	var life := layer.get_lifetime()
+	if layer.kind == VfxLayer.Kind.PARTICLES:
+		# Ohne Explosivität verteilt sich das Entstehen über eine Lebensdauer.
+		life *= 2.0 - layer.explosiveness
 	_parts.append({"layer": layer, "node": node, "kind": layer.kind, "start": layer.delay,
 			"life": life, "started": false})
 
@@ -198,7 +202,13 @@ func _layer_size(layer: VfxLayer) -> float:
 				return value * 2.0 * layer.size_factor
 	elif radius > 0.0 and layer.kind == VfxLayer.Kind.GROUND:
 		return radius * 2.0 * layer.size_factor
+	if layer.kind == VfxLayer.Kind.PARTICLES and layer.facing == VfxLayer.Facing.FLAT:
+		return layer.size * _scale() + _body_radius() * 2.0
 	return layer.size * _scale()
+
+
+func _body_radius() -> float:
+	return float(options.get("body_radius", 0.0))
 
 
 func _build_particles(layer: VfxLayer) -> GPUParticles3D:
@@ -218,6 +228,9 @@ func _build_particles(layer: VfxLayer) -> GPUParticles3D:
 	particles.randomness = 0.25 if layer.amount > 1 else 0.0
 	particles.local_coords = layer.local_coords
 	particles.emitting = false
+	# Je Bild emittieren (nicht 30 Hz), sonst reißen Schweife schneller
+	# Projektile in einzelne Flecken auf.
+	particles.fixed_fps = 0
 	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	particles.draw_order = GPUParticles3D.DRAW_ORDER_VIEW_DEPTH if layer.blend == VfxLayer.Blend.MIX \
 			else GPUParticles3D.DRAW_ORDER_INDEX
@@ -226,7 +239,10 @@ func _build_particles(layer: VfxLayer) -> GPUParticles3D:
 	particles.draw_pass_1 = Vfx.get_quad(layer.facing == VfxLayer.Facing.FLAT)
 	particles.material_override = Vfx.get_material(layer)
 	var color := Vfx.get_palette().get_color(_palette(), layer.color_role)
-	particles.process_material = Vfx.get_process_material(layer, color, _layer_size(layer))
+	var extra := _body_radius() if layer.emission_radius > 0.0 else 0.0
+	particles.process_material = Vfx.get_process_material(layer, color, _layer_size(layer), extra)
+	if _body_radius() > 0.0 and layer.facing != VfxLayer.Facing.FLAT:
+		particles.set_instance_shader_parameter(&"camera_pull", _body_radius() + 0.1)
 	if layer.scales_with_stacks:
 		particles.amount_ratio = _stack_ratio()
 	return particles
@@ -244,9 +260,11 @@ func _build_ground(layer: VfxLayer) -> Decal:
 	decal.lower_fade = 0.6
 	decal.normal_fade = 0.4
 	if layer.blend == VfxLayer.Blend.ADD:
+		# Farbiger Ring auf dem Boden plus Leuchten (Emission), damit er auf
+		# hellem und dunklem Boden gleich gut lesbar ist.
 		decal.texture_emission = layer.texture
-		decal.emission_energy = layer.brightness
-		decal.albedo_mix = 0.35
+		decal.emission_energy = layer.brightness * 0.6
+		decal.albedo_mix = lerpf(0.5, 1.0, layer.occlusion)
 	else:
 		decal.albedo_mix = 1.0
 	decal.rotation.y = deg_to_rad(layer.rotation_base + randf_range(-layer.rotation_range, layer.rotation_range))
@@ -291,13 +309,15 @@ func _build_beam(layer: VfxLayer) -> MeshInstance3D:
 
 func _update_beam(_part: Dictionary, mesh: MeshInstance3D, layer: VfxLayer, t: float, life: float) -> void:
 	var from := global_position + Vector3.UP * float(options.get("body_height", 1.8)) * 0.6
-	var source: Node3D = options.get("beam_from")
-	if is_instance_valid(source):
-		from = source.global_position
 	var to := from + Vector3.FORWARD
 	var target: Node3D = options.get("beam_to")
 	if is_instance_valid(target):
 		to = target.global_position + Vector3.UP * float(options.get("beam_to_height", 1.0))
+	var source: Node3D = options.get("beam_from")
+	if is_instance_valid(source):
+		from = source.global_position
+	elif layer.offset != Vector3.ZERO:
+		from = to + layer.offset * _scale()
 	var axis := to - from
 	var length := axis.length()
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
