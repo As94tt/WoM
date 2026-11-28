@@ -35,6 +35,23 @@ extends Node
 ##                                        steht zuerst bei den Wölfen (Respawn wird
 ##                                        verschoben) und geht dann weg; beide
 ##                                        geben ihren Stand im Log aus („Probe:“)
+##   --host --class mage|warrior --ui-screenshots=<Ordner> --ui-screenshots-vfx
+##                                        Zaubereffekte (#77): wirkt im
+##                                        Trainingsgelände echte Fähigkeiten auf
+##                                        Übungspuppen und fotografiert Wirken,
+##                                        Flug, Einschlag und Fläche je Schule
+##                                        (Magier) bzw. Schläge, Ansturm und
+##                                        Schockwelle (Krieger), dazu Zustände am
+##                                        Ziel und den Vergleich „Effekte
+##                                        reduzieren“ (Einstellung wird danach
+##                                        zurückgesetzt). Dateien vfx_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-vfx-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-vfx-probe
+##                                        Zwei-Instanzen-Probe (#77): Der Host
+##                                        (Magier) wirkt Feuerball, Feuernova und
+##                                        Frostblitz auf eine Puppe, der Client
+##                                        schaut zu und gibt aus, welche Effekte
+##                                        er selbst erzeugt („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -46,6 +63,8 @@ const ARG_ICONS := "--ui-screenshots-icons"
 const ARG_EQUIPMENT := "--ui-screenshots-equipment"
 const ARG_ENEMIES := "--ui-screenshots-enemies"
 const ARG_ENEMIES_PROBE := "--ui-screenshots-enemies-probe"
+const ARG_VFX := "--ui-screenshots-vfx"
+const ARG_VFX_PROBE := "--ui-screenshots-vfx-probe"
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
 ## lange läuft die Probe insgesamt (länger als leiche_dauer).
 const PROBE_STAY_NEAR := 35.0
@@ -61,6 +80,8 @@ var _equipment_tour := false
 var _client_tour := false
 var _enemy_tour := false
 var _enemy_probe := false
+var _vfx_tour := false
+var _vfx_probe := false
 var _is_client := false
 
 
@@ -78,6 +99,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var equipment := false
 	var enemies := false
 	var enemy_probe := false
+	var vfx := false
+	var vfx_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -96,6 +119,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			enemies = true
 		elif arg == ARG_ENEMIES_PROBE:
 			enemy_probe = true
+		elif arg == ARG_VFX:
+			vfx = true
+		elif arg == ARG_VFX_PROBE:
+			vfx_probe = true
 	if dir == "":
 		return
 	var node := UiScreenshots.new()
@@ -108,6 +135,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._client_tour = join and equipment
 	node._enemy_tour = hud and enemies
 	node._enemy_probe = enemy_probe and (hud or join)
+	node._vfx_tour = hud and vfx
+	node._vfx_probe = vfx_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -115,7 +144,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _enemy_probe:
+	if _vfx_probe:
+		if _is_client:
+			_run_vfx_probe_client()
+		else:
+			_run_vfx_probe_host()
+	elif _vfx_tour:
+		_run_vfx_tour()
+	elif _enemy_probe:
 		if _is_client:
 			_run_enemy_probe_client()
 		else:
@@ -734,3 +770,509 @@ func _run_enemy_probe_client() -> void:
 					break
 	print("Probe: Client Zone %s" % (zone.name if zone != null else "?"))
 	get_tree().quit()
+
+
+# --- Zaubereffekte (#77) -------------------------------------------------------
+
+## Übungspuppen (Schaden) im Trainingsgelände, nach x sortiert.
+func _vfx_dummies() -> Array[TrainingDummy]:
+	var result: Array[TrainingDummy] = []
+	for node in get_tree().get_nodes_in_group(Unit.GROUP):
+		var dummy := node as TrainingDummy
+		if dummy != null and dummy.get_kind() == TrainingDummy.Kind.DAMAGE \
+				and String(dummy.dummy_id).begins_with("schadenspuppe"):
+			result.append(dummy)
+	result.sort_custom(func(a: TrainingDummy, b: TrainingDummy) -> bool:
+		return a.global_position.x < b.global_position.x)
+	return result
+
+
+## Eigene Figur dist Meter vor die Puppe stellen (Blick auf die Puppe), Ziel wählen.
+func _vfx_face(world: Node, player: PlayerCharacter, target: Unit, dist: float, approach := Vector3.LEFT) -> void:
+	var pos := target.global_position + approach.normalized() * dist
+	var look := target.global_position - pos
+	look.y = 0.0
+	world.teleport_local_player(Transform3D(Basis.looking_at(look.normalized(), Vector3.UP), pos + Vector3.UP * 0.3))
+	player.get_targeting().select(target)
+	await _wait(0.4)
+
+
+var _vfx_cam: Camera3D = null
+
+
+## Eigene Kamera für die Bilder (die Spielerkamera ruht so lange).
+func _vfx_look(from: Vector3, at: Vector3) -> void:
+	if _vfx_cam == null or not is_instance_valid(_vfx_cam):
+		_vfx_cam = Camera3D.new()
+		_vfx_cam.name = "VfxShotCamera"
+		_vfx_cam.fov = 55.0
+		get_tree().current_scene.add_child(_vfx_cam)
+		for node in get_tree().current_scene.find_children("*", "PlayerCamera", true, false):
+			node.process_mode = Node.PROCESS_MODE_DISABLED
+	_vfx_cam.global_position = from
+	_vfx_cam.look_at(at, Vector3.UP)
+	_vfx_cam.current = true
+
+
+## Seitlicher Blick auf Wirker a und Ziel b (b = null: vor a).
+func _vfx_side(a: Unit, b: Unit, extra := 1.0, height := 2.0, side := 1.0) -> void:
+	var pa := a.global_position
+	var pb := b.global_position if b != null else pa + a.get_facing() * 3.0
+	var axis := pb - pa
+	axis.y = 0.0
+	var dist := axis.length()
+	var dir := axis.normalized() if dist > 0.1 else Vector3.FORWARD
+	var mid := (pa + pb) * 0.5 + Vector3.UP * 1.0
+	var perp := dir.cross(Vector3.UP) * side
+	var back := maxf(4.5, dist * 0.7) * extra
+	_vfx_look(mid + perp * back + Vector3.UP * height, mid)
+
+
+## Blick schräg von vorn auf die Hände des Wirkers (Richtung Ziel).
+func _vfx_caster_view(player: Unit, target: Unit) -> void:
+	var dir := target.global_position - player.global_position
+	dir.y = 0.0
+	dir = dir.normalized()
+	var perp := dir.cross(Vector3.UP)
+	var at := player.global_position + dir * 0.5 + Vector3.UP * player.get_body_height() * 0.6
+	_vfx_look(at + dir * 1.6 + perp * 2.4 + Vector3.UP * 0.6, at)
+
+
+## Blick auf das Ziel von der Seite des Wirkers (Einschlag).
+func _vfx_target_view(player: Unit, target: Unit, distance := 4.2, height := 1.2) -> void:
+	var dir := target.global_position - player.global_position
+	dir.y = 0.0
+	dir = dir.normalized()
+	var perp := dir.cross(Vector3.UP)
+	var at := target.global_position + Vector3.UP * target.get_body_height() * 0.6
+	_vfx_look(at - dir * distance * 0.55 + perp * distance * 0.85 + Vector3.UP * height, at)
+
+
+## Nahaufnahme einer Einheit.
+func _vfx_close(unit: Unit, distance := 3.4) -> void:
+	var at := unit.global_position + Vector3.UP * unit.get_body_height() * 0.6
+	_vfx_look(at + Vector3(0.35, 0.25, 1.0).normalized() * distance, at)
+
+
+## Spezialisierung wechseln geht nur außerhalb des Kampfes: so lange warten.
+func _vfx_leave_combat(player: PlayerCharacter) -> void:
+	# Automatischen Angriff beenden (Nahkampffähigkeiten starten ihn), sonst
+	# bleibt die Figur im Kampf.
+	player.auto_attacking = false
+	player.get_targeting().clear()
+	var start := Time.get_ticks_msec()
+	while player.get_talents().is_in_combat() and Time.get_ticks_msec() - start < 30000:
+		await _wait(0.25)
+
+
+## Mana/Wut auffüllen und Abklingzeiten zurücksetzen (wie das Entwickler-Panel).
+func _vfx_refill(player: PlayerCharacter) -> void:
+	var stats := player.get_stats()
+	stats.refill()
+	stats.gain_resource(&"rage", 100.0)
+	player.get_caster_node().host_reset_cooldowns()
+
+
+func _vfx_cast(player: PlayerCharacter, ability_id: StringName, target: Unit) -> AbilityData:
+	_vfx_refill(player)
+	var base := GameData.get_ability(ability_id)
+	if base == null:
+		push_warning("UiScreenshots: Fähigkeit %s fehlt" % ability_id)
+		return null
+	var ability := base.get_replacement_for(player)
+	var caster := player.get_caster_node()
+	var errors: Array = []
+	var on_fail := func(code: int, param: String, _a: AbilityData) -> void: errors.append([code, param])
+	caster.failed.connect(on_fail)
+	caster.request_use(base, target)
+	caster.failed.disconnect(on_fail)
+	print("UiScreenshots: wirke %s (%s)%s" % [ability.display_name, ability.id,
+			(" – Fehler %s" % [errors]) if not errors.is_empty() else ""])
+	return ability
+
+
+func _vfx_projectiles() -> Array[Projectile]:
+	var result: Array[Projectile] = []
+	var container := GroundArea.find_container(get_tree())
+	if container != null:
+		for child in container.get_children():
+			if child is Projectile and not child.is_queued_for_deletion():
+				result.append(child)
+	return result
+
+
+## Wartet bis zum Ende der Zauberzeit (höchstens limit Sekunden).
+func _vfx_wait_cast(player: PlayerCharacter, limit := 4.0) -> void:
+	var caster := player.get_caster_node()
+	var start := Time.get_ticks_msec()
+	while caster.is_casting() and Time.get_ticks_msec() - start < limit * 1000.0:
+		await get_tree().process_frame
+
+
+func _vfx_choose_spec(player: PlayerCharacter, spec_id: StringName) -> void:
+	await _vfx_leave_combat(player)
+	var talents := player.get_talents()
+	var log_fail := func(reason: String) -> void: print("UiScreenshots: Spezialisierung abgelehnt: %s" % reason)
+	talents.request_failed.connect(log_fail)
+	talents.request_clear_spec()
+	await _wait(0.3)
+	if spec_id != &"":
+		talents.request_choose_spec(spec_id)
+		await _wait(0.6)
+	talents.request_failed.disconnect(log_fail)
+
+
+func _run_vfx_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	await _wait(2.0)
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var class_id := String(player.get_talents().get_class_data().id)
+	var reduced_before := GameSettings.is_effects_reduced()
+	GameSettings.set_effects_reduced(false)
+	player.get_experience().request_dev("set_level", 30)
+	await _wait(1.0)
+	player.get_talents().request_dev("unlock", "")
+	await _wait(0.5)
+	hud.get_level_up_banner().visible = false
+	hud.visible = false
+	var dummies := _vfx_dummies()
+	var names: PackedStringArray = []
+	for dummy in dummies:
+		names.append("%s@%s" % [dummy.dummy_id, dummy.global_position.round()])
+	print("UiScreenshots: %d Übungspuppen: %s" % [dummies.size(), ", ".join(names)])
+	if dummies.is_empty():
+		push_error("UiScreenshots: keine Übungspuppen")
+		GameSettings.set_effects_reduced(reduced_before)
+		get_tree().quit(1)
+		return
+	if class_id == "mage":
+		await _vfx_mage(world, player, dummies)
+	else:
+		await _vfx_warrior(world, player, dummies)
+	print("UiScreenshots: höchstens %d Partikel gleichzeitig" % _vfx_peak)
+	GameSettings.set_effects_reduced(reduced_before)
+	get_tree().quit()
+
+
+var _vfx_peak := 0
+
+
+func _process(_delta: float) -> void:
+	if _vfx_tour:
+		_vfx_peak = maxi(_vfx_peak, Vfx.get_active_particles())
+
+
+## Projektil bis kurz vor dem Ziel verfolgen (Flug) und den Einschlag fotografieren.
+func _vfx_projectile_shots(player: Unit, target: Unit, flight_name: String, impact_name: String) -> void:
+	var flight_shot := false
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 5000:
+		await get_tree().process_frame
+		var projectiles := _vfx_projectiles()
+		if not projectiles.is_empty() and not flight_shot:
+			if projectiles[0].global_position.distance_to(target.global_position) < 7.5:
+				await _shot(flight_name)
+				flight_shot = true
+				if impact_name != "":
+					_vfx_target_view(player, target)
+		elif projectiles.is_empty() and flight_shot:
+			if impact_name != "":
+				await _wait(0.06)
+				print("UiScreenshots: %d Effekte in der Welt, %d Partikel" % [
+						Vfx.get_world_container().get_child_count(), Vfx.get_active_particles()])
+				await _shot(impact_name)
+			return
+
+
+func _vfx_mage(world: Node, player: PlayerCharacter, dummies: Array[TrainingDummy]) -> void:
+	var target: Unit = dummies[0]
+	var schools := [[&"", "arkan"], [&"mage_feuer", "feuer"], [&"mage_frost", "frost"], [&"mage_blitz", "blitz"]]
+	for entry: Array in schools:
+		var label: String = entry[1]
+		await _vfx_choose_spec(player, entry[0])
+		var spec_name := player.get_talents().get_spec().display_name if player.get_talents().get_spec() != null else "–"
+		print("UiScreenshots: Spezialisierung %s" % spec_name)
+		# Geschoss: Wirken an den Händen, Flug, Einschlag.
+		await _vfx_face(world, player, target, 14.0)
+		_vfx_caster_view(player, target)
+		await _wait(0.4)
+		_vfx_cast(player, &"magisches_geschoss", target)
+		await _wait(0.65)
+		await _shot("vfx_%s_wirken" % label)
+		_vfx_side(player, target, 0.75, 1.2)
+		await _vfx_wait_cast(player)
+		await _vfx_projectile_shots(player, target, "vfx_%s_flug" % label, "vfx_%s_einschlag" % label)
+		# Einschlag-Zauber (Zauberzeit, großer Treffer am Ziel).
+		await _wait(0.8)
+		_vfx_target_view(player, target, 7.0, 2.5)
+		var big := _vfx_cast(player, &"magischer_einschlag", target)
+		await _vfx_wait_cast(player)
+		await _wait(0.36 if big != null and big.id == &"meteor" else 0.12)
+		await _shot("vfx_%s_einschlagzauber" % label)
+		# Fläche: Nova neben der Puppe.
+		await _wait(1.0)
+		await _vfx_face(world, player, target, 3.0)
+		_vfx_side(player, target, 1.5, 5.0)
+		await _wait(0.4)
+		_vfx_cast(player, &"magische_nova", null)
+		await _wait(0.22)
+		await _shot("vfx_%s_flaeche" % label)
+		await _wait(1.2)
+	# Fessel und Schild (Frost), Schritt (Feuer).
+	await _vfx_choose_spec(player, &"mage_frost")
+	await _vfx_face(world, player, target, 12.0)
+	_vfx_side(player, target, 1.0, 1.5)
+	await _wait(0.3)
+	_vfx_cast(player, &"magische_fessel", target)
+	await _vfx_wait_cast(player)
+	await _wait(0.15)
+	await _shot("vfx_frost_fessel")
+	await _wait(1.0)
+	_vfx_close(player, 4.0)
+	_vfx_cast(player, &"magischer_schild", null)
+	await _wait(0.8)
+	await _shot("vfx_frost_schild")
+	await _vfx_choose_spec(player, &"mage_feuer")
+	await _vfx_face(world, player, target, 18.0, Vector3.RIGHT)
+	_vfx_side(player, target, 0.85, 2.5)
+	await _wait(0.3)
+	_vfx_cast(player, &"magischer_schritt", null)
+	await _wait(0.32)
+	await _shot("vfx_feuer_schritt")
+	await _wait(1.0)
+	await _vfx_states_mage(world, player, dummies)
+	await _vfx_reduced(world, player, target)
+
+
+## Zustände am Ziel (wie die Testauren im Entwickler-Panel, vom Host angewendet).
+func _vfx_states_mage(world: Node, player: PlayerCharacter, dummies: Array[TrainingDummy]) -> void:
+	var states := [["brand", 5], ["kaelte", 1], ["ladung", 5], ["magische_fessel", 1]]
+	for i in states.size():
+		var dummy: Unit = dummies[mini(i, dummies.size() - 1)]
+		var data := load("res://data/auras/%s.tres" % states[i][0]) as AuraData
+		if data != null:
+			dummy.get_combat().apply_aura(data, player, null, int(states[i][1]))
+	var first: Unit = dummies[0]
+	var last: Unit = dummies[mini(states.size() - 1, dummies.size() - 1)]
+	var middle := (first.global_position + last.global_position) * 0.5
+	var spread := first.global_position.distance_to(last.global_position)
+	var approach := Vector3.BACK if absf(last.global_position.x - first.global_position.x) > 1.0 else Vector3.LEFT
+	world.teleport_local_player(Transform3D(Basis.looking_at(-approach, Vector3.UP),
+			middle + approach * 30.0 + Vector3.UP * 0.3))
+	player.get_targeting().clear()
+	_vfx_look(middle + approach * maxf(6.0, spread * 0.75) + Vector3.UP * 2.2, middle + Vector3.UP * 0.9)
+	await _wait(1.5)
+	for dummy in dummies:
+		var watcher := dummy.get_node_or_null(^"UnitVfx") as UnitVfx
+		var auras: PackedStringArray = []
+		for inst in dummy.get_combat().get_auras():
+			auras.append("%s×%d" % [inst.data.id, inst.stacks])
+		print("UiScreenshots: %s Auren %s, Effekte %s" % [dummy.dummy_id, auras,
+				watcher.get_aura_effect_keys() if watcher != null else "ohne UnitVfx"])
+	await _shot("vfx_zustaende_magier")
+	for entry: Array in [[0, "brand"], [1, "verlangsamung"], [2, "ladung"], [3, "fessel"]]:
+		await _vfx_face(world, player, dummies[mini(entry[0], dummies.size() - 1)], 6.0, Vector3.BACK)
+		player.get_targeting().clear()
+		_vfx_close(dummies[mini(entry[0], dummies.size() - 1)])
+		await _wait(1.0)
+		await _shot("vfx_zustand_%s_nah" % entry[1])
+
+
+## Vergleich „Effekte reduzieren“: dieselben Zauber normal und reduziert.
+func _vfx_reduced(world: Node, player: PlayerCharacter, target: Unit) -> void:
+	await _vfx_choose_spec(player, &"mage_feuer")
+	for reduced: bool in [false, true]:
+		GameSettings.set_effects_reduced(reduced)
+		var suffix := "reduziert" if reduced else "normal"
+		await _vfx_face(world, player, target, 3.0)
+		_vfx_side(player, target, 1.5, 5.0)
+		await _wait(0.6)
+		_vfx_cast(player, &"magische_nova", null)
+		await _wait(0.22)
+		await _shot("vfx_vergleich_nova_%s" % suffix)
+		await _wait(1.2)
+		await _vfx_face(world, player, target, 14.0)
+		_vfx_side(player, target, 0.75, 1.2)
+		await _wait(0.4)
+		_vfx_cast(player, &"magisches_geschoss", target)
+		await _vfx_wait_cast(player)
+		await _vfx_projectile_shots(player, target, "vfx_vergleich_flug_%s" % suffix, "")
+		await _wait(1.5)
+	GameSettings.set_effects_reduced(false)
+
+
+func _vfx_warrior(world: Node, player: PlayerCharacter, dummies: Array[TrainingDummy]) -> void:
+	var target: Unit = dummies[0]
+	# Schild und Waffe für Schildschlag (wie Rechtsklick, der Host prüft).
+	var inventory: Inventory = world.get_local_inventory()
+	for id: StringName in [&"schwert_kriegs", &"schild_eisen"]:
+		inventory.add_item(id)
+		var at := inventory.find_item(id)
+		player.get_equipment().request_equip_from_bag(at.x, at.y)
+		await _wait(0.1)
+	var specs := [[&"", "basis", &"hieb"], [&"warrior_bollwerk", "bollwerk", &"schildschlag"],
+			[&"warrior_berserker", "berserker", &"hieb"], [&"warrior_schlachtmeister", "schlachtmeister", &"hieb"]]
+	for entry: Array in specs:
+		var label: String = entry[1]
+		await _vfx_choose_spec(player, entry[0])
+		await _vfx_face(world, player, target, 2.6)
+		_vfx_side(player, target, 0.75, 1.3)
+		await _wait(0.5)
+		_vfx_cast(player, entry[2], target)
+		await _wait(0.13)
+		await _shot("vfx_krieger_%s_schlag" % label)
+		await _wait(1.6)
+		_vfx_cast(player, &"zerschmettern", target)
+		await _wait(0.17)
+		await _shot("vfx_krieger_%s_zerschmettern" % label)
+		await _wait(1.6)
+		_vfx_side(player, target, 1.5, 5.0)
+		await _wait(0.3)
+		_vfx_cast(player, &"donnerknall", null)
+		await _wait(0.25)
+		await _shot("vfx_krieger_%s_schockwelle" % label)
+		await _wait(1.0)
+		await _vfx_face(world, player, target, 16.0)
+		_vfx_target_view(player, target, 6.5, 1.8)
+		await _wait(0.5)
+		_vfx_cast(player, &"sturmangriff", target)
+		await _wait(0.34)
+		await _shot("vfx_krieger_%s_ansturm" % label)
+		await _wait(1.5)
+	await _vfx_states_warrior(world, player, dummies)
+
+
+func _vfx_states_warrior(world: Node, player: PlayerCharacter, dummies: Array[TrainingDummy]) -> void:
+	await _vfx_choose_spec(player, &"warrior_bollwerk")
+	var target: Unit = dummies[0]
+	var deep := load("res://data/auras/tiefe_wunde.tres") as AuraData
+	target.get_combat().apply_aura(deep, player, null, 3)
+	await _vfx_face(world, player, target, 3.5)
+	player.get_targeting().clear()
+	_vfx_side(player, target, 1.0, 1.2)
+	for entry: Array in [["bollwerk_haltung", 1], ["rache", 1]]:
+		var data := load("res://data/auras/%s.tres" % entry[0]) as AuraData
+		player.get_combat().apply_aura(data, player, null, int(entry[1]))
+	await _wait(1.2)
+	await _shot("vfx_zustaende_bollwerk_rache_tiefe_wunde")
+	player.get_combat().remove_aura(&"bollwerk_haltung")
+	player.get_combat().remove_aura(&"rache")
+	await _vfx_choose_spec(player, &"warrior_berserker")
+	var frenzy := load("res://data/auras/raserei.tres") as AuraData
+	player.get_combat().apply_aura(frenzy, player, null, 5)
+	_vfx_close(player, 4.0)
+	await _wait(1.2)
+	await _shot("vfx_zustand_raserei")
+	var bloodlust := load("res://data/auras/blutrausch.tres") as AuraData
+	player.get_combat().apply_aura(bloodlust, player, null, 1)
+	await _wait(1.2)
+	await _shot("vfx_zustand_blutrausch")
+	player.get_combat().remove_aura(&"blutrausch")
+	player.get_combat().remove_aura(&"raserei")
+	await _wait(1.0)
+	await _shot("vfx_zustand_entfernt")
+
+
+## Zwei-Instanzen-Probe (#77), Host: wartet auf den Client, stellt beide an die
+## erste Übungspuppe und wirkt dort Zauber.
+func _run_vfx_probe_host() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 30)
+	await _wait(1.0)
+	player.get_talents().request_dev("unlock", "")
+	await _wait(0.5)
+	var dummies := _vfx_dummies()
+	var target: Unit = dummies[0]
+	await _vfx_choose_spec(player, &"mage_feuer")
+	await _vfx_face(world, player, target, 12.0)
+	await _wait(6.0)
+	for ability_id: StringName in [&"magisches_geschoss", &"magische_beruehrung", &"magisches_geschoss"]:
+		_vfx_cast(player, ability_id, target)
+		await _vfx_wait_cast(player)
+		await _wait(2.0)
+	await _vfx_face(world, player, target, 3.0)
+	_vfx_cast(player, &"magische_nova", null)
+	await _wait(3.0)
+	print("Probe: Host fertig, Puppe hat Auren %s" % [_aura_ids(target)])
+	await _wait(20.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#77), Client: steht neben der Puppe und zählt die
+## Zaubereffekte, die er selbst aus den übertragenen Ereignissen baut.
+func _run_vfx_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var dummies := _vfx_dummies()
+	var target: Unit = dummies[0] if not dummies.is_empty() else null
+	if target == null:
+		get_tree().quit(1)
+		return
+	await _vfx_face(world, world.get_local_player(), target, 6.0, Vector3.BACK)
+	var host: PlayerCharacter = null
+	for other: PlayerCharacter in world.get_all_players():
+		if other != world.get_local_player():
+			host = other
+	var seen := {"projektile_mit_effekt": 0, "treffer_und_ausbrueche": 0, "zustaende": {}}
+	var counted_projectiles := {}
+	var shot_flight := false
+	var shot_state := false
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 40000:
+		await get_tree().process_frame
+		if not is_instance_valid(target) or not target.is_inside_tree():
+			print("Probe: Client – Puppe nicht mehr da (Sitzung beendet)")
+			break
+		for projectile in _vfx_projectiles():
+			if counted_projectiles.has(projectile.get_instance_id()):
+				continue
+			counted_projectiles[projectile.get_instance_id()] = true
+			var has_vfx := projectile.find_children("*", "VfxEffect", true, false).size() > 0
+			print("Probe: Client sieht Projektil %s, Effekt gebaut: %s" % [projectile.vfx_ability, has_vfx])
+			if has_vfx:
+				seen["projektile_mit_effekt"] += 1
+			if not shot_flight and host != null:
+				_vfx_side(host, target, 0.75, 1.2)
+				await _wait(0.12)
+				await _shot("vfx_probe_client_flug")
+				shot_flight = true
+		seen["treffer_und_ausbrueche"] = maxi(int(seen["treffer_und_ausbrueche"]),
+				Vfx.get_world_container().get_child_count())
+		var watcher := target.get_node_or_null(^"UnitVfx") as UnitVfx
+		if watcher != null:
+			for key: String in watcher.get_aura_effect_keys():
+				(seen["zustaende"] as Dictionary)[key.get_slice("|", 0)] = true
+			if not shot_state and not watcher.get_aura_effect_keys().is_empty():
+				await _wait(0.5)
+				_vfx_close(target, 4.0)
+				await _wait(0.3)
+				await _shot("vfx_probe_client_zustand")
+				shot_state = true
+	print("Probe: Client Ergebnis – Projektile mit Effekt %d, gleichzeitige Welt-Effekte bis %d, Zustände %s" % [
+			seen["projektile_mit_effekt"], seen["treffer_und_ausbrueche"], (seen["zustaende"] as Dictionary).keys()])
+	get_tree().quit()
+
+
+func _aura_ids(unit: Unit) -> PackedStringArray:
+	var ids: PackedStringArray = []
+	for inst in unit.get_combat().get_auras():
+		ids.append("%s×%d" % [inst.data.id, inst.stacks])
+	return ids
