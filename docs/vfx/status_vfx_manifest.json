@@ -1,0 +1,106 @@
+{
+  "statuses": [
+    {
+      "id": "brand",
+      "class": "mage",
+      "name_de": "Brand",
+      "textures": [
+        "game/assets/vfx/particles/ember_speck.png",
+        "game/assets/vfx/flipbooks/flame_loop_4x4_16fps.png",
+        "game/assets/vfx/particles/orbital_dots.png"
+      ],
+      "max_stacks": 5,
+      "duration_s": 10,
+      "logic": "Stack / refresh / explode must be implemented in code"
+    },
+    {
+      "id": "slow",
+      "class": "mage",
+      "name_de": "Verlangsamung",
+      "textures": [
+        "game/assets/vfx/particles/snow_speck.png",
+        "game/assets/vfx/particles/ice_chip.png",
+        "game/assets/vfx/flipbooks/ice_burst_4x4_20fps.png"
+      ],
+      "max_stacks": 1,
+      "duration_s": null,
+      "logic": "Strongest slow overrides weaker slow"
+    },
+    {
+      "id": "charge",
+      "class": "mage",
+      "name_de": "Ladung",
+      "textures": [
+        "game/assets/vfx/particles/electric_spark.png",
+        "game/assets/vfx/particles/orbital_dots.png",
+        "game/assets/vfx/flipbooks/lightning_loop_4x4_20fps.png"
+      ],
+      "max_stacks": 5,
+      "duration_s": 8,
+      "logic": "Spend charges on Thunder Strike; handle damage and chain targets in code"
+    },
+    {
+      "id": "bulwark_stance",
+      "class": "warrior",
+      "name_de": "Bollwerk-Haltung",
+      "textures": [
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/flipbooks/shield_shimmer_loop_4x4_12fps.png"
+      ],
+      "max_stacks": 1,
+      "duration_s": null,
+      "logic": "Threat and damage reduction are gameplay logic"
+    },
+    {
+      "id": "revenge_proc",
+      "class": "warrior",
+      "name_de": "Rache / Vergeltung-Proc",
+      "textures": [
+        "game/assets/vfx/particles/spark_sharp.png",
+        "game/assets/vfx/particles/shield_glint.png",
+        "game/assets/vfx/flipbooks/arcane_pulse_loop_4x4_16fps.png"
+      ],
+      "max_stacks": 1,
+      "duration_s": 5,
+      "logic": "After dodge/parry/block; show proc glow in UI via HUD system"
+    },
+    {
+      "id": "frenzy",
+      "class": "warrior",
+      "name_de": "Raserei",
+      "textures": [
+        "game/assets/vfx/particles/wind_swoosh.png",
+        "game/assets/vfx/particles/orbital_dots.png",
+        "game/assets/vfx/flipbooks/frenzy_aura_loop_4x4_16fps.png"
+      ],
+      "max_stacks": 5,
+      "duration_s": 10,
+      "logic": "Each 30 rage spent yields a stack; +3% haste per stack"
+    },
+    {
+      "id": "bloodlust",
+      "class": "warrior",
+      "name_de": "Blutrausch",
+      "textures": [
+        "game/assets/vfx/particles/impact_star.png",
+        "game/assets/vfx/flipbooks/frenzy_aura_loop_4x4_16fps.png"
+      ],
+      "max_stacks": 1,
+      "duration_s": 8,
+      "logic": "At 5 Frenzy stacks: free rage spend for 8 s, then remove stacks"
+    },
+    {
+      "id": "deep_wound",
+      "class": "warrior",
+      "name_de": "Tiefe Wunde",
+      "textures": [
+        "game/assets/vfx/particles/blood_drop.png",
+        "game/assets/vfx/particles/blood_spray.png",
+        "game/assets/vfx/flipbooks/blood_spray_4x4_20fps.png"
+      ],
+      "max_stacks": 3,
+      "duration_s": 12,
+      "logic": "Stacking bleed DoT, damage applies in code"
+    }
+  ]
+}
