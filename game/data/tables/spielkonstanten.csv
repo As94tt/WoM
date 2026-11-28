@@ -105,3 +105,9 @@ talentpunkt_ab_stufe;11;Stufe, auf der es den ersten Talentpunkt gibt
 talentpunkte_je_stufe;1;Talentpunkte je Stufe ab talentpunkt_ab_stufe (Stufe 30 = 20 Punkte)
 # Inventar (#18)
 rucksack_plaetze;16;Plätze im Rucksack (immer vorhanden, nicht entfernbar)
+# Zaubereffekte (#77), reine Darstellung
+vfx_partikel_max;3000;Höchstzahl gleichzeitiger Effekt-Partikel, darüber fallen Nebeneffekte weg und andere werden gekürzt
+vfx_partikel_max_reduziert;1200;Höchstzahl gleichzeitiger Effekt-Partikel mit „Effekte reduzieren“
+vfx_reduziert_anteil;0,35;Anteil der Partikel je Effekt mit „Effekte reduzieren“ (Warnflächen bleiben vollständig)
+vfx_wackeln_staerke;0,12;Bildschirmwackeln in Metern bei Stärke 1 (VfxSet.shake), nie mit „Effekte reduzieren“
+vfx_wackeln_dauer;0,25;Dauer des Bildschirmwackelns in Sekunden

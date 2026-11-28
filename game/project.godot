@@ -24,6 +24,7 @@ config/windows_native_icon="res://assets/ui/branding/app_icon.ico"
 Data="*res://scripts/autoload/data.gd"
 GameSession="*res://scripts/autoload/game_session.gd"
 Network="*res://scripts/autoload/network.gd"
+Vfx="*res://scripts/vfx/vfx_manager.gd"
 
 [display]
 

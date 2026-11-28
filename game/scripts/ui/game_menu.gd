@@ -14,7 +14,8 @@ extends Control
 ## „Aktionsleisten sperren“ (#21): Schalter direkt im Menü (über „Zurück zum
 ## Spiel“), gespeichert für die ganze Installation in user://settings.cfg
 ## (GameSettings). Standard: an. Darunter „Kampftext anzeigen“ (#34), ebenso
-## gespeichert, Standard: an.
+## gespeichert, Standard: an. Dann „Effekte reduzieren“ (#77, Zaubereffekte:
+## weniger Partikel, kein Bildschirmwackeln), gespeichert, Standard: aus.
 
 const CHARACTER_SELECT_SCENE := "res://scenes/ui/character_select.tscn"
 const HOST_LEAVE_MESSAGE := "Du bist der Host. Wenn du die Welt verlässt, endet die Sitzung für alle Mitspieler."
@@ -35,6 +36,8 @@ func _ready() -> void:
 	%LockBarsCheck.toggled.connect(GameSettings.set_action_bars_locked)
 	%CombatTextCheck.button_pressed = GameSettings.is_combat_text_shown()
 	%CombatTextCheck.toggled.connect(GameSettings.set_combat_text_shown)
+	%ReducedEffectsCheck.button_pressed = GameSettings.is_effects_reduced()
+	%ReducedEffectsCheck.toggled.connect(GameSettings.set_effects_reduced)
 	_confirm_dialog.confirmed.connect(_leave)
 	_confirm_dialog.cancelled.connect(func() -> void: %ResumeButton.grab_focus())
 
@@ -44,6 +47,7 @@ func open() -> void:
 	# Stand aus GameSettings übernehmen (z. B. nach Änderung an anderer Stelle).
 	%LockBarsCheck.set_pressed_no_signal(GameSettings.is_action_bars_locked())
 	%CombatTextCheck.set_pressed_no_signal(GameSettings.is_combat_text_shown())
+	%ReducedEffectsCheck.set_pressed_no_signal(GameSettings.is_effects_reduced())
 	%ResumeButton.grab_focus()
 
 

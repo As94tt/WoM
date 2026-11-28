@@ -1,12 +1,15 @@
 class_name GroundArea
 extends Node3D
 ## Bodeneffekt aus „Fläche erzeugen“ (Ticket #32). Graubox: halbdurchsichtige
-## flache Scheibe in der Größe des Radius.
+## flache Scheibe in der Größe des Radius. Seit #77 zeigt die Phase „zone“
+## des VfxSet der Fähigkeit die Fläche (Bodenmarkierung, Partikel) statt der
+## Scheibe, sofern vorhanden.
 ##
 ## Netzwerk: Der Host erzeugt die Fläche unter „Effects“ der Welt; der
 ## EffectSpawner überträgt sie (Position, Radius, Ablaufzeit beim Erzeugen).
 ## Nur der Host wendet die Effekte an und entfernt die Fläche nach Ablauf;
-## der Spawner entfernt sie dann auch bei allen Clients.
+## der Spawner entfernt sie dann auch bei allen Clients. Die Fähigkeit für
+## die Zaubereffekte (vfx_ability, #77) wird nur beim Erzeugen übertragen.
 
 ## Gruppe des Behälters für Flächen und Projektile (Knoten „Effects“ der Welt).
 const CONTAINER_GROUP := &"combat_effects"
@@ -19,6 +22,9 @@ const CONTAINER_GROUP := &"combat_effects"
 			_apply_radius()
 ## Ablaufzeit in Host-Zeit (für Anzeigen).
 @export var expires_at := 0.0
+## Fähigkeit, deren VfxSet (Phase „zone“) die Fläche zeigt (#77). Übertragen
+## beim Erzeugen; leer = Graubox-Scheibe.
+@export var vfx_ability: StringName = &""
 
 # --- nur Host ---
 var _effect: AreaEffect = null
@@ -43,11 +49,14 @@ func setup(effect: AreaEffect, ctx: EffectContext, at: Vector3) -> void:
 	var now := Network.host_time()
 	expires_at = now + effect.duration
 	_next_tick = now if effect.tick_on_create else now + effect.interval
+	if ctx.ability != null:
+		vfx_ability = ctx.ability.id
 
 
 func _ready() -> void:
 	$Sync.add_visibility_filter(Network.is_peer_in_world)
 	_apply_radius()
+	_show_vfx()
 
 
 func _process(_delta: float) -> void:
@@ -90,3 +99,17 @@ func _tick() -> void:
 
 func _apply_radius() -> void:
 	$Disc.scale = Vector3(radius, 1.0, radius)
+
+
+## Zaubereffekt der Fläche (#77) statt der Graubox-Scheibe.
+func _show_vfx() -> void:
+	if vfx_ability == &"" or not Vfx.is_enabled():
+		return
+	var ability := GameData.get_ability(vfx_ability)
+	var vfx := ability.vfx if ability != null else null
+	if vfx == null or vfx.zone.is_empty():
+		return
+	var effect := Vfx.play(vfx.zone, {"palette": vfx.palette, "scale": vfx.scale, "radius": radius,
+			"default_anchor": VfxLayer.Anchor.FEET, "ability": ability}, self)
+	if effect != null:
+		$Disc.visible = false
