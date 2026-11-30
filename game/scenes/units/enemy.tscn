@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://scripts/stats/character_stats.gd" id="2_stats"]
 [ext_resource type="Script" path="res://scripts/combat/unit_combat.gd" id="3_combat"]
 [ext_resource type="Script" path="res://scripts/combat/unit_caster.gd" id="4_caster"]
+[ext_resource type="Script" path="res://scripts/units/enemy_ai.gd" id="5_ai"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.4
@@ -29,6 +30,18 @@ properties/2/replication_mode = 2
 properties/3/path = NodePath(".:level")
 properties/3/spawn = true
 properties/3/replication_mode = 2
+properties/4/path = NodePath(".:net_motion")
+properties/4/spawn = true
+properties/4/replication_mode = 2
+properties/5/path = NodePath("Ai:state")
+properties/5/spawn = true
+properties/5/replication_mode = 2
+properties/6/path = NodePath("Ai:path")
+properties/6/spawn = true
+properties/6/replication_mode = 2
+properties/7/path = NodePath("Ai:home")
+properties/7/spawn = true
+properties/7/replication_mode = 2
 
 [sub_resource type="SceneReplicationConfig" id="Replication_stats"]
 properties/0/path = NodePath("Stats:stat_state")
@@ -104,3 +117,11 @@ script = ExtResource("4_caster")
 [node name="CastSync" type="MultiplayerSynchronizer" parent="."]
 root_path = NodePath("..")
 replication_config = SubResource("Replication_cast")
+
+[node name="Navigation" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.6
+target_desired_distance = 0.6
+path_max_distance = 4.0
+
+[node name="Ai" type="Node" parent="."]
+script = ExtResource("5_ai")

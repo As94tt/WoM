@@ -1,0 +1,647 @@
+class_name EnemyAi
+extends Node
+## Gegner-KI, Grundverhalten (Ticket #37). Kindknoten „Ai“ von enemy.tscn.
+## Entscheidungen trifft nur der Host (Network.is_host(); offline ist die
+## eigene Instanz der Host). Auf Clients bleibt der Knoten untätig und hält
+## nur die übertragenen Werte für Anzeige und Entwickler-Overlay.
+##
+## Zustände (state, übertragen):
+## - Ruhe: steht oder wandert im Radius um den Ausgangspunkt (Profil „ruhe“).
+##   Wahrnehmung alle ki_wahrnehmung_takt Sekunden: Ein feindlicher Gegner
+##   bemerkt den nächsten lebenden Spieler im Aggro-Radius mit Sichtlinie
+##   (Unit.LINE_OF_SIGHT_MASK), der für ihn nicht grau ist. Aggro-Radius
+##   clamp(aggro_radius_grund + aggro_radius_pro_stufe × Unterschied,
+##   aggro_radius_min, aggro_radius_max), Unterschied = Gegnerstufe −
+##   Spielerstufe; getarnte Spieler mit den tarnung_radius_*-Werten. Neutrale
+##   Gegner bemerken niemanden, sie kämpfen erst, wenn man sie angreift. Der
+##   Spieler kommt mit Bedrohung 0 auf die Liste (UnitCombat.add_threat).
+## - Kampf: greift das Ziel mit der höchsten Bedrohung an (current_target
+##   kommt aus UnitCombat). Die KI schaltet nur auto_attacking ein; Schläge,
+##   Würfel und Rüstung bleiben in UnitCaster und Combat. Nahkämpfer laufen
+##   heran, Fernkämpfer halten fernkampf_abstand mit Sichtlinie und wechseln
+##   in Nahkampfreichweite in den Nahkampf (Profil „nahkampf_wechsel“, sonst
+##   weichen sie zurück). Wegfindung über den NavigationAgent3D „Navigation“
+##   (NavMesh der Welt); ohne NavMesh (Tests) gerade Linie. Verlangsamung und
+##   Festhalten gelten wie bei Spielern (UnitCombat.can_move,
+##   get_slow_percent).
+## - Zurücklaufen: wenn der Gegner waagerecht weiter als „leine“ vom
+##   Ausgangspunkt ist, sein Ziel zuruecklaufen_kein_weg_s Sekunden weder
+##   erreichen noch angreifen kann oder seine Bedrohungsliste leer ist (Tote
+##   entfernt UnitCombat, Geflohene – weiter als ki_aktiv_radius oder nicht
+##   mehr in der Welt – entfernt die KI). Er bekommt die versteckte Aura
+##   „gegner_zuruecklaufen“ (unverwundbar; Treffer zeigen „Ausgewichen“,
+##   Unit.is_evading), vergisst seine Liste und nimmt keine neuen Einträge
+##   an (Unit.accepts_threat). Am Ausgangspunkt: Aura entfernen, alle Auren
+##   entfernen, Liste leeren, Leben füllen, Ziel und automatischen Angriff
+##   zurücksetzen, Kampf verlassen, Ruhe (reset_done; #74 hängt hier die
+##   Markierung ein).
+## - Tot: keine Aktionen.
+##
+## Gemeinsames Angreifen: Gegner desselben Spawnbereichs, dessen Spawngruppe
+## gemeinsamer_angriff = ja hat, teilen eine group_id (Host, nicht
+## übertragen). Gerät einer in den Kampf, setzen alle ruhenden Mitglieder im
+## Umkreis von gruppe_angriff_radius seine Gegner auf ihre Liste.
+##
+## Leistung: Die KI arbeitet nur, wenn ein lebender Spieler näher als
+## ki_aktiv_radius ist oder der Gegner kämpft bzw. zurückläuft (geprüft alle
+## ACTIVITY_INTERVAL Sekunden). Wahrnehmung, Zielwahl und Wegsuche laufen in
+## eigenen Takten mit zufälligem Startversatz je Gegner; nur die Bewegung
+## läuft jedes Physikbild.
+##
+## Netzwerk: ServerSync des Gegners überträgt state, path (Laufweg) und home
+## (Ausgangspunkt). Keine RPCs.
+
+## Nach dem Zurücksetzen am Ausgangspunkt (Host). Haken für #74 (Markierung).
+signal reset_done
+## Der Zustand hat sich geändert (überall, auch durch Übertragung).
+signal state_changed(new_state: int)
+
+enum State { IDLE, COMBAT, RETURN, DEAD }
+
+const STATE_NAMES := {State.IDLE: "Ruhe", State.COMBAT: "Kampf", State.RETURN: "Zurücklaufen",
+		State.DEAD: "Tot"}
+const RETURN_AURA: AuraData = preload("res://data/auras/gegner_zuruecklaufen.tres")
+## Sekunden zwischen zwei Prüfungen, ob die KI aktiv ist.
+const ACTIVITY_INTERVAL := 0.5
+## Waagerechter Abstand in Metern, ab dem ein Ziel als erreicht gilt.
+const ARRIVE_DISTANCE := 0.5
+## Nahkampf: Der Gegner bleibt bei diesem Abstand (Rand zu Rand) stehen und
+## läuft erst wieder los, wenn das Ziel weiter als CHASE_RESUME weg ist.
+const CHASE_STOP := 1.0
+const CHASE_RESUME := 2.5
+## Fernkampf: so viele Meter innerhalb von fernkampf_abstand bleibt er stehen;
+## erst außerhalb von fernkampf_abstand − RANGED_RESUME läuft er nach.
+const RANGED_STOP := 2.0
+const RANGED_RESUME := 0.5
+## Fernkämpfer ohne Nahkampfwechsel weichen so weit über die
+## Nahkampfreichweite hinaus zurück.
+const BACK_OFF := 4.0
+## Ziel-Änderung in Metern, ab der der Weg neu gesucht wird.
+const REPATH_DISTANCE := 0.75
+## Drehgeschwindigkeit in Grad pro Sekunde.
+const TURN_SPEED_DEG := 720.0
+## Zurücklaufen: Ist der Gegner nach (Weg / Tempo) × RETURN_TIMEOUT_FACTOR +
+## RETURN_TIMEOUT_EXTRA Sekunden nicht angekommen, wird er zurückgesetzt.
+const RETURN_TIMEOUT_FACTOR := 2.0
+const RETURN_TIMEOUT_EXTRA := 5.0
+
+## Übertragen: Zustand (State).
+@export var state: int = State.IDLE:
+	set(value):
+		if value == state:
+			return
+		state = value
+		state_changed.emit(value)
+## Übertragen: aktueller Laufweg (leer = steht).
+@export var path := PackedVector3Array()
+## Übertragen: Ausgangspunkt (Erscheinungsort).
+@export var home := Vector3.ZERO
+
+## Host: Gruppe für gemeinsames Angreifen (0 = keine).
+var group_id := 0
+## Host: Blickrichtung am Ausgangspunkt.
+var home_yaw := 0.0
+## Host: KI arbeitet gerade (Spieler in der Nähe, Kampf oder Zurücklaufen).
+var active := false
+## Nur für Tests: Erreichbarkeit des Ziels erzwingen (1 = ja, 0 = nein,
+## −1 = NavigationAgent fragen).
+var reachable_override := -1
+
+var _enemy: Enemy = null
+var _agent: NavigationAgent3D = null
+var _rng := RandomNumberGenerator.new()
+var _home_set := false
+var _activity_timer := 0.0
+var _perception_timer := 0.0
+var _decision_timer := 0.0
+var _path_timer := 0.0
+var _nav_ready := false
+## Bewegung: Ziel (Punkt), Tempo, Verlangsamung beachten.
+var _moving := false
+var _move_target := Vector3.ZERO
+var _move_speed := 0.0
+var _ignore_slow := false
+## Verfolgung im Kampf: Ziel-Einheit und Abstand, bei dem angehalten wird.
+var _chase: Unit = null
+var _chase_stop := 0.0
+var _wander_wait := 0.0
+var _no_path_time := 0.0
+var _return_time := 0.0
+var _return_limit := 0.0
+
+
+func _ready() -> void:
+	_enemy = get_parent() as Enemy
+	_agent = _enemy.get_node_or_null(^"Navigation") as NavigationAgent3D if _enemy != null else null
+	_rng.randomize()
+	# Zufälliger Startversatz, damit nicht alle Gegner im selben Bild denken.
+	_activity_timer = _rng.randf() * ACTIVITY_INTERVAL
+	_perception_timer = _rng.randf() * Data.konstante(&"ki_wahrnehmung_takt", 0.25)
+	_decision_timer = _rng.randf() * Data.konstante(&"ki_ziel_takt", 0.2)
+	set_physics_process(Network.is_host())
+	if Network.is_host() and _enemy != null and not _home_set:
+		set_home(_enemy.global_transform)
+	if _enemy != null and _enemy.get_ai_profile().ruhe == AiProfileData.Rest.WANDER:
+		_wander_wait = _enemy.get_ai_profile().wander_pause(_rng)
+
+
+func _physics_process(delta: float) -> void:
+	step(delta)
+
+
+# --- Öffentlich --------------------------------------------------------------
+
+## Host: Ausgangspunkt und Blickrichtung setzen (Spawn-Manager beim Erscheinen).
+func set_home(at: Transform3D) -> void:
+	home = at.origin
+	var forward := -at.basis.z
+	home_yaw = atan2(-forward.x, -forward.z) if Vector2(forward.x, forward.z).length() > 0.001 else 0.0
+	_home_set = true
+
+
+## Für Tests: Zufall mit festem Startwert.
+func set_seed(value: int) -> void:
+	_rng.seed = value
+
+
+## Name des Zustands für Anzeigen („Ruhe“, „Kampf“ …).
+func get_state_name() -> String:
+	return STATE_NAMES.get(state, "?")
+
+
+## Host: Sekunden, die das Ziel schon nicht erreichbar ist.
+func get_no_path_time() -> float:
+	return _no_path_time
+
+
+## Host: Läuft der Gegner gerade (Weg, Wandern, Zurücklaufen)?
+func is_moving() -> bool:
+	return _moving
+
+
+## Host: Ein Schritt der KI (Physikbild bzw. Tests).
+func step(delta: float) -> void:
+	if not Network.is_host() or _enemy == null or not _enemy.is_inside_tree():
+		return
+	if _enemy.is_dead():
+		if state != State.DEAD:
+			state = State.DEAD
+			_stop()
+		return
+	if state == State.DEAD:
+		state = State.IDLE
+	_activity_timer -= delta
+	if _activity_timer <= 0.0:
+		_activity_timer += ACTIVITY_INTERVAL
+		active = _compute_active()
+		_nav_ready = _navigation_available()
+	if not active:
+		return
+	match state:
+		State.IDLE:
+			_step_idle(delta)
+		State.COMBAT:
+			_step_combat(delta)
+		State.RETURN:
+			_step_return(delta)
+	_move(delta)
+	_path_timer -= delta
+	if _path_timer <= 0.0:
+		_path_timer += Data.konstante(&"ki_ziel_takt", 0.2)
+		_update_path()
+
+
+## Host: Aktivität sofort neu prüfen (Tests, Spawn).
+func refresh_activity() -> void:
+	active = _compute_active()
+	_nav_ready = _navigation_available()
+	_activity_timer = ACTIVITY_INTERVAL
+
+
+## Host: von außen in den Kampf ziehen (gemeinsames Angreifen), ohne selbst
+## weitere Gruppenmitglieder zu rufen.
+func join_fight(attackers: Array[Unit]) -> void:
+	if not Network.is_host() or state != State.IDLE or _enemy.is_dead():
+		return
+	var combat := _enemy.get_combat()
+	for attacker in attackers:
+		combat.add_threat(attacker, 0.0)
+	if not combat.get_threat().is_empty():
+		_enter_combat(false)
+
+
+## Host: sofort zurücklaufen (Tests, Entwickler).
+func start_return() -> void:
+	if Network.is_host() and state != State.DEAD and state != State.RETURN:
+		_start_return()
+
+
+# --- Regeln (rein, für Tests und Overlay) ------------------------------------
+
+## Aggro-Radius für einen Spieler: clamp(Grund + pro Stufe × Unterschied,
+## min, max), Unterschied = Gegnerstufe − Spielerstufe.
+static func aggro_radius(enemy_level: int, player_level: int) -> float:
+	var diff := float(enemy_level - player_level)
+	return clampf(Data.konstante(&"aggro_radius_grund", 20.0) + Data.konstante(&"aggro_radius_pro_stufe", 1.0) * diff,
+			Data.konstante(&"aggro_radius_min", 5.0), Data.konstante(&"aggro_radius_max", 40.0))
+
+
+## Entdeckungsradius für getarnte Spieler (tarnung_radius_*).
+static func stealth_radius(enemy_level: int, player_level: int) -> float:
+	var diff := float(enemy_level - player_level)
+	return clampf(Data.konstante(&"tarnung_radius_grund", 5.0) + Data.konstante(&"tarnung_radius_pro_stufe", 0.5) * diff,
+			Data.konstante(&"tarnung_radius_min", 1.0), Data.konstante(&"tarnung_radius_max", 10.0))
+
+
+## Radius, in dem ein Gegner den Spieler bemerkt (getarnt oder nicht).
+static func detection_radius(enemy_level: int, player_level: int, stealthed: bool) -> float:
+	return stealth_radius(enemy_level, player_level) if stealthed else aggro_radius(enemy_level, player_level)
+
+
+## Grau für den Spieler (stufe_grau_bis, wie Farbe und Erfahrung): greift
+## nicht von selbst an.
+static func is_grey(enemy_level: int, player_level: int) -> bool:
+	return LevelRules.is_trivial(enemy_level, player_level)
+
+
+## Host: Spieler, den der Gegner gerade bemerkt (nächster im Radius mit
+## Sichtlinie), oder null. Neutrale und freundliche Gegner bemerken niemanden.
+func find_aggro_target() -> Unit:
+	if _enemy == null or _enemy.get_base_reaction() != Unit.Reaction.HOSTILE:
+		return null
+	var best: Unit = null
+	var best_distance := INF
+	for unit in Unit.all_units(get_tree()):
+		if not unit.is_player_unit() or unit.is_dead():
+			continue
+		if is_grey(_enemy.get_level(), unit.get_level()):
+			continue
+		var distance := _enemy.global_position.distance_to(unit.global_position)
+		if distance >= best_distance:
+			continue
+		if distance > detection_radius(_enemy.get_level(), unit.get_level(), unit.is_stealthed()):
+			continue
+		if not _enemy.has_line_of_sight_to(unit):
+			continue
+		best = unit
+		best_distance = distance
+	return best
+
+
+# --- Zustände ----------------------------------------------------------------
+
+func _step_idle(delta: float) -> void:
+	var combat := _enemy.get_combat()
+	# Angegriffen (Schaden, Aura, Spott …): Kampf.
+	if not combat.get_threat().is_empty():
+		_enter_combat(true)
+		return
+	_perception_timer -= delta
+	if _perception_timer <= 0.0:
+		_perception_timer += Data.konstante(&"ki_wahrnehmung_takt", 0.25)
+		var noticed := find_aggro_target()
+		if noticed != null:
+			combat.add_threat(noticed, 0.0)
+			if not combat.get_threat().is_empty():
+				_enter_combat(true)
+				return
+	if _enemy.get_ai_profile().ruhe == AiProfileData.Rest.WANDER and not _moving:
+		_wander_wait -= delta
+		if _wander_wait <= 0.0:
+			_start_wander()
+
+
+func _step_combat(delta: float) -> void:
+	var combat := _enemy.get_combat()
+	_perception_timer -= delta
+	if _perception_timer <= 0.0:
+		_perception_timer += Data.konstante(&"ki_wahrnehmung_takt", 0.25)
+		_drop_fled()
+	if combat.get_threat().is_empty():
+		_start_return()
+		return
+	if _horizontal_distance(_enemy.global_position, home) > _enemy.get_ai_profile().leine:
+		_start_return()
+		return
+	var target := _enemy.current_target
+	if target == null or target.is_dead():
+		return
+	_decision_timer -= delta
+	if _decision_timer <= 0.0:
+		_decision_timer += Data.konstante(&"ki_ziel_takt", 0.2)
+		_decide(target)
+	_update_no_path(delta, target)
+	if _no_path_time >= Data.konstante(&"zuruecklaufen_kein_weg_s", 10.0):
+		_start_return()
+		return
+	if not _moving:
+		_turn_towards(target.global_position, delta)
+
+
+func _step_return(delta: float) -> void:
+	_return_time += delta
+	var arrived := _horizontal_distance(_enemy.global_position, home) <= ARRIVE_DISTANCE
+	if arrived or _return_time > _return_limit:
+		if not arrived:
+			# Kein Weg zurück: an den Ausgangspunkt setzen.
+			_enemy.host_move_to(Transform3D(Basis(Vector3.UP, home_yaw), home))
+		_reset()
+	elif not _moving:
+		_set_move(home, _enemy.get_ai_profile().lauftempo_zurueck, true)
+
+
+func _enter_combat(alert_group: bool) -> void:
+	state = State.COMBAT
+	active = true
+	_no_path_time = 0.0
+	_decision_timer = 0.0
+	_stop()
+	_enemy.auto_attacking = true
+	if alert_group:
+		_alert_group()
+
+
+## Gemeinsames Angreifen: ruhende Mitglieder derselben Gruppe im Umkreis
+## setzen die Gegner dieses Gegners auf ihre Liste.
+func _alert_group() -> void:
+	if group_id == 0:
+		return
+	var attackers: Array[Unit] = []
+	for key: String in _enemy.get_combat().get_threat():
+		var unit := Unit.from_path(get_tree(), NodePath(key))
+		if unit != null:
+			attackers.append(unit)
+	if attackers.is_empty():
+		return
+	var radius := Data.konstante(&"gruppe_angriff_radius", 10.0)
+	for unit in Unit.all_units(get_tree()):
+		var other := unit as Enemy
+		if other == null or other == _enemy or other.is_dead() or other.get_ai() == null:
+			continue
+		if other.get_ai().group_id != group_id:
+			continue
+		if other.global_position.distance_to(_enemy.global_position) > radius:
+			continue
+		other.get_ai().join_fight(attackers)
+
+
+func _start_return() -> void:
+	state = State.RETURN
+	var combat := _enemy.get_combat()
+	_enemy.auto_attacking = false
+	_enemy.current_target = null
+	var caster := _enemy.get_caster_node()
+	if caster != null:
+		caster.host_cancel(UnitCaster.Result.INTERRUPTED)
+	# Liste vergessen (die Spieler verlassen den Kampf), Schwächungen weg,
+	# dann unverwundbar.
+	combat.clear_threat()
+	combat.remove_all_auras()
+	combat.apply_aura(RETURN_AURA, _enemy)
+	_no_path_time = 0.0
+	_return_time = 0.0
+	var speed := maxf(0.1, _enemy.get_ai_profile().lauftempo_zurueck)
+	_return_limit = _horizontal_distance(_enemy.global_position, home) / speed * RETURN_TIMEOUT_FACTOR \
+			+ RETURN_TIMEOUT_EXTRA
+	_set_move(home, speed, true)
+
+
+## Am Ausgangspunkt: alles zurücksetzen, Ruhe.
+func _reset() -> void:
+	_stop()
+	var combat := _enemy.get_combat()
+	combat.remove_aura(RETURN_AURA.id)
+	combat.remove_all_auras()
+	combat.leave_combat()
+	var stats := _enemy.get_stats()
+	if stats != null:
+		stats.refill()
+	_enemy.current_target = null
+	_enemy.auto_attacking = false
+	_enemy.rotation.y = home_yaw
+	_no_path_time = 0.0
+	state = State.IDLE
+	_wander_wait = _enemy.get_ai_profile().wander_pause(_rng)
+	reset_done.emit()
+
+
+# --- Kampf -------------------------------------------------------------------
+
+## Zielwahl und Weg: heranlaufen, Abstand halten oder stehen bleiben.
+func _decide(target: Unit) -> void:
+	var profile := _enemy.get_ai_profile()
+	var melee := Data.konstante(&"nahkampf_reichweite", 5.0)
+	var distance := _enemy.distance_to_unit(target)
+	_enemy.auto_attacking = true
+	if _enemy.is_ranged_attacker():
+		if distance <= melee:
+			if profile.nahkampf_wechsel:
+				_chase_melee(target, distance)
+			else:
+				# Zurückweichen auf Schussabstand, solange nicht schießen.
+				_enemy.auto_attacking = false
+				var away := _enemy.global_position - target.global_position
+				away.y = 0.0
+				away = away.normalized() if away.length() > 0.01 else -_enemy.get_facing()
+				_set_move(target.global_position + away * (melee + BACK_OFF + _enemy.get_body_radius()
+						+ target.get_body_radius()), profile.lauftempo_kampf, false)
+			return
+		var in_range := distance <= profile.fernkampf_abstand - (RANGED_STOP if _moving else RANGED_RESUME)
+		if in_range and _enemy.has_line_of_sight_to(target):
+			_stop()
+		else:
+			_set_chase(target, profile.fernkampf_abstand - RANGED_STOP)
+		return
+	_chase_melee(target, distance)
+
+
+func _chase_melee(target: Unit, distance: float) -> void:
+	if distance <= (CHASE_STOP if _moving else CHASE_RESUME):
+		_stop()
+	else:
+		_set_chase(target, CHASE_STOP)
+
+
+func _set_chase(target: Unit, stop_distance: float) -> void:
+	_chase = target
+	_chase_stop = stop_distance
+	_set_move(target.global_position, _enemy.get_ai_profile().lauftempo_kampf, false)
+
+
+## „Kein Weg“: Zähler läuft, solange das Ziel laut NavigationAgent nicht
+## erreichbar ist und der Gegner es nicht angreifen kann.
+func _update_no_path(delta: float, target: Unit) -> void:
+	if _can_attack(target) or _is_reachable():
+		_no_path_time = 0.0
+	else:
+		_no_path_time += delta
+
+
+## Kann der automatische Angriff das Ziel gerade treffen (Reichweite,
+## Sichtlinie beim Schuss)?
+func _can_attack(target: Unit) -> bool:
+	var melee := Data.konstante(&"nahkampf_reichweite", 5.0)
+	var distance := _enemy.distance_to_unit(target)
+	if distance <= melee:
+		return true
+	if _enemy.is_ranged_attacker():
+		return distance <= _enemy.get_ai_profile().fernkampf_abstand and _enemy.has_line_of_sight_to(target)
+	return false
+
+
+func _is_reachable() -> bool:
+	if reachable_override >= 0:
+		return reachable_override == 1
+	if not _nav_ready or _agent == null or not _moving:
+		return true
+	return _agent.is_target_reachable()
+
+
+## Spieler, die zu weit weg sind (ki_aktiv_radius), von der Liste nehmen.
+func _drop_fled() -> void:
+	var combat := _enemy.get_combat()
+	var radius := Data.konstante(&"ki_aktiv_radius", 100.0)
+	for key: String in combat.get_threat():
+		var unit := Unit.from_path(get_tree(), NodePath(key))
+		if unit == null:
+			continue
+		if unit.global_position.distance_to(_enemy.global_position) > radius:
+			combat.remove_threat_source(unit)
+
+
+# --- Ruhe --------------------------------------------------------------------
+
+func _start_wander() -> void:
+	var profile := _enemy.get_ai_profile()
+	var angle := _rng.randf() * TAU
+	var distance := sqrt(_rng.randf()) * profile.wander_radius
+	var point := home + Vector3(cos(angle), 0.0, sin(angle)) * distance
+	point = _snap_to_navigation(point)
+	_wander_wait = profile.wander_pause(_rng)
+	_set_move(point, profile.lauftempo_wandern, false)
+
+
+# --- Bewegung ----------------------------------------------------------------
+
+func _set_move(point: Vector3, speed: float, ignore_slow: bool) -> void:
+	if not _moving or point.distance_to(_move_target) > REPATH_DISTANCE:
+		_move_target = point
+		if _nav_ready and _agent != null:
+			_agent.target_position = point
+	_moving = true
+	_move_speed = speed
+	_ignore_slow = ignore_slow
+	_update_path()
+
+
+func _stop() -> void:
+	_moving = false
+	_chase = null
+	if not path.is_empty():
+		path = PackedVector3Array()
+
+
+## Ein Bewegungsschritt zum nächsten Wegpunkt.
+func _move(delta: float) -> void:
+	if not _moving:
+		return
+	var combat := _enemy.get_combat()
+	if not _ignore_slow and not combat.can_move():
+		return
+	if _chase != null:
+		if not is_instance_valid(_chase) or _chase.is_dead():
+			_stop()
+			return
+		var distance := _enemy.distance_to_unit(_chase)
+		if distance <= _chase_stop and (not _enemy.is_ranged_attacker()
+				or distance <= Data.konstante(&"nahkampf_reichweite", 5.0) or _enemy.has_line_of_sight_to(_chase)):
+			_stop()
+			return
+	var position := _enemy.global_position
+	if _horizontal_distance(position, _move_target) <= ARRIVE_DISTANCE:
+		_stop()
+		return
+	var next := _next_point()
+	var offset := next - position
+	if not _nav_ready:
+		offset.y = 0.0
+	if offset.length() < 0.001:
+		return
+	var speed := _move_speed
+	if not _ignore_slow:
+		speed *= maxf(0.0, 1.0 - combat.get_slow_percent() / 100.0)
+	var step_length := minf(speed * delta, offset.length())
+	_enemy.global_position = position + offset.normalized() * step_length
+	if combat.can_turn() or _ignore_slow:
+		_turn_towards(next, delta)
+
+
+func _next_point() -> Vector3:
+	if _nav_ready and _agent != null:
+		if _agent.is_navigation_finished():
+			return _move_target
+		return _agent.get_next_path_position()
+	return _move_target
+
+
+## Laufweg für Overlay und Übertragung.
+func _update_path() -> void:
+	var new_path := PackedVector3Array()
+	if _moving:
+		if _nav_ready and _agent != null:
+			_agent.get_next_path_position()
+			var full := _agent.get_current_navigation_path()
+			var index := _agent.get_current_navigation_path_index()
+			new_path.append(_enemy.global_position)
+			for i in range(index, full.size()):
+				new_path.append(full[i])
+		else:
+			new_path.append(_enemy.global_position)
+			new_path.append(_move_target)
+	if new_path != path:
+		path = new_path
+
+
+func _turn_towards(point: Vector3, delta: float) -> void:
+	var offset := point - _enemy.global_position
+	if Vector2(offset.x, offset.z).length() < 0.01:
+		return
+	var combat := _enemy.get_combat()
+	if state != State.RETURN and not combat.can_turn():
+		return
+	var wanted := atan2(-offset.x, -offset.z)
+	_enemy.rotation.y = rotate_toward(_enemy.rotation.y, wanted, deg_to_rad(TURN_SPEED_DEG) * delta)
+
+
+# --- Hilfen ------------------------------------------------------------------
+
+func _compute_active() -> bool:
+	if state == State.COMBAT or state == State.RETURN:
+		return true
+	var combat := _enemy.get_combat()
+	if combat != null and not combat.get_threat().is_empty():
+		return true
+	var radius := Data.konstante(&"ki_aktiv_radius", 100.0)
+	for unit in Unit.all_units(get_tree()):
+		if unit.is_player_unit() and not unit.is_dead() \
+				and unit.global_position.distance_to(_enemy.global_position) < radius:
+			return true
+	return false
+
+
+func _navigation_available() -> bool:
+	if _agent == null or not _enemy.is_inside_tree():
+		return false
+	var map := _agent.get_navigation_map()
+	return map.is_valid() and NavigationServer3D.map_get_iteration_id(map) > 0 \
+			and not NavigationServer3D.map_get_regions(map).is_empty()
+
+
+func _snap_to_navigation(point: Vector3) -> Vector3:
+	if not _nav_ready or _agent == null:
+		return point
+	return NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), point)
+
+
+static func _horizontal_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
