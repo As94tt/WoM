@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="AiOverlayStyle" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ai_overlay_style.gd" id="1_style"]
+
+[resource]
+script = ExtResource("1_style")
+aggro_color = Color(0.95, 0.25, 0.2, 0.9)
+aggro_inactive_color = Color(0.6, 0.6, 0.6, 0.6)
+leash_color = Color(0.95, 0.8, 0.2, 0.9)
+path_color = Color(0.2, 0.75, 1, 1)
+target_color = Color(1, 0.45, 0.85, 1)
+max_distance = 120.0
+label_pixel_size = 0.012
+label_height = 0.9
+circle_segments = 48
+ground_offset = 0.15
+update_interval = 0.1

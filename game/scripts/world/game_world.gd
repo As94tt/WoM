@@ -891,6 +891,8 @@ func _setup_dev_panel() -> void:
 	enemy_dev.name = "EnemyDev"
 	add_child(enemy_dev)
 	enemy_dev.setup(panel, self)
+	# KI-Overlay (#37): F8 (debug_ki), nur Anzeige auf dieser Instanz.
+	add_child(EnemyAiOverlay.new())
 
 	# Auren (#32): Testeffekte und Testauren auf Ziel oder sich selbst.
 	var combat_dev := CombatDevSection.new()
