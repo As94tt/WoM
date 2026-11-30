@@ -31,8 +31,11 @@ extends Node
 ## feindliche Auren (Combat), Spott setzt die Bedrohung auf die höchste und
 ## zwingt das Ziel (_taunt_*). Das Ziel wählt ThreatFormulas.choose_target
 ## (110 % / 130 %); es steht für Nicht-Spieler auch in Unit.current_target.
-## Verlässt der Gegner den Kampf (kampf_dauer ohne Schaden, solange es keine
-## Gegner-KI gibt), leert sich die Liste. Übertragen wird threat_state
+## Verlässt eine Einheit ohne KI (Übungspuppe) den Kampf (kampf_dauer ohne
+## Schaden), leert sich die Liste. Gegner mit KI (#37,
+## Unit.keeps_combat_with_threat) bleiben im Kampf, solange die Liste nicht
+## leer ist; die KI beendet ihn beim Zurücksetzen (leave_combat). Beim
+## Zurücklaufen nimmt ein Gegner niemanden neu auf (Unit.accepts_threat). Übertragen wird threat_state
 ## (Ziel, Liste gerundet, Spott) über StatsSync der Einheit; daraus lesen
 ## Zielrahmen und Namensplaketten auf allen Instanzen.
 ##
@@ -146,13 +149,11 @@ func _process(_delta: float) -> void:
 		if _auras.has(inst) and not inst.is_permanent() and now >= inst.expires_at:
 			remove_instance(inst, RemoveReason.EXPIRED)
 	_clean_listed_by()
-	if _combat_until >= 0.0 and now >= _combat_until and _listed_by.is_empty():
-		_combat_until = -1.0
-		var stats := _unit.get_stats()
-		if stats != null:
-			stats.set_in_combat(false)
-		# Ohne Gegner-KI: Wer den Kampf verlässt, vergisst seine Gegner.
-		clear_threat()
+	if _combat_until >= 0.0 and now >= _combat_until and _listed_by.is_empty() \
+			and not (_unit.keeps_combat_with_threat() and not _threat.is_empty()):
+		# Gegner mit KI (#37) bleiben im Kampf, solange ihre Liste nicht leer
+		# ist; das Ende bestimmt die KI (Zurücklaufen, leave_combat).
+		leave_combat()
 	if not _threat.is_empty() or _threat_target != "":
 		_update_threat_target(now)
 	if _dirty:
@@ -457,6 +458,18 @@ func enter_combat() -> void:
 		stats.set_in_combat(true)
 
 
+## Host: Kampf sofort verlassen und die Bedrohungsliste vergessen (Ende von
+## kampf_dauer, Zurücksetzen eines Gegners nach dem Zurücklaufen, #37).
+func leave_combat() -> void:
+	if not Network.is_host() or _unit == null:
+		return
+	_combat_until = -1.0
+	var stats := _unit.get_stats()
+	if stats != null:
+		stats.set_in_combat(false)
+	clear_threat()
+
+
 ## Host: Sekunden, bis die Einheit den Kampf verlässt (0 = nicht im Kampf).
 func get_combat_remaining() -> float:
 	return maxf(0.0, _combat_until - Network.host_time()) if _combat_until >= 0.0 else 0.0
@@ -584,9 +597,10 @@ func holds_threat() -> bool:
 	return _unit != null and not _unit.is_player_unit()
 
 
-## Darf source auf die Liste? Lebende Spielfigur, feindlich zu dieser Einheit.
+## Darf source auf die Liste? Lebende Spielfigur, feindlich zu dieser Einheit;
+## die Einheit nimmt gerade Einträge an (nicht beim Zurücklaufen, #37).
 func _can_list(source: Unit) -> bool:
-	if not holds_threat() or _unit.is_dead():
+	if not holds_threat() or _unit.is_dead() or not _unit.accepts_threat():
 		return false
 	if source == null or not is_instance_valid(source) or not source.is_inside_tree():
 		return false
