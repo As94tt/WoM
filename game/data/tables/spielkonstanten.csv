@@ -111,3 +111,17 @@ vfx_partikel_max_reduziert;1200;Höchstzahl gleichzeitiger Effekt-Partikel mit �
 vfx_reduziert_anteil;0,35;Anteil der Partikel je Effekt mit „Effekte reduzieren“ (Warnflächen bleiben vollständig)
 vfx_wackeln_staerke;0,12;Bildschirmwackeln in Metern bei Stärke 1 (VfxSet.shake), nie mit „Effekte reduzieren“
 vfx_wackeln_dauer;0,25;Dauer des Bildschirmwackelns in Sekunden
+# Gegner-KI (#37)
+aggro_radius_grund;20;Aggro-Radius in Metern bei gleicher Stufe: So nah muss ein Spieler (mit Sichtlinie) kommen, damit ein feindlicher Gegner ihn bemerkt
+aggro_radius_pro_stufe;1;Meter mehr Aggro-Radius je Stufe, die der Gegner höher ist als der Spieler (niedriger: weniger)
+aggro_radius_min;5;Kleinster Aggro-Radius in Metern
+aggro_radius_max;40;Größter Aggro-Radius in Metern
+tarnung_radius_grund;5;Getarnte Spieler werden bei gleicher Stufe erst aus so vielen Metern bemerkt
+tarnung_radius_pro_stufe;0,5;Meter mehr Entdeckungsradius für Getarnte je Stufe, die der Gegner höher ist (niedriger: weniger)
+tarnung_radius_min;1;Kleinster Entdeckungsradius für Getarnte in Metern
+tarnung_radius_max;10;Größter Entdeckungsradius für Getarnte in Metern
+gruppe_angriff_radius;10;Gemeinsames Angreifen: Gegner derselben Gruppe in diesem Umkreis in Metern greifen mit an
+ki_aktiv_radius;100;Die Gegner-KI arbeitet nur, wenn ein lebender Spieler näher als so viele Meter ist (oder der Gegner kämpft bzw. zurückläuft). Weiter entfernte Spieler gelten als geflohen
+ki_wahrnehmung_takt;0,25;Sekunden zwischen zwei Prüfungen der Wahrnehmung (Aggro) eines Gegners
+ki_ziel_takt;0,2;Sekunden zwischen zwei Zielwahlen und Wegsuchen eines Gegners
+zuruecklaufen_kein_weg_s;10;Kann ein Gegner sein Ziel so viele Sekunden weder erreichen noch angreifen, läuft er zurück
