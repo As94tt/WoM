@@ -161,7 +161,8 @@ func get_effects_for(caster: Unit) -> Array[EffectData]:
 ## Flächen-Effekt: {shape (WarningData.Shape), radius, cone_angle,
 ## line_width} oder leer (keine Warnung bzw. kein Flächen-Effekt). Der Radius
 ## kommt wie beim Treffer aus werte.radius (radius_from_ability) bzw. dem Feld
-## radius des Effekts. Kegel und Linie folgen mit #90.
+## radius des Effekts. Die Form folgt der Zielbestimmung (#90: CONE = Kegel,
+## LINE = Linie, sonst Kreis); radius ist dann die Länge.
 func get_warning_shape(caster: Unit) -> Dictionary:
 	if warning == null:
 		return {}
@@ -173,7 +174,7 @@ func get_warning_shape(caster: Unit) -> Dictionary:
 		var from_table := get_number_for(caster, "werte.radius")
 		if from_table > 0.0:
 			value = from_table
-	return {"shape": WarningData.Shape.CIRCLE, "radius": value, "cone_angle": effect.cone_angle,
+	return {"shape": WarningData.shape_for(int(effect.target_mode)), "radius": value, "cone_angle": effect.cone_angle,
 			"line_width": effect.line_width}
 
 
