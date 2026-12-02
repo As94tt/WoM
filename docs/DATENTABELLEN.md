@@ -343,6 +343,19 @@ Eindeutig: `id`.
 | `stufe_min` | Ganzzahl |  | 1 | ab 1 | Nur Gegner ab dieser Stufe können die Fähigkeit ziehen. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
+#### gegner_einsatz.csv – Einsatz der Gegner-Fähigkeiten
+
+Prioritätenliste der Gegner-KI (#85), eine Zeile je Fähigkeit. Im Kampf prüft der Host im Takt ki_ziel_takt die gezogenen Sofort-Fähigkeiten eines Gegners nach prioritaet und setzt die erste ein, deren Bedingungen stimmen und die gerade geht (Abklingzeit aus faehigkeitswerte.csv, globaler Cooldown gcd, Reichweite). Höchstens eine je Takt; sonst läuft der automatische Angriff.
+
+Eindeutig: `faehigkeit`.
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `faehigkeit` | Verweis | ja |  | Fähigkeit aus `res://data/abilities/` | Fähigkeit (ID der Fähigkeits-.tres). Jede Fähigkeit aus faehigkeitspools.csv und der Spalte faehigkeiten in gegner.csv braucht eine Zeile (außer Zauber und Kanäle, die setzt #86 ein). |
+| `prioritaet` | Ganzzahl | ja |  | ab 1 | Reihenfolge der Prüfung: kleiner zuerst. Bei Gleichstand gilt die Reihenfolge in der Tabelle. |
+| `bedingungen` | Werte-Paare (Wert: Text) |  |  |  | Bedingungen als Werte-Paare typ:wert, alle müssen stimmen (leer = immer). Typen: leben_unter (% eigenes Leben), ziel_leben_unter (%), ziel_abstand_min, ziel_abstand_max (Meter, Rand zu Rand), spieler_min mit spieler_radius, verbuendete_min mit verbuendete_radius (lebende Gegner ohne den Wirker), selbst_ohne_aura, ziel_ohne_aura (Aura-ID), ziel_zaubert:1 (zaubernder Spieler der Bedrohungsliste als Ziel). |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
 ### Welt
 
 #### gebiete.csv – Gebiete

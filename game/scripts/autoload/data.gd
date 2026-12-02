@@ -49,6 +49,9 @@ var _data: DataSet = null
 var _valid := false
 ## Fehler des letzten Ladeversuchs (leer = in Ordnung).
 var _last_errors: Array[DataError] = []
+## Sortierte Prioritätenliste (gegner_einsatzliste) und der Stand, zu dem sie gehört.
+var _einsatz_sorted: Array[TableRow] = []
+var _einsatz_for: DataSet = null
 
 
 func _ready() -> void:
@@ -193,6 +196,32 @@ func faehigkeitspool(art: String, schluessel: StringName) -> Array[TableRow]:
 	for r: TableRow in rows_where("faehigkeitspools", "art", art):
 		if StringName(str(r.get_value("schluessel", ""))) == schluessel:
 			result.append(r)
+	return result
+
+
+## Einsatz einer Gegner-Fähigkeit (#85): Zeile aus gegner_einsatz.csv
+## (prioritaet, bedingungen) oder null.
+func gegner_einsatz(faehigkeit: StringName) -> TableRow:
+	return row("gegner_einsatz", faehigkeit)
+
+
+## Prioritätenliste der Gegner-KI (#85): alle Zeilen aus gegner_einsatz.csv,
+## sortiert nach prioritaet (kleiner zuerst), bei Gleichstand in
+## Tabellenreihenfolge.
+func gegner_einsatzliste() -> Array[TableRow]:
+	_ensure_loaded()
+	if _einsatz_for == _data:
+		return _einsatz_sorted
+	var indexed: Array = []
+	var all := rows("gegner_einsatz")
+	for i in all.size():
+		indexed.append([int((all[i] as TableRow).get_value("prioritaet", 1)), i, all[i]])
+	indexed.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	var result: Array[TableRow] = []
+	for entry: Array in indexed:
+		result.append(entry[2])
+	_einsatz_sorted = result
+	_einsatz_for = _data
 	return result
 
 
