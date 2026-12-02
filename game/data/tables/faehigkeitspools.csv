@@ -1,0 +1,29 @@
+﻿# Fähigkeits-Pools der Gegner (#79). art rasse = Familie, klasse = Gegnerklasse, rang = normal/elite/selten/boss.
+# Wie viele je Pool gezogen werden, steht in gegner_raenge.csv (zug_rasse, zug_klasse, zug_rang). Platzhalter.
+id;art;schluessel;faehigkeit;gewicht;stufe_min;notiz
+# Rasse
+tier_schrei;rasse;tier;gegner_schrei;1;1;
+tier_ducken;rasse;tier;gegner_ducken;1;1;
+humanoid_kampfruf;rasse;humanoid;gegner_kampfruf;1;1;
+humanoid_verband;rasse;humanoid;gegner_verband;1;1;
+# Klasse
+wolf_sprint;klasse;wolf;gegner_sprint;1;1;
+wolf_anspringen;klasse;wolf;gegner_anspringen;1;1;
+wolf_aufschlitzen;klasse;wolf;gegner_aufschlitzen;1;1;
+baer_pranke;klasse;baer;gegner_pranke;1;1;
+baer_umwerfen;klasse;baer;gegner_umwerfen;1;1;
+baer_zerfleischen;klasse;baer;gegner_zerfleischen;1;1;
+krieger_wuchtschlag;klasse;krieger;gegner_wuchtschlag;1;1;
+krieger_betaeubender_hieb;klasse;krieger;gegner_betaeubender_hieb;1;1;
+krieger_wirbelhieb;klasse;krieger;gegner_wirbelhieb;1;1;
+schuetze_praeziser_schuss;klasse;schuetze;gegner_praeziser_schuss;1;1;
+schuetze_fusswunde;klasse;schuetze;gegner_fusswunde;1;1;
+schuetze_rueckzug;klasse;schuetze;gegner_rueckzug;1;1;
+hexer_schattenblitz;klasse;hexer;gegner_schattenblitz;1;1;
+hexer_schwaechungsfluch;klasse;hexer;gegner_schwaechungsfluch;1;1;
+hexer_lebensentzug;klasse;hexer;gegner_lebensentzug;1;1;
+# Rang
+elite_wutanfall;rang;elite;gegner_wutanfall;1;1;
+elite_erschuetterung;rang;elite;gegner_erschuetterung;1;1;
+selten_wutanfall;rang;selten;gegner_wutanfall;1;1;
+selten_schwaechender_biss;rang;selten;gegner_schwaechender_biss;1;1;

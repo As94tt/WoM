@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="AuraData" format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="x1"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_gegner_kontrolle.tres" id="vfx_set"]
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_umgeworfen"
+display_name = "Umgeworfen"
+description = "Umgeworfen: keine Aktionen, keine Bewegung."
+is_debuff = true
+category = 5
+duration = 2.0
+states = 16
+vfx = ExtResource("vfx_set")

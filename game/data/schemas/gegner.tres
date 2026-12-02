@@ -34,6 +34,16 @@ ref_table = "familien"
 ref_label = "Familie"
 description = "Familie (ID aus familien.csv; für Talente, Fähigkeiten, Immunitäten, Familienbeute und die Platzhalterfarbe)."
 
+[sub_resource type="Resource" id="Resource_klasse79"]
+script = ExtResource("1_7jfpk")
+name = "klasse"
+type = 6
+required = true
+choices = PackedStringArray()
+ref_table = "gegnerklassen"
+ref_label = "Gegnerklasse"
+description = "Gegnerklasse (ID aus gegnerklassen.csv, #79). Mit der Familie (Rasse) und dem Rang bestimmt sie die Fähigkeits-Pools (faehigkeitspools.csv)."
+
 [sub_resource type="Resource" id="Resource_kdaq4"]
 script = ExtResource("1_7jfpk")
 name = "rang"
@@ -173,7 +183,7 @@ choices = PackedStringArray()
 ref_folder = "res://data/abilities/"
 ref_label = "Fähigkeit"
 item_type = 1
-description = "Fähigkeiten des Gegners (IDs der Fähigkeits-.tres)."
+description = "Feste Fähigkeiten des Gegnertyps (IDs der Fähigkeits-.tres); kommen beim Erscheinen immer zu den aus den Pools gezogenen dazu (#79)."
 
 [sub_resource type="Resource" id="Resource_7kgp7"]
 script = ExtResource("1_7jfpk")
@@ -227,4 +237,4 @@ group = "Gegner"
 description = "Ein Gegnertyp pro Zeile. Kein fester Lebenswert: Leben, Schaden usw. ergeben sich aus der Stufe (vom Spawn), dem Rang (gegner_raenge.csv) und den Modifikatoren."
 key_columns = PackedStringArray("id")
 order = 10
-columns = Array[ExtResource("1_7jfpk")]([SubResource("Resource_dkgbs"), SubResource("Resource_pgqkf"), SubResource("Resource_vy5fe"), SubResource("Resource_y6745"), SubResource("Resource_kdaq4"), SubResource("Resource_arjm0"), SubResource("Resource_g4dgg"), SubResource("Resource_fwejw"), SubResource("Resource_3t6c1"), SubResource("Resource_xyng1"), SubResource("Resource_rwx76"), SubResource("Resource_w68jd"), SubResource("Resource_fhumn"), SubResource("Resource_ub7ld"), SubResource("Resource_n3rsm"), SubResource("Resource_yitwx"), SubResource("Resource_14axx"), SubResource("Resource_4esxb"), SubResource("Resource_7kgp7"), SubResource("Resource_febrb"), SubResource("Resource_2r67x"), SubResource("Resource_g6ata"), SubResource("Resource_1ldru")])
+columns = Array[ExtResource("1_7jfpk")]([SubResource("Resource_dkgbs"), SubResource("Resource_pgqkf"), SubResource("Resource_vy5fe"), SubResource("Resource_y6745"), SubResource("Resource_klasse79"), SubResource("Resource_kdaq4"), SubResource("Resource_arjm0"), SubResource("Resource_g4dgg"), SubResource("Resource_fwejw"), SubResource("Resource_3t6c1"), SubResource("Resource_xyng1"), SubResource("Resource_rwx76"), SubResource("Resource_w68jd"), SubResource("Resource_fhumn"), SubResource("Resource_ub7ld"), SubResource("Resource_n3rsm"), SubResource("Resource_yitwx"), SubResource("Resource_14axx"), SubResource("Resource_4esxb"), SubResource("Resource_7kgp7"), SubResource("Resource_febrb"), SubResource("Resource_2r67x"), SubResource("Resource_g6ata"), SubResource("Resource_1ldru")])

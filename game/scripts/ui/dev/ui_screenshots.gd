@@ -66,6 +66,19 @@ extends Node
 ##                                        hinein, beide geben den KI-Stand aus
 ##                                        („Probe:“); der Client beendet sich im
 ##                                        Kampf, der Host meldet das Zurücklaufen
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-pools
+##                                        Fähigkeits-Pools (#79) auf der
+##                                        Wolfswiese mit Overlay (F8): mehrere
+##                                        Wölfe, Grizzly (Elite), Grauschnauze
+##                                        (selten) und Banditen mit ihren
+##                                        gezogenen Fähigkeiten. Dateien pools_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-pools-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-pools-probe
+##                                        Zwei-Instanzen-Probe (#79): Beide geben
+##                                        die gezogenen Fähigkeiten aller Gegner
+##                                        im Testgelände aus („Probe:“); der Host
+##                                        tötet einen Wolf (schneller Respawn),
+##                                        der neue Wolf zieht neu
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -81,6 +94,8 @@ const ARG_VFX := "--ui-screenshots-vfx"
 const ARG_VFX_PROBE := "--ui-screenshots-vfx-probe"
 const ARG_AI := "--ui-screenshots-ai"
 const ARG_AI_PROBE := "--ui-screenshots-ai-probe"
+const ARG_POOLS := "--ui-screenshots-pools"
+const ARG_POOLS_PROBE := "--ui-screenshots-pools-probe"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
 const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
@@ -102,6 +117,8 @@ var _vfx_tour := false
 var _vfx_probe := false
 var _ai_tour := false
 var _ai_probe := false
+var _pools_tour := false
+var _pools_probe := false
 var _is_client := false
 
 
@@ -123,6 +140,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var vfx_probe := false
 	var ai := false
 	var ai_probe := false
+	var pools := false
+	var pools_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -149,6 +168,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			ai = true
 		elif arg == ARG_AI_PROBE:
 			ai_probe = true
+		elif arg == ARG_POOLS:
+			pools = true
+		elif arg == ARG_POOLS_PROBE:
+			pools_probe = true
 	if dir == "":
 		return
 	var node := UiScreenshots.new()
@@ -165,6 +188,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._vfx_probe = vfx_probe and (hud or join)
 	node._ai_tour = hud and ai
 	node._ai_probe = ai_probe and (hud or join)
+	node._pools_tour = hud and pools
+	node._pools_probe = pools_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -172,7 +197,11 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _ai_probe:
+	if _pools_probe:
+		_run_pools_probe()
+	elif _pools_tour:
+		_run_pools_tour()
+	elif _ai_probe:
 		if _is_client:
 			_run_ai_probe_client()
 		else:
@@ -1592,4 +1621,153 @@ func _run_ai_probe_client() -> void:
 	_ai_log("Client Kampf", pack)
 	print("Probe: Client – größter Modellversatz durch Interpolation %.2f m" % max_offset)
 	print("Probe: Client beendet sich im Kampf")
+	get_tree().quit()
+
+
+# --- Fähigkeits-Pools (#79) ---------------------------------------------------
+
+## Bildschirmfoto-Tour der Fähigkeits-Pools: Gegner auf der Wolfswiese mit
+## Overlay (F8). Die eigene Figur ist Stufe 20, damit die Gegner grau sind und
+## nicht angreifen.
+func _run_pools_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	var overlay := world.find_children("*", "EnemyAiOverlay", true, false)
+	if manager == null or overlay.is_empty():
+		push_error("UiScreenshots: Gegner oder KI-Overlay fehlen")
+		get_tree().quit(1)
+		return
+	var ai_overlay := overlay[0] as EnemyAiOverlay
+	player.get_experience().request_dev("set_level", 20)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, _ai_point(Vector3(0, 0, 16)), center)
+	await _wait(0.5)
+	# Mauszeiger aus der Aktionsleiste nehmen (sonst steht ein Tooltip im Bild).
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	ai_overlay.set_overlay_visible(true)
+	# Je Bild nur eine Gruppe: Wölfe, dann Grizzly und Grauschnauze, dann Banditen.
+	var wolves := _pools_group(manager, [[&"wolf_jung", 3, Vector3(-7.5, 0, 2)], [&"wolf_jung", 3, Vector3(-2.5, 0, -2)],
+			[&"wolf_jung", 3, Vector3(2.5, 0, 2)], [&"wolf_jung", 3, Vector3(7.5, 0, -2)]])
+	await _wait(3.0)
+	_pools_log("Tour", wolves)
+	_ai_overview(center, 7.0, 13.0)
+	await _wait(0.5)
+	await _shot("pools_woelfe")
+	# Neue Ziehung (wie beim Respawn): dieselben Wölfe ziehen erneut.
+	for enemy: Enemy in wolves:
+		enemy.draw_abilities()
+	await _wait(0.6)
+	_pools_log("Tour neu gezogen", wolves)
+	await _shot("pools_woelfe_neu_gezogen")
+	_pools_free(wolves)
+	var big := _pools_group(manager, [[&"grizzly_alt", 5, Vector3(-4, 0, 0)], [&"grauschnauze", 6, Vector3(4, 0, 0)]])
+	await _wait(0.8)
+	_pools_log("Tour", big)
+	_ai_overview(center, 7.0, 11.0)
+	await _wait(0.5)
+	await _shot("pools_grizzly_grauschnauze")
+	_pools_free(big)
+	var bandits := _pools_group(manager, [[&"bandit", 3, Vector3(-7, 0, 2)], [&"banditenschuetze", 3, Vector3(0, 0, -2)],
+			[&"banditenhexer", 3, Vector3(7, 0, 2)]])
+	await _wait(0.8)
+	_pools_log("Tour", bandits)
+	_ai_overview(center, 7.0, 13.0)
+	await _wait(0.5)
+	await _shot("pools_banditen")
+	get_tree().quit()
+
+
+## Gruppe für die Tour erzeugen: [[Typ, Stufe, Versatz zu AI_SPOT], …]; die
+## KI steht still, damit die Beschriftung im Bild bleibt.
+func _pools_group(manager: EnemySpawnManager, entries: Array) -> Array:
+	var result: Array = []
+	for entry: Array in entries:
+		var enemy := _ai_spawn(manager, entry[0], entry[1], _ai_point(entry[2]))
+		if enemy != null:
+			enemy.get_ai().set_physics_process(false)
+			result.append(enemy)
+	return result
+
+
+func _pools_free(enemies: Array) -> void:
+	for enemy: Enemy in enemies:
+		if is_instance_valid(enemy):
+			enemy.queue_free()
+
+
+## Ausgabe: Name, Typ und gezogene Fähigkeiten je Gegner.
+func _pools_log(label: String, enemies: Array) -> void:
+	for enemy: Enemy in enemies:
+		if is_instance_valid(enemy):
+			print("Probe: %s – %s (%s%s): %s" % [label, enemy.name, enemy.enemy_id, ", tot" if enemy.is_dead() else "",
+					",".join(enemy.get_ability_ids())])
+
+
+## Alle Gegner (auch Leichen), nach Namen sortiert.
+func _pools_training_enemies() -> Array:
+	var result: Array = []
+	for unit in Unit.all_units(get_tree()):
+		var enemy := unit as Enemy
+		if enemy != null:
+			result.append(enemy)
+	result.sort_custom(func(a: Enemy, b: Enemy) -> bool: return String(a.name) < String(b.name))
+	return result
+
+
+## Zwei-Instanzen-Probe (#79): Host und Client geben die Fähigkeiten aller
+## Gegner aus; der Host tötet einen Wolf (schneller Respawn), beide geben den
+## neuen Wolf aus. Der Client macht ein Bild mit Overlay bei den Wölfen.
+func _run_pools_probe() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var side := "Client" if _is_client else "Host"
+	var wolves := _spawn_area("Woelfe")
+	# Stufe 20: Die Gegner sind grau und greifen nicht an.
+	(world.get_local_player() as PlayerCharacter).get_experience().request_dev("set_level", 20)
+	if _is_client:
+		_place_in_training(world, (wolves.position if wolves != null else Vector3(56, 0, -17)) + Vector3(-17, 0, 0))
+		await _wait(3.0)
+	else:
+		var manager := await _await_enemies()
+		manager.request_dev("fast", true)
+		for i in 240:
+			if world.get_all_players().size() >= 2:
+				break
+			await _wait(0.5)
+		print("Probe: Client ist da")
+		_place_in_training(world, Vector3(10, 0, 20))
+	await _wait(4.0)
+	_pools_log("%s Start" % side, _pools_training_enemies())
+	if _is_client:
+		var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+		if not overlays.is_empty():
+			(overlays[0] as EnemyAiOverlay).set_overlay_visible(true)
+		await _wait(1.0)
+		await _shot("pools_probe_client")
+	else:
+		var victim: Enemy = null
+		for enemy: Enemy in _pools_training_enemies():
+			if enemy.enemy_id == &"wolf_jung" and not enemy.is_dead():
+				victim = enemy
+				break
+		if victim != null:
+			print("Probe: Host tötet %s (%s)" % [victim.name, ",".join(victim.get_ability_ids())])
+			Combat.deal_damage(null, victim, victim.get_stats().health + 1.0, &"physisch")
+	# Schneller Respawn nach 10 s; der Host bleibt länger, damit der Client
+	# den neuen Wolf noch sieht.
+	await _wait(18.0)
+	_pools_log("%s nach Respawn" % side, _pools_training_enemies())
+	if _is_client:
+		await _shot("pools_probe_client_respawn")
+	await _wait(1.0 if _is_client else 15.0)
 	get_tree().quit()

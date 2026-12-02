@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
+[ext_resource type="Script" path="res://scripts/combat/effects/damage_effect.gd" id="s_damage"]
+[ext_resource type="Script" path="res://scripts/combat/effects/heal_effect.gd" id="s_heal"]
+[ext_resource type="Resource" path="res://data/vfx/sets/gegner_lebensentzug.tres" id="vfx_set"]
+
+[sub_resource type="Resource" id="R1"]
+script = ExtResource("s_damage")
+school = &"schatten"
+values_from_ability = true
+
+[sub_resource type="Resource" id="R2"]
+script = ExtResource("s_heal")
+values_from_ability = true
+target_mode = 1
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_lebensentzug"
+display_name = "Lebensentzug"
+description = "Entzieht dem Ziel 3 Sekunden lang Leben und heilt sich um denselben Betrag."
+dev_only = true
+is_spell = true
+school = &"schatten"
+effects = Array[ExtResource("x2")]([SubResource("R1"), SubResource("R2")])
+vfx = ExtResource("vfx_set")

@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
+[ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="s_strike"]
+[ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="s_aura"]
+[ext_resource type="Resource" path="res://data/vfx/sets/gegner_erschuetterung.tres" id="vfx_set"]
+
+[sub_resource type="Resource" id="R1"]
+script = ExtResource("s_strike")
+school = &"physisch"
+values_from_ability = true
+target_mode = 2
+filter = 2
+radius_from_ability = true
+
+[sub_resource type="Resource" id="R2"]
+script = ExtResource("s_aura")
+aura_id = &"gegner_verlangsamung"
+duration_key = "werte.verlangsamung_dauer"
+target_mode = 2
+filter = 2
+radius_from_ability = true
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_erschuetterung"
+display_name = "Erschütterung"
+description = "Erschüttert den Boden: Schaden an allen Spielern im Umkreis von 6 m, 4 Sekunden um 30 % verlangsamt."
+dev_only = true
+school = &"physisch"
+effects = Array[ExtResource("x2")]([SubResource("R1"), SubResource("R2")])
+target_kind = 0
+requires_facing = false
+vfx = ExtResource("vfx_set")

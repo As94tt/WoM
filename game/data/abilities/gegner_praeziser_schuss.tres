@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
+[ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="s_strike"]
+[ext_resource type="Script" path="res://scripts/combat/effects/projectile_effect.gd" id="s_projectile"]
+[ext_resource type="Resource" path="res://data/vfx/sets/gegner_praeziser_schuss.tres" id="vfx_set"]
+
+[sub_resource type="Resource" id="R1"]
+script = ExtResource("s_strike")
+school = &"physisch"
+values_from_ability = true
+attack = 2
+
+[sub_resource type="Resource" id="R2"]
+script = ExtResource("s_projectile")
+speed_from_ability = true
+effects = Array[ExtResource("x2")]([SubResource("R1")])
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_praeziser_schuss"
+display_name = "Präziser Schuss"
+description = "Ein gezielter Schuss mit hohem Schaden."
+dev_only = true
+school = &"physisch"
+effects = Array[ExtResource("x2")]([SubResource("R2")])
+required_weapon = 4
+vfx = ExtResource("vfx_set")

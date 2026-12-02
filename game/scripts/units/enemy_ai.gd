@@ -421,6 +421,8 @@ func _reset() -> void:
 	var combat := _enemy.get_combat()
 	combat.remove_aura(RETURN_AURA.id)
 	combat.remove_all_auras()
+	# Besonderheiten des Rangs (#79) bleiben dauerhaft.
+	_enemy.apply_rank_auras()
 	combat.leave_combat()
 	var stats := _enemy.get_stats()
 	if stats != null:

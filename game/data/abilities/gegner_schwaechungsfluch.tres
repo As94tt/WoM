@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
+[ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="s_aura"]
+[ext_resource type="Resource" path="res://data/vfx/sets/gegner_schwaechungsfluch.tres" id="vfx_set"]
+
+[sub_resource type="Resource" id="R1"]
+script = ExtResource("s_aura")
+aura_id = &"gegner_schwaechungsfluch"
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_schwaechungsfluch"
+display_name = "Schwächungsfluch"
+description = "Verflucht das Ziel: 10 Sekunden lang 20 % weniger Schaden."
+dev_only = true
+is_spell = true
+school = &"schatten"
+effects = Array[ExtResource("x2")]([SubResource("R1")])
+vfx = ExtResource("vfx_set")

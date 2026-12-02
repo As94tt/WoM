@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="AuraData" format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/stats/stat_modifier_data.gd" id="x2"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_gegner_schrei.tres" id="vfx_set"]
+
+[sub_resource type="Resource" id="S1"]
+script = ExtResource("x2")
+stat = &"attack_power"
+value = -15.0
+kind = 1
+
+[sub_resource type="Resource" id="S2"]
+script = ExtResource("x2")
+stat = &"haste_pct"
+value = -15.0
+kind = 0
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_schrei"
+display_name = "Schrei"
+description = "Kampfkraft und Angriffstempo um 15 % verringert."
+ability_id = &"gegner_schrei"
+is_debuff = true
+category = 5
+duration = 8.0
+stat_modifiers = Array[ExtResource("x2")]([SubResource("S1"), SubResource("S2")])
+vfx = ExtResource("vfx_set")

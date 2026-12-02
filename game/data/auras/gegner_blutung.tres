@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="AuraData" format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x4"]
+[ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="x5"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_gegner_blutung.tres" id="vfx_set"]
+
+[sub_resource type="Resource" id="T1"]
+script = ExtResource("x5")
+school = &"physisch"
+values_from_ability = true
+factor_key = "werte.blutung_faktor"
+attack = 4
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_blutung"
+display_name = "Blutung"
+description = "Blutet: körperlicher Schaden alle 3 Sekunden."
+is_debuff = true
+category = 5
+duration = 9.0
+tick_interval = 3.0
+tick_effects = Array[ExtResource("x4")]([SubResource("T1")])
+vfx = ExtResource("vfx_set")
