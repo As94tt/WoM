@@ -417,6 +417,9 @@ func test_uebertragung_und_overlay() -> void:
 	check_equal(config.property_get_replication_mode(^"Ai:last_use"), SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE,
 			"bei Änderung")
 	check(config.property_get_spawn(^"Ai:last_use"), "beim Beitreten")
+	var cast_config := (wolf.get_node(^"CastSync") as MultiplayerSynchronizer).replication_config
+	check(cast_config.has_property(^"Caster:instant_cast"), "CastSync überträgt Sofort-Fähigkeiten (Effekte auf Clients)")
+	check(cast_config.has_property(^"Caster:cooldown_state"), "CastSync überträgt Abklingzeiten")
 	var lines := EnemyAiOverlay.describe_abilities(wolf)
 	check(lines[1].contains("Anspringen (bereit)"), "Overlay: bereit (%s)" % lines[1])
 	check(lines[1].contains("Verband (Zauber"), "Overlay: Zauber markiert (%s)" % lines[1])
