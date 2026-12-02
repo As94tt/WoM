@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_dust_feet.tres" id="3_release_dust_feet"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/release_charge_trail.tres" id="4_release_charge_trail"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"physisch"
+release = Array[ExtResource("2_layer")]([ExtResource("3_release_dust_feet"), ExtResource("4_release_charge_trail")])
+impact_at = 2

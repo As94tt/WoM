@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="AuraData" format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="x1"]
+[ext_resource type="Resource" path="res://data/vfx/sets/zustand_gegner_verlangsamung.tres" id="vfx_set"]
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_verlangsamung"
+display_name = "Verlangsamt"
+description = "Bewegungsgeschwindigkeit um 30 % verringert."
+is_debuff = true
+category = 5
+duration = 4.0
+states = 4
+slow_percent = 30.0
+vfx = ExtResource("vfx_set")

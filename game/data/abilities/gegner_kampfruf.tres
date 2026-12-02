@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
+[ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="s_aura"]
+[ext_resource type="Resource" path="res://data/vfx/sets/gegner_kampfruf.tres" id="vfx_set"]
+
+[sub_resource type="Resource" id="R1"]
+script = ExtResource("s_aura")
+aura_id = &"gegner_kampfruf"
+target_mode = 2
+filter = 1
+radius_from_ability = true
+include_caster = true
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_kampfruf"
+display_name = "Kampfruf"
+description = "Verbündete im Umkreis von 15 m verursachen 10 Sekunden lang 10 % mehr Schaden."
+dev_only = true
+school = &"physisch"
+effects = Array[ExtResource("x2")]([SubResource("R1")])
+target_kind = 0
+requires_facing = false
+vfx = ExtResource("vfx_set")

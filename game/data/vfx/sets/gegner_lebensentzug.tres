@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="VfxSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/vfx/vfx_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/vfx/vfx_layer.gd" id="2_layer"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/hand_shade.tres" id="3_hand_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/impact_shade.tres" id="4_impact_shade"]
+[ext_resource type="Resource" path="res://data/vfx/bausteine/beam_ribbon.tres" id="5_beam_ribbon"]
+
+[resource]
+script = ExtResource("1_set")
+palette = &"arkan"
+cast = Array[ExtResource("2_layer")]([ExtResource("3_hand_shade")])
+impact = Array[ExtResource("2_layer")]([ExtResource("4_impact_shade")])
+beam = Array[ExtResource("2_layer")]([ExtResource("5_beam_ribbon")])
+impact_at = 1
