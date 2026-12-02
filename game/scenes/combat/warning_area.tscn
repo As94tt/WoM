@@ -17,14 +17,23 @@ size = Vector2(2, 2)
 [sub_resource type="StandardMaterial3D" id="Material_base"]
 transparency = 1
 shading_mode = 0
+cull_mode = 2
 render_priority = 0
 albedo_color = Color(1, 1, 1, 0.12)
 
 [sub_resource type="StandardMaterial3D" id="Material_fill"]
 transparency = 1
 shading_mode = 0
+cull_mode = 2
 render_priority = 1
 albedo_color = Color(1, 1, 1, 0.38)
+
+[sub_resource type="StandardMaterial3D" id="Material_outline"]
+transparency = 1
+shading_mode = 0
+cull_mode = 2
+render_priority = 2
+albedo_color = Color(1, 1, 1, 0.9)
 
 [sub_resource type="CylinderMesh" id="Mesh_disc"]
 top_radius = 1.0
@@ -85,6 +94,12 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0)
 cast_shadow = 0
 material_override = SubResource("Material_ring")
 mesh = SubResource("Mesh_ring")
+
+[node name="Outline" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0)
+visible = false
+cast_shadow = 0
+material_override = SubResource("Material_outline")
 
 [node name="Sync" type="MultiplayerSynchronizer" parent="."]
 root_path = NodePath("..")
