@@ -339,6 +339,20 @@ func test_wolf_springt_an_nur_8_bis_20_m() -> void:
 		_clear()
 
 
+func test_schuetze_rueckzug_springt_zurueck() -> void:
+	var archer := _enemy(&"banditenschuetze", 2, Vector3.ZERO, ["gegner_rueckzug"])
+	var player := _player(Vector3(0, 0, -2), 2)
+	_engage(archer, player)
+	var before := archer.global_position
+	archer.get_ai().step(DT)
+	check(archer.get_ai().last_use.begins_with("Rückzug: ziel_abstand_max 5"), "Rückzug bei Nähe: %s" % archer.get_ai().last_use)
+	var moved := archer.global_position - before
+	check_near(Vector2(moved.x, moved.z).length(), 8.0, 0.6, "etwa 8 m zurück")
+	check(moved.z > 0.0, "vom Ziel weg")
+	check(archer.is_in_front(player), "blickt weiter zum Ziel")
+	_clear()
+
+
 func test_eine_je_takt_und_gcd() -> void:
 	var bandit := _enemy(&"bandit", 2, Vector3.ZERO, ["gegner_wuchtschlag", "gegner_kampfruf"])
 	var friend := _enemy(&"bandit", 2, Vector3(5, 0, 0), [])
