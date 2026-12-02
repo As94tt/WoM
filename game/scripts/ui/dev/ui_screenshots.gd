@@ -106,6 +106,20 @@ extends Node
 ##                                        ihn an, der Client unterbricht seinen
 ##                                        Schattenblitz mit test_tritt; beide geben
 ##                                        Zauber, Abbruch und Sperre aus („Probe:“)
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-warnung
+##                                        Warnflächen (#81) auf der Wolfswiese:
+##                                        Bandit kündigt Wirbelhieb an (Fläche
+##                                        beim Füllen), Spieler läuft heraus
+##                                        (kein Treffer), Spieler bleibt drin
+##                                        (Treffer), „Effekte reduzieren“ an.
+##                                        Dateien warnung_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-warnung-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-warnung-probe
+##                                        Zwei-Instanzen-Probe (#81): Der Host
+##                                        erzeugt einen Banditen (Wirbelhieb) und
+##                                        greift ihn an; A (Host) bleibt in der
+##                                        Fläche, B (Client) läuft heraus. Beide
+##                                        geben Fläche und Leben aus („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -127,6 +141,8 @@ const ARG_USE := "--ui-screenshots-einsatz"
 const ARG_USE_PROBE := "--ui-screenshots-einsatz-probe"
 const ARG_SPELL := "--ui-screenshots-zauber"
 const ARG_SPELL_PROBE := "--ui-screenshots-zauber-probe"
+const ARG_WARN := "--ui-screenshots-warnung"
+const ARG_WARN_PROBE := "--ui-screenshots-warnung-probe"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
 const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
@@ -154,6 +170,8 @@ var _use_tour := false
 var _use_probe := false
 var _spell_tour := false
 var _spell_probe := false
+var _warn_tour := false
+var _warn_probe := false
 var _is_client := false
 
 
@@ -181,6 +199,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var use_probe := false
 	var spell := false
 	var spell_probe := false
+	var warn := false
+	var warn_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -217,6 +237,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			spell = true
 		elif arg == ARG_SPELL_PROBE:
 			spell_probe = true
+		elif arg == ARG_WARN:
+			warn = true
+		elif arg == ARG_WARN_PROBE:
+			warn_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -241,6 +265,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._use_probe = use_probe and (hud or join)
 	node._spell_tour = hud and spell
 	node._spell_probe = spell_probe and (hud or join)
+	node._warn_tour = hud and warn
+	node._warn_probe = warn_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -248,7 +274,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _spell_probe:
+	if _warn_probe:
+		if _is_client:
+			_run_warn_probe_client()
+		else:
+			_run_warn_probe_host()
+	elif _warn_tour:
+		_run_warn_tour()
+	elif _spell_probe:
 		if _is_client:
 			_run_spell_probe_client()
 		else:
@@ -2281,4 +2314,308 @@ func _run_spell_probe_client() -> void:
 		await _wait(0.5)
 		_spell_log("Client t+%.1f s" % (0.5 * (i + 1)), hexer)
 	_spell_enemy_plates(world, plates)
+	get_tree().quit()
+
+
+# --- Warnflächen (#81) ---------------------------------------------------------
+
+## Aktive Warnfläche (Host und Clients) oder null.
+func _warn_area() -> WarningArea:
+	var container := GroundArea.find_container(get_tree())
+	if container == null:
+		return null
+	for node in container.get_children():
+		if node is WarningArea and not node.is_queued_for_deletion():
+			return node as WarningArea
+	return null
+
+
+## Warten, bis eine Warnfläche da ist (null nach limit Sekunden).
+func _warn_wait_area(limit: float) -> WarningArea:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		var area := _warn_area()
+		if area != null:
+			return area
+		await get_tree().process_frame
+	return null
+
+
+## Warten, bis die Warnfläche verschwunden ist (höchstens limit Sekunden).
+func _warn_wait_gone(area: WarningArea, limit: float) -> void:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		if not is_instance_valid(area) or area.is_queued_for_deletion() or not area.is_inside_tree():
+			return
+		await get_tree().process_frame
+
+
+## Warten, bis der Füllstand fill erreicht ist.
+func _warn_wait_fill(area: WarningArea, fill: float) -> void:
+	while is_instance_valid(area) and area.is_inside_tree() and area.get_fill() < fill:
+		await get_tree().process_frame
+
+
+func _warn_log(label: String, area: WarningArea, players: Array) -> void:
+	var parts: PackedStringArray = []
+	for unit: Unit in players:
+		if is_instance_valid(unit):
+			parts.append("%s Leben=%d/%d" % [unit.get_unit_name(), int(unit.get_stats().health),
+					int(unit.get_stats().max_health)])
+	var area_text := "keine Fläche"
+	if area != null and is_instance_valid(area):
+		var caster := area.get_caster()
+		var inside: PackedStringArray = []
+		for unit: Unit in players:
+			if not is_instance_valid(unit):
+				continue
+			var offset := unit.global_position - area.global_position
+			var edge := Vector2(offset.x, offset.z).length() - unit.get_body_radius()
+			inside.append("%s %s (Rand %.1f m)" % [unit.get_unit_name(), "drin" if edge <= area.radius else "draußen",
+					edge])
+		area_text = "Fläche %s Radius=%.1f m Mitte=(%.1f, %.1f) Start=%.2f Ende=%.2f Dauer=%.2f s Füllung=%.2f Host-Zeit=%.2f Wirker=%s Farbe=%s | %s" % [
+				area.name, area.radius, area.global_position.x, area.global_position.z, area.start, area.end,
+				area.end - area.start, area.get_fill(), Network.host_time(),
+				caster.get_unit_name() if caster != null else "–", area.palette, ", ".join(inside)]
+	print("Probe: %s – %s | %s" % [label, area_text, ", ".join(parts)])
+
+
+## Kamera schräg von oben auf die Fläche (Übersichtskamera).
+func _warn_view(center: Vector3, back := 9.0) -> void:
+	_ai_overview(center + Vector3.UP * 0.5, back * 1.05, back)
+
+
+## Host: Wirbelhieb des Gegners direkt starten (Abklingzeit vorher frei).
+func _warn_cast(enemy: Enemy, ability_id: StringName) -> bool:
+	var caster := enemy.get_caster_node()
+	caster.host_reset_cooldowns()
+	var result := caster.host_use(GameData.get_ability(ability_id), null)
+	if int(result[0]) != AbilityError.Code.OK:
+		print("Probe: %s nicht gestartet (%s)" % [ability_id, str(result)])
+		return false
+	return true
+
+
+## Bildschirmfoto-Tour (#81): Bandit kündigt Wirbelhieb mit einer Warnfläche an.
+func _run_warn_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	if manager == null:
+		push_error("UiScreenshots: Gegner fehlen")
+		get_tree().quit(1)
+		return
+	player.get_experience().request_dev("set_level", 3)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	var reduced_before := GameSettings.is_effects_reduced()
+	GameSettings.set_effects_reduced(false)
+	_ai_place(world, center + Vector3(0, 0, 3), center)
+	await _wait(4.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	# Bandit ohne eigene Fähigkeiten (nur automatischer Angriff); den
+	# Wirbelhieb startet die Tour selbst, damit jedes Bild passt.
+	var bandit := _use_spawn(manager, &"bandit", 3, center, [])
+	await _wait(1.0)
+	Combat.deal_damage(player, bandit, 1.0, &"physisch")
+	await _wait(1.5)
+	var players: Array = [player]
+	# 1. Fläche beim Füllen.
+	player.get_stats().refill()
+	_ai_place(world, bandit.global_position + Vector3(0, 0, 2.5), bandit.global_position)
+	await _wait(0.6)
+	_warn_cast(bandit, &"gegner_wirbelhieb")
+	var area: WarningArea = await _warn_wait_area(1.0)
+	if area == null:
+		print("Probe: keine Warnfläche")
+		get_tree().quit(1)
+		return
+	_warn_view(area.global_position)
+	await _warn_wait_fill(area, 0.5)
+	_warn_log("Tour Füllen", area, players)
+	await _shot("warnung_fuellen")
+	await _warn_wait_gone(area, 3.0)
+	await _wait(0.2)
+	_warn_log("Tour nach Füllen", null, players)
+	# 2. Spieler läuft heraus: kein Treffer.
+	await _wait(1.0)
+	player.get_stats().refill()
+	_ai_player_camera(player)
+	_ai_place(world, bandit.global_position + Vector3(0, 0, 2.5), bandit.global_position)
+	await _wait(0.6)
+	_warn_cast(bandit, &"gegner_wirbelhieb")
+	area = await _warn_wait_area(1.0)
+	if area != null:
+		var at := area.global_position
+		_warn_view(at + Vector3(4.0, 0, 0), 13.0)
+		await _warn_wait_fill(area, 0.35)
+		_ai_place(world, at + Vector3(9, 0, 0), at)
+		await _warn_wait_fill(area, 0.85)
+		var health := player.get_stats().health
+		_warn_log("Tour raus vor dem Auslösen", area, players)
+		await _shot("warnung_spieler_raus")
+		await _warn_wait_gone(area, 3.0)
+		await _wait(0.15)
+		_warn_log("Tour raus nach dem Auslösen (Leben vorher %d, Schaden %d)" % [int(health),
+				int(health - player.get_stats().health)], null, players)
+		await _shot("warnung_spieler_raus_danach")
+	# 3. Spieler bleibt drin: Treffer (bei Ausweichen/Parieren bis zu dreimal).
+	for attempt in 3:
+		await _wait(1.0)
+		player.get_stats().refill()
+		_ai_player_camera(player)
+		_ai_place(world, bandit.global_position + Vector3(0, 0, 2.5), bandit.global_position)
+		await _wait(0.6)
+		_warn_cast(bandit, &"gegner_wirbelhieb")
+		area = await _warn_wait_area(1.0)
+		if area == null:
+			continue
+		_warn_view(area.global_position)
+		await _warn_wait_fill(area, 0.9)
+		var health := player.get_stats().health
+		_warn_log("Tour drin vor dem Auslösen (Versuch %d)" % (attempt + 1), area, players)
+		await _shot("warnung_spieler_drin")
+		await _warn_wait_gone(area, 3.0)
+		await get_tree().process_frame
+		await _wait(0.12)
+		var damage := health - player.get_stats().health
+		_warn_log("Tour drin nach dem Auslösen (Versuch %d, Schaden %d)" % [attempt + 1, int(damage)], null, players)
+		await _shot("warnung_spieler_drin_treffer")
+		if damage > 0.0:
+			break
+	# 4. „Effekte reduzieren“: Fläche bleibt vollständig.
+	await _wait(1.0)
+	GameSettings.set_effects_reduced(true)
+	player.get_stats().refill()
+	_ai_player_camera(player)
+	_ai_place(world, bandit.global_position + Vector3(0, 0, 2.5), bandit.global_position)
+	await _wait(0.6)
+	_warn_cast(bandit, &"gegner_wirbelhieb")
+	area = await _warn_wait_area(1.0)
+	if area != null:
+		_warn_view(area.global_position)
+		await _warn_wait_fill(area, 0.6)
+		_warn_log("Tour Effekte reduzieren (an=%s)" % GameSettings.is_effects_reduced(), area, players)
+		await _shot("warnung_effekte_reduziert")
+		await _warn_wait_gone(area, 3.0)
+	GameSettings.set_effects_reduced(reduced_before)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#81), Host: Sobald der Client da ist, stehen beide
+## neben einem Banditen (nur Wirbelhieb, braucht 2 Spieler in 5 m), den der
+## Host angreift. Gibt jede Warnfläche (Werte, wer drin steht) und den
+## Schaden beider Spieler beim Auslösen aus. A (Host) bleibt stehen.
+func _run_warn_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 3)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(0, 0, 2.5), center)
+	await _wait(4.0)
+	var bandit := _use_spawn(manager, &"bandit", 3, center, ["gegner_wirbelhieb"])
+	bandit.get_caster_node().cast_ended.connect(func(result: int, ability_id: StringName) -> void:
+		print("Probe: Host Zauberende %s Ergebnis=%s" % [ability_id, CastBar.RESULT_TEXTS.get(result, "fertig")]))
+	await _wait(1.0)
+	for unit in world.get_all_players():
+		unit.get_stats().refill()
+	Combat.deal_damage(player, bandit, 1.0, &"physisch")
+	var start := Time.get_ticks_msec() / 1000.0
+	var rounds := 0
+	while Time.get_ticks_msec() / 1000.0 - start < 40.0 and rounds < 2:
+		var area: WarningArea = await _warn_wait_area(0.5)
+		if area == null:
+			continue
+		rounds += 1
+		var players: Array = world.get_all_players()
+		var before := {}
+		for unit: PlayerCharacter in players:
+			before[unit] = unit.get_stats().health
+		_warn_log("Host Runde %d Beginn" % rounds, area, players)
+		await _warn_wait_fill(area, 0.5)
+		_warn_log("Host Runde %d halb" % rounds, area, players)
+		await _warn_wait_fill(area, 0.97)
+		_warn_log("Host Runde %d kurz vor dem Auslösen" % rounds, area, players)
+		await _warn_wait_gone(area, 3.0)
+		await get_tree().process_frame
+		var parts: PackedStringArray = []
+		for unit: PlayerCharacter in players:
+			if is_instance_valid(unit):
+				parts.append("%s Schaden=%d" % [unit.get_unit_name(), int(float(before[unit]) - unit.get_stats().health)])
+		print("Probe: Host Runde %d Ergebnis – %s" % [rounds, ", ".join(parts)])
+		for unit: PlayerCharacter in players:
+			unit.get_stats().refill()
+	await _wait(3.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#81), Client: stellt sich neben den Host, gibt jede
+## Warnfläche aus, die er vom Host bekommt, fotografiert sie und läuft
+## heraus (B). In der zweiten Runde ist „Effekte reduzieren“ an.
+func _run_warn_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var center := _ai_point(Vector3.ZERO)
+	var reduced_before := GameSettings.is_effects_reduced()
+	_ai_place(world, center + Vector3(1.5, 0, 2.5), center)
+	await _wait(2.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var start := Time.get_ticks_msec() / 1000.0
+	var rounds := 0
+	while Time.get_ticks_msec() / 1000.0 - start < 45.0 and rounds < 2:
+		var area: WarningArea = await _warn_wait_area(0.5)
+		if area == null:
+			continue
+		rounds += 1
+		var host_unit: Unit = null
+		for unit in world.get_all_players():
+			if unit != player:
+				host_unit = unit
+		var players: Array = [player, host_unit] if host_unit != null else [player]
+		var health := player.get_stats().health
+		if rounds == 2:
+			GameSettings.set_effects_reduced(true)
+		_warn_log("Client Runde %d Beginn" % rounds, area, players)
+		var at := area.global_position
+		_warn_view(at + Vector3(4.0, 0, 0), 13.0)
+		await _warn_wait_fill(area, 0.5)
+		_warn_log("Client Runde %d halb" % rounds, area, players)
+		await _shot("warnung_probe_client_fuellen" if rounds == 1 else "warnung_probe_client_reduziert")
+		# B läuft heraus (Teleport als Wunsch an den Host).
+		_ai_place(world, at + Vector3(10, 0, 1.5), at)
+		await _warn_wait_fill(area, 0.9)
+		_warn_log("Client Runde %d draußen" % rounds, area, players)
+		if rounds == 1:
+			await _shot("warnung_probe_client_raus")
+		await _warn_wait_gone(area, 3.0)
+		await _wait(0.2)
+		print("Probe: Client Runde %d Ergebnis – eigener Schaden=%d (Leben %d → %d)" % [rounds,
+				int(health - player.get_stats().health), int(health), int(player.get_stats().health)])
+		GameSettings.set_effects_reduced(reduced_before)
+		_ai_player_camera(player)
+		# Zurück zum Host, damit der Bandit wieder 2 Spieler in 5 m sieht.
+		await _wait(2.0)
+		if host_unit != null:
+			_ai_place(world, host_unit.global_position + Vector3(1.5, 0, 0), host_unit.global_position)
+	GameSettings.set_effects_reduced(reduced_before)
+	await _wait(1.0)
 	get_tree().quit()
