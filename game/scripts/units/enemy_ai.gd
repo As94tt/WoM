@@ -21,9 +21,12 @@ extends Node
 ##   heran, Fernkämpfer halten fernkampf_abstand mit Sichtlinie und wechseln
 ##   in Nahkampfreichweite in den Nahkampf (Profil „nahkampf_wechsel“, sonst
 ##   weichen sie zurück). Wegfindung über den NavigationAgent3D „Navigation“
-##   (NavMesh der Welt); ohne NavMesh (Tests) gerade Linie. Verlangsamung und
-##   Festhalten gelten wie bei Spielern (UnitCombat.can_move,
-##   get_slow_percent).
+##   (NavMesh der Welt); ohne NavMesh (Tests) gerade Linie. Verlangsamung,
+##   Beschleunigung (Sprint) und Festhalten gelten wie bei Spielern
+##   (UnitCombat.can_move, Wert „movement_speed“, speed_factor).
+##   Fähigkeiten (#85): im Zielwahl-Takt höchstens eine nach der
+##   Prioritätenliste (EnemyAbilityUse, gegner_einsatz.csv) über
+##   UnitCaster.host_use; Begründung in last_use.
 ## - Zurücklaufen: wenn der Gegner waagerecht weiter als „leine“ vom
 ##   Ausgangspunkt ist, sein Ziel zuruecklaufen_kein_weg_s Sekunden weder
 ##   erreichen noch angreifen kann oder seine Bedrohungsliste leer ist (Tote
@@ -48,8 +51,9 @@ extends Node
 ## eigenen Takten mit zufälligem Startversatz je Gegner; nur die Bewegung
 ## läuft jedes Physikbild.
 ##
-## Netzwerk: ServerSync des Gegners überträgt state, path (Laufweg) und home
-## (Ausgangspunkt). Keine RPCs.
+## Netzwerk: ServerSync des Gegners überträgt state, path (Laufweg), home
+## (Ausgangspunkt) und last_use (zuletzt eingesetzte Fähigkeit). Keine RPCs;
+## Wirkung, Effekte und Abklingzeiten der Fähigkeiten laufen über CastSync.
 
 ## Nach dem Zurücksetzen am Ausgangspunkt (Host). Haken für #74 (Markierung).
 signal reset_done
@@ -101,6 +105,9 @@ const RETURN_TIMEOUT_EXTRA := 5.0
 @export var path := PackedVector3Array()
 ## Übertragen: Ausgangspunkt (Erscheinungsort).
 @export var home := Vector3.ZERO
+## Übertragen: zuletzt eingesetzte Fähigkeit mit Begründung (#85, Overlay),
+## z. B. „Anspringen: ziel_abstand_min 8 ≤ 12,4“; leer = noch keine.
+@export var last_use := ""
 
 ## Host: Gruppe für gemeinsames Angreifen (0 = keine).
 var group_id := 0
@@ -264,6 +271,16 @@ static func detection_radius(enemy_level: int, player_level: int, stealthed: boo
 	return stealth_radius(enemy_level, player_level) if stealthed else aggro_radius(enemy_level, player_level)
 
 
+## Faktor auf das Lauftempo (#85): Wert „movement_speed“ / 100. Er enthält
+## Verlangsamung (UnitCombat legt sie als Modifikator darauf) und
+## Beschleunigung (z. B. Aura „gegner_sprint“ +50). Ohne Werte 1.
+static func speed_factor(unit: Unit) -> float:
+	var stats := unit.get_stats() if unit != null else null
+	if stats == null:
+		return 1.0
+	return maxf(0.0, stats.get_value(&"movement_speed") / 100.0)
+
+
 ## Grau für den Spieler (stufe_grau_bis, wie Farbe und Erfahrung): greift
 ## nicht von selbst an.
 static func is_grey(enemy_level: int, player_level: int) -> bool:
@@ -336,6 +353,7 @@ func _step_combat(delta: float) -> void:
 	if _decision_timer <= 0.0:
 		_decision_timer += Data.konstante(&"ki_ziel_takt", 0.2)
 		_decide(target)
+		_use_abilities(target)
 	_update_no_path(delta, target)
 	if _no_path_time >= Data.konstante(&"zuruecklaufen_kein_weg_s", 10.0):
 		_start_return()
@@ -465,6 +483,28 @@ func _decide(target: Unit) -> void:
 			_set_chase(target, profile.fernkampf_abstand - RANGED_STOP)
 		return
 	_chase_melee(target, distance)
+
+
+## Fähigkeiten (#85): höchstens eine je Zielwahl-Takt nach der
+## Prioritätenliste (EnemyAbilityUse). Nicht bei Betäubung/Umwerfen
+## (can_act) und nicht während eines Zaubers. Der globale Cooldown und die
+## Abklingzeiten prüft UnitCaster.check; dazwischen läuft der automatische
+## Angriff weiter.
+func _use_abilities(target: Unit) -> void:
+	if not Network.is_host() or state != State.COMBAT:
+		return
+	var combat := _enemy.get_combat()
+	var caster := _enemy.get_caster_node()
+	if caster == null or combat == null or not combat.can_act() or caster.is_casting():
+		return
+	if caster.get_gcd().x > 0.0:
+		return
+	var choice := EnemyAbilityUse.choose(_enemy, target)
+	if choice.is_empty():
+		return
+	var result := caster.host_use(choice["ability"], choice["target"])
+	if int(result[0]) == AbilityError.Code.OK:
+		last_use = str(choice["reason"])
 
 
 func _chase_melee(target: Unit, distance: float) -> void:
@@ -597,7 +637,7 @@ func _move(delta: float) -> void:
 		return
 	var speed := _move_speed
 	if not _ignore_slow:
-		speed *= maxf(0.0, 1.0 - combat.get_slow_percent() / 100.0)
+		speed *= speed_factor(_enemy)
 	var step_length := minf(speed * delta, offset.length())
 	_enemy.global_position = position + offset.normalized() * step_length
 	if combat.can_turn() or _ignore_slow:

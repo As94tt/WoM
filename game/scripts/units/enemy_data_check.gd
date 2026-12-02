@@ -11,6 +11,10 @@ extends RefCounted
 ##   oder die kleinste größer als die größte
 ## - Fähigkeits-Pools (#79): Schlüssel passt nicht zur Art (Familie,
 ##   Gegnerklasse bzw. Rang), dieselbe Fähigkeit zweimal im selben Pool
+## - Einsatz (#85, gegner_einsatz.csv): unbekannter Bedingungs-Typ, keine
+##   Zahl, unbekannte Aura, spieler_min ohne spieler_radius bzw.
+##   verbuendete_min ohne verbuendete_radius; Pool-Fähigkeit ohne Zeile
+##   (außer Zauber und Kanäle, #86)
 ## Warnungen (der Stand bleibt gültig):
 ## - selten_gegner ohne Chance und ohne Zeit (erscheint nie)
 ## - Stufe ohne Zeile in gegner_stufenwerte.csv (es gilt die höchste
@@ -18,6 +22,8 @@ extends RefCounted
 
 const TABLE := "spawngruppen"
 const POOL_TABLE := "faehigkeitspools"
+const USE_TABLE := "gegner_einsatz"
+const AURA_FOLDER := "res://data/auras/"
 
 
 static func check(data_set: DataSet) -> void:
@@ -57,6 +63,48 @@ static func check(data_set: DataSet) -> void:
 						"Stufe %d fehlt in gegner_stufenwerte.csv, es gilt die höchste darunter." % level)
 				break
 	_check_pools(data_set)
+	_check_use(data_set)
+
+
+## Einsatz der Gegner-Fähigkeiten (#85, gegner_einsatz.csv): bekannte
+## Bedingungs-Typen, gültige Zahlen, vorhandene Auren, spieler_min mit
+## spieler_radius und verbuendete_min mit verbuendete_radius. Jede Fähigkeit
+## aus den Pools und aus gegner.csv (Spalte faehigkeiten) braucht eine Zeile,
+## sonst setzt die KI sie nie ein (außer Zauber und Kanäle, die kommen mit #86).
+static func _check_use(data_set: DataSet) -> void:
+	var file := "%s.csv" % USE_TABLE
+	var auras := data_set._get_folder_ids(AURA_FOLDER)
+	var listed := {}
+	for row: TableRow in data_set.get_rows(USE_TABLE):
+		listed[str(row.get_value("faehigkeit", ""))] = true
+		var conditions: Variant = row.get_value("bedingungen", {})
+		for message in EnemyAbilityUse.validate(conditions):
+			data_set.add_error(file, row.line, "bedingungen", message)
+		for aura in EnemyAbilityUse.aura_ids(conditions):
+			if TableReader.is_valid_id(aura) and not auras.is_empty() and not auras.has(aura):
+				data_set.add_error(file, row.line, "bedingungen", "Aura ‚%s‘ gibt es nicht (%s)." % [aura, AURA_FOLDER])
+	var needed := {}
+	for row: TableRow in data_set.get_rows(POOL_TABLE):
+		needed[str(row.get_value("faehigkeit", ""))] = ["%s.csv" % POOL_TABLE, row.line]
+	for row: TableRow in data_set.get_rows("gegner"):
+		for id: Variant in row.get_value("faehigkeiten", []):
+			if not needed.has(str(id)):
+				needed[str(id)] = ["gegner.csv", row.line]
+	for id: String in needed:
+		if listed.has(id) or _is_cast(data_set, id):
+			continue
+		var where: Array = needed[id]
+		data_set.add_error(where[0], where[1], "faehigkeit",
+				"Fähigkeit ‚%s‘ hat keine Zeile in %s, die KI setzt sie nie ein." % [id, file])
+
+
+## Zauber oder Kanal (zauberzeit bzw. kanalisierzeit in faehigkeitswerte.csv
+## größer 0)? Die setzt die KI erst mit #86 ein.
+static func _is_cast(data_set: DataSet, id: String) -> bool:
+	var row := data_set.get_row("faehigkeitswerte", id)
+	if row == null:
+		return false
+	return float(row.get_value("zauberzeit", 0.0)) > 0.0 or float(row.get_value("kanalisierzeit", 0.0)) > 0.0
 
 
 ## Fähigkeits-Pools (#79): Der Schlüssel muss zur Art passen (Familie aus

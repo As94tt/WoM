@@ -79,6 +79,19 @@ extends Node
 ##                                        im Testgelände aus („Probe:“); der Host
 ##                                        tötet einen Wolf (schneller Respawn),
 ##                                        der neue Wolf zieht neu
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-einsatz
+##                                        Einsatz der Gegner-Fähigkeiten (#85) auf
+##                                        der Wolfswiese mit Overlay (F8): Wolf
+##                                        sprintet und springt an, Schrei mit
+##                                        Effekt, Grizzly wirft um, Overlay mit
+##                                        „Zuletzt: …“. Dateien einsatz_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-einsatz-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-einsatz-probe
+##                                        Zwei-Instanzen-Probe (#85): Der Host
+##                                        erzeugt einen Wolf (Anspringen, Schrei)
+##                                        und einen Banditen (Wirbelhieb); beide
+##                                        geben aus, welche Fähigkeiten sie sehen
+##                                        (Ai:last_use, Sofort-Ereignisse, Auren)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -96,6 +109,8 @@ const ARG_AI := "--ui-screenshots-ai"
 const ARG_AI_PROBE := "--ui-screenshots-ai-probe"
 const ARG_POOLS := "--ui-screenshots-pools"
 const ARG_POOLS_PROBE := "--ui-screenshots-pools-probe"
+const ARG_USE := "--ui-screenshots-einsatz"
+const ARG_USE_PROBE := "--ui-screenshots-einsatz-probe"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
 const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
@@ -119,6 +134,8 @@ var _ai_tour := false
 var _ai_probe := false
 var _pools_tour := false
 var _pools_probe := false
+var _use_tour := false
+var _use_probe := false
 var _is_client := false
 
 
@@ -142,6 +159,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var ai_probe := false
 	var pools := false
 	var pools_probe := false
+	var use := false
+	var use_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -170,6 +189,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			ai_probe = true
 		elif arg == ARG_POOLS:
 			pools = true
+		elif arg == ARG_USE:
+			use = true
+		elif arg == ARG_USE_PROBE:
+			use_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -190,6 +213,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._ai_probe = ai_probe and (hud or join)
 	node._pools_tour = hud and pools
 	node._pools_probe = pools_probe and (hud or join)
+	node._use_tour = hud and use
+	node._use_probe = use_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -197,7 +222,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _pools_probe:
+	if _use_probe:
+		if _is_client:
+			_run_use_probe_client()
+		else:
+			_run_use_probe_host()
+	elif _use_tour:
+		_run_use_tour()
+	elif _pools_probe:
 		_run_pools_probe()
 	elif _pools_tour:
 		_run_pools_tour()
@@ -1770,4 +1802,235 @@ func _run_pools_probe() -> void:
 	if _is_client:
 		await _shot("pools_probe_client_respawn")
 	await _wait(1.0 if _is_client else 15.0)
+	get_tree().quit()
+
+
+# --- Einsatz der Gegner-Fähigkeiten (#85) ------------------------------------
+
+## Gegner mit festen Fähigkeiten (statt gezogener) erzeugen (Host).
+func _use_spawn(manager: EnemySpawnManager, enemy_id: StringName, level: int, at: Vector3,
+		abilities: Array) -> Enemy:
+	var enemy := _ai_spawn(manager, enemy_id, level, at)
+	if enemy != null:
+		enemy.ability_ids = PackedStringArray(abilities)
+	return enemy
+
+
+## Warten, bis der Gegner eine Fähigkeit einsetzt, deren „Zuletzt“-Text mit
+## prefix beginnt. Gibt true zurück, wenn das innerhalb von limit Sekunden geschah.
+func _use_wait(enemy: Enemy, prefix: String, limit: float) -> bool:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		if not is_instance_valid(enemy):
+			return false
+		if enemy.get_ai().last_use.begins_with(prefix):
+			return true
+		await get_tree().process_frame
+	return false
+
+
+func _use_log(label: String, enemy: Enemy, player: Unit) -> void:
+	if not is_instance_valid(enemy):
+		return
+	print("Probe: %s – %s (%s) Zuletzt=„%s“ Abstand=%.1f m | %s Auren: %s" % [label, enemy.name, enemy.enemy_id,
+			enemy.get_ai().last_use, enemy.distance_to_unit(player) if player != null else -1.0,
+			player.get_unit_name() if player != null else "–", ",".join(_aura_ids(player)) if player != null else "–"])
+
+
+## Seitlicher Blick auf Gegner und Spieler (Übersichtskamera), Overlay sofort
+## neu zeichnen, damit „Zuletzt: …“ zum Bild passt.
+func _use_side(enemy: Unit, player: Unit, overlay: Variant, scale: float) -> void:
+	var a := enemy.global_position
+	var b := player.global_position
+	var axis := b - a
+	axis.y = 0.0
+	var dir := axis.normalized() if axis.length() > 0.1 else Vector3.FORWARD
+	var mid := (a + b) * 0.5 + Vector3.UP
+	var back := maxf(6.0, axis.length() * 0.9) * scale
+	_ai_overview(mid, 1.0, 1.0)
+	var camera := get_tree().root.get_node_or_null(^"KiUebersicht") as Camera3D
+	if camera != null:
+		camera.global_position = mid + dir.cross(Vector3.UP) * back + Vector3.UP * back * 0.35
+		camera.look_at(mid + Vector3.UP * 0.8, Vector3.UP)
+	if overlay is EnemyAiOverlay:
+		(overlay as EnemyAiOverlay).refresh()
+
+
+## Bildschirmfoto-Tour (#85): Gegner setzen Fähigkeiten nach der
+## Prioritätenliste ein. Die Gegner bekommen feste Fähigkeiten, damit jedes
+## Bild die gewünschte zeigt.
+func _run_use_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	var overlay := world.find_children("*", "EnemyAiOverlay", true, false)
+	if manager == null or overlay.is_empty():
+		push_error("UiScreenshots: Gegner oder KI-Overlay fehlen")
+		get_tree().quit(1)
+		return
+	var ai_overlay := overlay[0] as EnemyAiOverlay
+	player.get_experience().request_dev("set_level", 3)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, _ai_point(Vector3(0, 0, 18)), center)
+	await _wait(4.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	ai_overlay.set_overlay_visible(true)
+	# 1. Wolf: Sprint (Ziel über 10 m), Anspringen (8–20 m), Schrei (Spieler in 10 m).
+	var wolf := _use_spawn(manager, &"wolf_jung", 3, _ai_point(Vector3(0, 0, -8)),
+			["gegner_sprint", "gegner_anspringen", "gegner_schrei"])
+	await _wait(1.0)
+	player.get_stats().refill()
+	Combat.deal_damage(player, wolf, 1.0, &"physisch")
+	var sprint: bool = await _use_wait(wolf, "Sprint", 3.0)
+	_use_log("Tour Sprint (%s)" % sprint, wolf, player)
+	# Nah am Wolf, damit der Sprint-Effekt zu sehen ist.
+	await _wait(0.2)
+	_use_side(wolf, wolf, ai_overlay, 0.9)
+	await _shot("einsatz_wolf_sprint")
+	var jump: bool = await _use_wait(wolf, "Anspringen", 4.0)
+	_use_log("Tour Anspringen (%s)" % jump, wolf, player)
+	_use_side(wolf, player, ai_overlay, 0.9)
+	await _shot("einsatz_wolf_anspringen")
+	var shout: bool = await _use_wait(wolf, "Schrei", 4.0)
+	_use_log("Tour Schrei (%s)" % shout, wolf, player)
+	await _wait(0.1)
+	_use_side(wolf, player, ai_overlay, 0.9)
+	await _shot("einsatz_wolf_schrei")
+	# Schrei am Spieler: Aura oben rechts im HUD (eigene Kamera).
+	player.get_targeting().select(wolf)
+	_ai_player_camera(player)
+	await _wait(0.6)
+	_use_log("Tour Schrei Spieler", wolf, player)
+	await _shot("einsatz_wolf_schrei_spieler")
+	player.get_targeting().clear()
+	wolf.queue_free()
+	await _wait(0.5)
+	# 2. Grizzly (Elite): wirft um, solange das Ziel nicht umgeworfen ist.
+	player.get_stats().refill()
+	player.get_combat().remove_all_auras()
+	_ai_place(world, _ai_point(Vector3(0, 0, 18)), center)
+	await _wait(0.5)
+	var grizzly := _use_spawn(manager, &"grizzly_alt", 5, _ai_point(Vector3(0, 0, 15)), ["gegner_umwerfen"])
+	await _wait(0.8)
+	Combat.deal_damage(player, grizzly, 1.0, &"physisch")
+	var down: bool = await _use_wait(grizzly, "Umwerfen", 5.0)
+	_use_log("Tour Umwerfen (%s)" % down, grizzly, player)
+	await _wait(0.15)
+	_use_side(grizzly, player, ai_overlay, 0.9)
+	await _shot("einsatz_grizzly_umwerfen")
+	# 3. Overlay aus der Nähe: Bereitschaft/Abklingzeit und „Zuletzt: …“.
+	await _wait(0.6)
+	_ai_overview(grizzly.global_position + Vector3(0, 2.5, 0), 1.0, 5.0)
+	await _wait(0.3)
+	_use_log("Tour Overlay", grizzly, player)
+	print("Probe: Tour Overlay-Text\n%s" % EnemyAiOverlay.describe(grizzly, null))
+	await _shot("einsatz_overlay_begruendung")
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#85), Host: Sobald der Client da ist, stehen beide
+## Spieler nebeneinander; ein Wolf (Anspringen, Schrei) und danach ein Bandit
+## (Wirbelhieb, braucht 2 Spieler in 5 m) greifen an. Gibt jede halbe Sekunde
+## aus, was die Gegner einsetzen.
+func _run_use_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 3)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, _ai_point(Vector3(0, 0, 16)), center)
+	await _wait(4.0)
+	var wolf := _use_spawn(manager, &"wolf_jung", 3, _ai_point(Vector3(0, 0, 3)), ["gegner_anspringen", "gegner_schrei"])
+	await _wait(1.0)
+	Combat.deal_damage(player, wolf, 1.0, &"physisch")
+	var bandit: Enemy = null
+	var start := Time.get_ticks_msec() / 1000.0
+	while Time.get_ticks_msec() / 1000.0 - start < 22.0:
+		await _wait(0.5)
+		for unit in world.get_all_players():
+			unit.get_stats().refill()
+		var t := Time.get_ticks_msec() / 1000.0 - start
+		_use_log("Host t=%.1f s" % t, wolf, player)
+		if bandit == null and t > 6.0:
+			bandit = _use_spawn(manager, &"bandit", 3, _ai_point(Vector3(1, 0, 13)), ["gegner_wirbelhieb"])
+			await _wait(0.5)
+			Combat.deal_damage(player, bandit, 1.0, &"physisch")
+		if bandit != null:
+			_use_log("Host t=%.1f s" % t, bandit, player)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#85), Client: stellt sich neben den Host, gibt aus,
+## was er vom Host bekommt (Ai:last_use, Sofort-Ereignisse aus CastSync,
+## eigene Auren) und macht Bilder mit Overlay.
+func _run_use_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, _ai_point(Vector3(2, 0, 16)), center)
+	await _wait(2.0)
+	var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+	if not overlays.is_empty():
+		(overlays[0] as EnemyAiOverlay).set_overlay_visible(true)
+	var watched := {}
+	var seen := {}
+	var shots := {}
+	# Sofort-Ereignisse aus CastSync (UnitCaster.instant_used): [Name, Gegner].
+	var events: Array = []
+	var start := Time.get_ticks_msec() / 1000.0
+	while Time.get_ticks_msec() / 1000.0 - start < 24.0:
+		await get_tree().process_frame
+		for unit in Unit.all_units(get_tree()):
+			var enemy := unit as Enemy
+			if enemy == null or enemy.global_position.distance_to(center) > 30.0 or watched.has(enemy):
+				continue
+			watched[enemy] = true
+			var caster := enemy.get_caster_node()
+			if caster != null:
+				caster.instant_used.connect(func(ability: AbilityData, target: Unit) -> void:
+					print("Probe: Client sieht Sofort-Fähigkeit %s von %s auf %s" % [ability.display_name, enemy.name,
+							target.get_unit_name() if target != null else "–"])
+					events.append([ability.display_name, enemy]))
+		# Bild im Moment des Ereignisses (Effekt sichtbar); das Overlay zeigt
+		# „Zuletzt“, sobald ServerSync den Text gebracht hat.
+		while not events.is_empty():
+			var event: Array = events.pop_front()
+			var key := str(event[0])
+			if shots.has(key) or not is_instance_valid(event[1]):
+				continue
+			shots[key] = true
+			_use_side(event[1], player, overlays[0] if not overlays.is_empty() else null, 1.0)
+			await _wait(0.12)
+			await _shot("einsatz_probe_client_%s" % key.to_lower())
+			_ai_player_camera(player)
+		for key_enemy: Variant in watched.keys():
+			if not is_instance_valid(key_enemy):
+				continue
+			var enemy := key_enemy as Enemy
+			var text := enemy.get_ai().last_use
+			if text != "" and seen.get(enemy, "") != text:
+				seen[enemy] = text
+				_use_log("Client neu", enemy, player)
+	for key_enemy: Variant in watched.keys():
+		if is_instance_valid(key_enemy):
+			_use_log("Client Ende", key_enemy as Enemy, player)
 	get_tree().quit()
