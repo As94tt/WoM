@@ -93,7 +93,17 @@ accent = Color(1, 0.95, 0.7, 1)
 smoke = Color(0.55, 0.47, 0.32, 1)
 shade = Color(0.36, 0.22, 0, 1)
 
+[sub_resource type="Resource" id="Scheme_warnung"]
+script = ExtResource("2_scheme")
+id = &"warnung"
+display_name = "Warnflächen (Platzhalter, OFFEN)"
+core = Color(1, 0.55, 0.5, 1)
+glow = Color(0.95, 0.15, 0.1, 1)
+accent = Color(1, 0.8, 0.3, 1)
+smoke = Color(0.45, 0.2, 0.18, 1)
+shade = Color(0.3, 0.02, 0, 1)
+
 [resource]
 script = ExtResource("1_pal")
-schemes = Array[ExtResource("2_scheme")]([SubResource("Scheme_physisch"), SubResource("Scheme_arkan"), SubResource("Scheme_feuer"), SubResource("Scheme_frost"), SubResource("Scheme_blitz"), SubResource("Scheme_stahl"), SubResource("Scheme_wut"), SubResource("Scheme_blut"), SubResource("Scheme_ruhm")])
+schemes = Array[ExtResource("2_scheme")]([SubResource("Scheme_physisch"), SubResource("Scheme_arkan"), SubResource("Scheme_feuer"), SubResource("Scheme_frost"), SubResource("Scheme_blitz"), SubResource("Scheme_stahl"), SubResource("Scheme_wut"), SubResource("Scheme_blut"), SubResource("Scheme_ruhm"), SubResource("Scheme_warnung")])
 fallback = &"physisch"

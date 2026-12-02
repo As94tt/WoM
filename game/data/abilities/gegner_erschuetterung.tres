@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="s_strike"]
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="s_aura"]
 [ext_resource type="Resource" path="res://data/vfx/sets/gegner_erschuetterung.tres" id="vfx_set"]
+[ext_resource type="Script" path="res://scripts/data/warning_data.gd" id="s_warning"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("s_strike")
@@ -22,14 +23,19 @@ target_mode = 2
 filter = 2
 radius_from_ability = true
 
+[sub_resource type="Resource" id="Warning"]
+script = ExtResource("s_warning")
+
 [resource]
 script = ExtResource("x1")
 id = &"gegner_erschuetterung"
 display_name = "Erschütterung"
-description = "Erschüttert den Boden: Schaden an allen Spielern im Umkreis von 6 m, 4 Sekunden um 30 % verlangsamt."
+description = "Kündigt sich mit einer Warnfläche an und erschüttert dann den Boden: Schaden an allen Spielern, die noch im Umkreis von 6 m stehen, 4 Sekunden um 30 % verlangsamt."
 dev_only = true
 school = &"physisch"
 effects = Array[ExtResource("x2")]([SubResource("R1"), SubResource("R2")])
 target_kind = 0
 requires_facing = false
+interruptible = false
+warning = SubResource("Warning")
 vfx = ExtResource("vfx_set")

@@ -625,9 +625,13 @@ func interrupt(lock_duration: float) -> bool:
 
 ## Host: Die Einheit hat Schaden genommen (Combat.deal_damage). Verzögert
 ## einen Zauber mit Zauberzeit um zauber_verzoegerung Sekunden, höchstens
-## zauber_verzoegerung_max mal. Kanalisieren wird nicht verzögert.
+## zauber_verzoegerung_max mal. Kanalisieren wird nicht verzögert, ebenso
+## wenig Fähigkeiten mit Warnfläche (#81: die Füllung läuft immer exakt
+## zauberzeit Sekunden).
 func on_damage_taken() -> void:
 	if not Network.is_host() or _cast.is_empty():
+		return
+	if (_cast["ability"] as AbilityData).warning != null and not (_cast["ability"] as AbilityData).cancelled_by_damage:
 		return
 	# Aufhelfen (#35): Schaden bricht ab statt zu verzögern.
 	if (_cast["ability"] as AbilityData).cancelled_by_damage:
@@ -809,6 +813,10 @@ func _begin_cast(ability: AbilityData, target: Unit, point: Vector3, has_point: 
 		"pushbacks": 0, "interval": interval, "next_tick": now + interval,
 		"origin": view.get("pos", _unit.global_position),
 	}
+	# Warnfläche (#81): kündigt den Treffer am Boden an, solange die Zauberzeit
+	# läuft (Spawner-Objekt, reine Anzeige).
+	if not channel and ability.warning != null:
+		_cast["warning"] = WarningArea.spawn(_unit, ability, now, now + duration)
 	_publish_cast()
 
 
@@ -817,6 +825,11 @@ func _end_cast(result: int, code: int = AbilityError.Code.OK, param := "") -> vo
 		return
 	var run := _cast
 	_cast = {}
+	# Warnfläche (#81) bei jedem Ergebnis entfernen (der Spawner entfernt sie
+	# dann auch bei allen Clients). Bei DONE folgen die Effekte gleich danach.
+	var warning: Node = run.get("warning", null)
+	if warning != null and is_instance_valid(warning) and not warning.is_queued_for_deletion():
+		warning.queue_free()
 	cast_state = []
 	_end_seq += 1
 	cast_end = [_end_seq, int(run["req"]), result, String((run["ability"] as AbilityData).id)]
