@@ -16,17 +16,21 @@ extends Node
 ##   Gegner bemerken niemanden, sie kämpfen erst, wenn man sie angreift. Der
 ##   Spieler kommt mit Bedrohung 0 auf die Liste (UnitCombat.add_threat).
 ## - Kampf: greift das Ziel mit der höchsten Bedrohung an (current_target
-##   kommt aus UnitCombat). Die KI schaltet nur auto_attacking ein; Schläge,
-##   Würfel und Rüstung bleiben in UnitCaster und Combat. Nahkämpfer laufen
-##   heran, Fernkämpfer halten fernkampf_abstand mit Sichtlinie und wechseln
-##   in Nahkampfreichweite in den Nahkampf (Profil „nahkampf_wechsel“, sonst
+##   kommt aus UnitCombat). Die KI schaltet nur auto_attacking ein (nicht bei
+##   Zauberwirkern, Enemy.uses_auto_attack, #86); Schläge, Würfel und Rüstung
+##   bleiben in UnitCaster und Combat. Nahkämpfer laufen heran, Fernkämpfer
+##   und Zauberwirker halten fernkampf_abstand mit Sichtlinie und wechseln in
+##   Nahkampfreichweite in den Nahkampf (Profil „nahkampf_wechsel“, sonst
 ##   weichen sie zurück). Wegfindung über den NavigationAgent3D „Navigation“
 ##   (NavMesh der Welt); ohne NavMesh (Tests) gerade Linie. Verlangsamung,
 ##   Beschleunigung (Sprint) und Festhalten gelten wie bei Spielern
 ##   (UnitCombat.can_move, Wert „movement_speed“, speed_factor).
 ##   Fähigkeiten (#85): im Zielwahl-Takt höchstens eine nach der
 ##   Prioritätenliste (EnemyAbilityUse, gegner_einsatz.csv) über
-##   UnitCaster.host_use; Begründung in last_use.
+##   UnitCaster.host_use; Begründung in last_use. Zauber und Kanäle (#86):
+##   Beim Start hält der Gegner an (außer castable_while_moving) und läuft
+##   bis zum Ende des Zaubers nicht, er dreht sich nur zum Ziel. Beim
+##   Zurückweichen startet er keinen Zauber (nur Sofort-Fähigkeiten).
 ## - Zurücklaufen: wenn der Gegner waagerecht weiter als „leine“ vom
 ##   Ausgangspunkt ist, sein Ziel zuruecklaufen_kein_weg_s Sekunden weder
 ##   erreichen noch angreifen kann oder seine Bedrohungsliste leer ist (Tote
@@ -141,6 +145,8 @@ var _no_path_time := 0.0
 var _reachable := true
 var _return_time := 0.0
 var _return_limit := 0.0
+## Fernkämpfer ohne Nahkampfwechsel weicht gerade zurück (#86: kein Zauber).
+var _backing_off := false
 
 
 func _ready() -> void:
@@ -352,8 +358,12 @@ func _step_combat(delta: float) -> void:
 	_decision_timer -= delta
 	if _decision_timer <= 0.0:
 		_decision_timer += Data.konstante(&"ki_ziel_takt", 0.2)
-		_decide(target)
-		_use_abilities(target)
+		if _is_casting_still():
+			# Zauber läuft (#86): stehen bleiben, nur zum Ziel drehen.
+			_stop()
+		else:
+			_decide(target)
+			_use_abilities(target)
 	_update_no_path(delta, target)
 	if _no_path_time >= Data.konstante(&"zuruecklaufen_kein_weg_s", 10.0):
 		_start_return()
@@ -383,7 +393,7 @@ func _enter_combat(alert_group: bool) -> void:
 	_reachable = true
 	_decision_timer = 0.0
 	_stop()
-	_enemy.auto_attacking = true
+	_enemy.auto_attacking = _enemy.uses_auto_attack()
 	if alert_group:
 		_alert_group()
 
@@ -461,15 +471,18 @@ func _decide(target: Unit) -> void:
 	var profile := _enemy.get_ai_profile()
 	var melee := Data.konstante(&"nahkampf_reichweite", 5.0)
 	var distance := _enemy.distance_to_unit(target)
-	_enemy.auto_attacking = true
+	_enemy.auto_attacking = _enemy.uses_auto_attack()
+	_backing_off = false
 	_reachable = _compute_reachable(target)
 	if _enemy.is_ranged_attacker():
 		if distance <= melee:
 			if profile.nahkampf_wechsel:
 				_chase_melee(target, distance)
 			else:
-				# Zurückweichen auf Schussabstand, solange nicht schießen.
+				# Zurückweichen auf Schussabstand, solange nicht schießen
+				# und nicht zaubern (#86).
 				_enemy.auto_attacking = false
+				_backing_off = true
 				var away := _enemy.global_position - target.global_position
 				away.y = 0.0
 				away = away.normalized() if away.length() > 0.01 else -_enemy.get_facing()
@@ -488,8 +501,9 @@ func _decide(target: Unit) -> void:
 ## Fähigkeiten (#85): höchstens eine je Zielwahl-Takt nach der
 ## Prioritätenliste (EnemyAbilityUse). Nicht bei Betäubung/Umwerfen
 ## (can_act) und nicht während eines Zaubers. Der globale Cooldown und die
-## Abklingzeiten prüft UnitCaster.check; dazwischen läuft der automatische
-## Angriff weiter.
+## Abklingzeiten prüft UnitCaster.check, ebenso gesperrte Schulen und Stille;
+## dazwischen läuft der automatische Angriff weiter (Zauberwirker warten).
+## Zauber und Kanäle (#86): nicht beim Zurückweichen; beim Start anhalten.
 func _use_abilities(target: Unit) -> void:
 	if not Network.is_host() or state != State.COMBAT:
 		return
@@ -499,12 +513,24 @@ func _use_abilities(target: Unit) -> void:
 		return
 	if caster.get_gcd().x > 0.0:
 		return
-	var choice := EnemyAbilityUse.choose(_enemy, target)
+	var choice := EnemyAbilityUse.choose(_enemy, target, [], not _backing_off)
 	if choice.is_empty():
 		return
 	var result := caster.host_use(choice["ability"], choice["target"])
 	if int(result[0]) == AbilityError.Code.OK:
 		last_use = str(choice["reason"])
+		if _is_casting_still():
+			_stop()
+
+
+## Läuft ein Zauber oder Kanal, bei dem der Gegner stehen muss (#86)?
+func _is_casting_still() -> bool:
+	var caster := _enemy.get_caster_node()
+	if caster == null or not caster.is_casting():
+		return false
+	var info := caster.get_cast_info()
+	var ability: AbilityData = info.get("ability", null)
+	return ability == null or not ability.castable_while_moving
 
 
 func _chase_melee(target: Unit, distance: float) -> void:

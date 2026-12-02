@@ -32,8 +32,9 @@ const DEFAULT_ID := &"standard"
 ## Leine: Entfernt sich der Gegner waagerecht weiter von seinem
 ## Ausgangspunkt, läuft er zurück (Meter).
 @export var leine := 40.0
-## Fernkämpfer (kampfart „fernkampf“, bis #79 auch „zauberwirker“): Abstand,
-## den sie halten und aus dem sie schießen (Reichweite des Schusses), Meter.
+## Fernkämpfer und Zauberwirker (kampfart „fernkampf“, „zauberwirker“):
+## Abstand, den sie halten und aus dem sie schießen bzw. zaubern (Reichweite
+## des Schusses), Meter.
 @export var fernkampf_abstand := 25.0
 ## Fernkämpfer wechseln in den Nahkampf, wenn das Ziel in Nahkampfreichweite
 ## ist. Aus: Sie weichen auf Schussabstand zurück.

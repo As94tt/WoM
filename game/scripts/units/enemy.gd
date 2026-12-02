@@ -20,15 +20,18 @@ extends Unit
 ## (NavigationAgent3D). Der automatische Angriff nutzt die eigene Waffe des
 ## Gegners (get_natural_weapon_row): Schaden aus get_damage_range (Stufe ×
 ## Rang × schaden_mod), Tempo aus angriffstempo, Schule aus schule,
-## Schussweite der Fernkämpfer aus dem Profil. kampfart „fernkampf“ und bis
-## #86 auch „zauberwirker“ schießen.
+## Schussweite der Fernkämpfer aus dem Profil. Nur kampfart „fernkampf“
+## schießt automatisch; „zauberwirker“ (#86) hat keinen automatischen Angriff,
+## sondern wirkt Zauber (EnemyAbilityUse) und hält dafür Abstand wie ein
+## Fernkämpfer (is_ranged_attacker).
 ##
 ## Fähigkeiten (#79): Rasse = Familie, Klasse = Spalte klasse. Der Host zieht
 ## bei jedem Erscheinen (auch Respawn, dann ist es ein neuer Gegner) aus den
 ## Pools der Rasse, Klasse und des Rangs (EnemyAbilityPool,
 ## faehigkeitspools.csv) plus den festen faehigkeiten und legt die Auren des
 ## Rangs an (gegner_raenge.csv, Spalte auren). ability_ids geht über
-## ServerSync an alle. Eingesetzt werden die Fähigkeiten erst mit #85.
+## ServerSync an alle. Eingesetzt werden sie nach Prioritätenliste (#85,
+## Zauber und Kanäle seit #86; EnemyAi, EnemyAbilityUse).
 ##
 ## Graubox: Kapsel mit kleiner „Nase“ in Blickrichtung, Farbe der Familie
 ## (familien.csv) bzw. Spalte „farbe“, Größe = Spalte „groesse“ (Modell und
@@ -52,7 +55,8 @@ const AVOIDANCE_COLUMNS := {"ausweichen": &"dodge", "parieren": &"parry", "block
 ## Graubox: Maße der Kapsel bei groesse 1 (wie die Kollision in enemy.tscn).
 const BODY_RADIUS := 0.4
 const BODY_HEIGHT := 1.8
-## Kampfarten, die schießen (bis #79 auch die Zauberwirker).
+## Kampfarten, die auf Abstand kämpfen (Positionierung der KI, Waffe mit
+## Fernkampf-Zustand; Schlagschaden der Zauber, faktor_quelle waffe).
 const RANGED_KINDS: Array[String] = ["fernkampf", "zauberwirker"]
 const NETWORK_SETTINGS: NetworkSettings = preload("res://data/network/network_settings.tres")
 ## Springt ein Gegner weiter als so viele Meter (Zurücksetzen, Teleport),
@@ -150,9 +154,15 @@ func get_attack_kind() -> String:
 	return String(_row.get_value("kampfart", "nahkampf")) if _row != null else "nahkampf"
 
 
-## Schießt der Gegner (Fernkämpfer, bis #79 auch Zauberwirker)?
+## Kämpft der Gegner auf Abstand (Fernkämpfer und Zauberwirker)?
 func is_ranged_attacker() -> bool:
 	return RANGED_KINDS.has(get_attack_kind())
+
+
+## Hat der Gegner einen automatischen Angriff (Schlag bzw. Schuss)?
+## Zauberwirker nicht (#86): Ist kein Zauber einsetzbar, warten sie.
+func uses_auto_attack() -> bool:
+	return get_attack_kind() != "zauberwirker"
 
 
 ## Eigene Waffe aus den Daten (Combat.weapon_row): Schaden aus
