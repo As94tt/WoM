@@ -163,14 +163,16 @@ static func describe_abilities(enemy: Enemy) -> PackedStringArray:
 	return lines
 
 
-## Bereitschaft einer Fähigkeit (#85): „bereit“, Rest-Abklingzeit in Sekunden
-## (UnitCaster.get_cooldown, auf Clients über CastSync) oder „ab #86“ für
-## Zauber und Kanäle, die die KI noch nicht einsetzt.
+## Bereitschaft einer Fähigkeit (#85): „bereit“ oder die Rest-Abklingzeit in
+## Sekunden (UnitCaster.get_cooldown, auf Clients über CastSync). Seit #86
+## bei Zaubern mit gesperrter Schule (Unterbrechen) „gesperrt“ mit Restzeit.
 static func ability_status(caster: UnitCaster, ability: AbilityData) -> String:
 	if caster == null:
 		return "–"
-	if caster.get_cast_type(ability) != AbilityData.CastType.INSTANT:
-		return "Zauber, ab #86"
+	if ability.is_spell:
+		var lock := caster.get_school_lock(ability.get_school())
+		if lock > 0.0:
+			return ("gesperrt %.1f s" % lock).replace(".", ",")
 	var remaining := caster.get_cooldown(ability).x
 	if remaining <= 0.0:
 		return "bereit"
