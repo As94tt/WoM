@@ -6,7 +6,9 @@ extends Node3D
 ##
 ## Zeigt für jeden Gegner in der Nähe des eigenen Spielers:
 ## - über dem Kopf Name, Stufe, Rasse, Klasse, die gezogenen Fähigkeiten und
-##   die Besonderheiten des Rangs (#79, Enemy.ability_ids vom Host),
+##   die Besonderheiten des Rangs (#79, Enemy.ability_ids vom Host), je
+##   Fähigkeit „bereit“ oder die Rest-Abklingzeit und die zuletzt
+##   eingesetzte mit Begründung (#85, EnemyAi.last_use vom Host),
 ##   KI-Zustand und Ziel (vom Host übertragen:
 ##   EnemyAi.state, Bedrohungsziel aus threat_state); für das eigene
 ##   aktuelle Ziel zusätzlich die Bedrohungsliste mit Werten,
@@ -139,9 +141,13 @@ static func describe_abilities(enemy: Enemy) -> PackedStringArray:
 			String(family.get_value("name", enemy.get_family())) if family != null else "–",
 			String(enemy_class.get_value("name", enemy.get_enemy_class())) if enemy_class != null else "–"]]
 	var names: PackedStringArray = []
+	var caster := enemy.get_caster_node()
 	for id in enemy.get_ability_ids():
 		var ability := GameData.get_ability(StringName(id))
-		names.append(ability.display_name if ability != null else id)
+		if ability == null:
+			names.append(id)
+			continue
+		names.append("%s (%s)" % [ability.display_name, ability_status(caster, ability)])
 	lines.append("Fähigkeiten: %s" % (", ".join(names) if not names.is_empty() else "–"))
 	var special: PackedStringArray = []
 	for id in enemy.get_rank_aura_ids():
@@ -151,7 +157,24 @@ static func describe_abilities(enemy: Enemy) -> PackedStringArray:
 		special.append("immun: %s" % id)
 	if not special.is_empty():
 		lines.append("Besonderheiten: %s" % ", ".join(special))
+	var ai := enemy.get_ai()
+	if ai != null:
+		lines.append("Zuletzt: %s" % (ai.last_use if ai.last_use != "" else "–"))
 	return lines
+
+
+## Bereitschaft einer Fähigkeit (#85): „bereit“, Rest-Abklingzeit in Sekunden
+## (UnitCaster.get_cooldown, auf Clients über CastSync) oder „ab #86“ für
+## Zauber und Kanäle, die die KI noch nicht einsetzt.
+static func ability_status(caster: UnitCaster, ability: AbilityData) -> String:
+	if caster == null:
+		return "–"
+	if caster.get_cast_type(ability) != AbilityData.CastType.INSTANT:
+		return "Zauber, ab #86"
+	var remaining := caster.get_cooldown(ability).x
+	if remaining <= 0.0:
+		return "bereit"
+	return ("%.1f s" % remaining).replace(".", ",")
 
 
 func _draw_enemy(enemy: Enemy, player: Unit, lines: Array) -> void:

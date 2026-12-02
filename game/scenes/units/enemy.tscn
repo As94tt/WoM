@@ -45,6 +45,9 @@ properties/7/replication_mode = 2
 properties/8/path = NodePath(".:ability_ids")
 properties/8/spawn = true
 properties/8/replication_mode = 2
+properties/9/path = NodePath("Ai:last_use")
+properties/9/spawn = true
+properties/9/replication_mode = 2
 
 [sub_resource type="SceneReplicationConfig" id="Replication_stats"]
 properties/0/path = NodePath("Stats:stat_state")
