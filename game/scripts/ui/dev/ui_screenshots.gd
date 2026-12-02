@@ -52,6 +52,20 @@ extends Node
 ##                                        Frostblitz auf eine Puppe, der Client
 ##                                        schaut zu und gibt aus, welche Effekte
 ##                                        er selbst erzeugt („Probe:“)
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-ai
+##                                        Gegner-KI (#37) auf der Wolfswiese mit
+##                                        Overlay (F8): Ruhe mit Aggro-Kreis und
+##                                        Leine, Rudel verfolgt den Spieler,
+##                                        Bedrohungsliste, Zurücklaufen mit
+##                                        „Ausgewichen“, Fernkämpfer hält Abstand
+##                                        und wechselt in den Nahkampf. Dateien ki_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-ai-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-ai-probe
+##                                        Zwei-Instanzen-Probe (#37): Der Host
+##                                        erzeugt ein Rudel, der Client läuft
+##                                        hinein, beide geben den KI-Stand aus
+##                                        („Probe:“); der Client beendet sich im
+##                                        Kampf, der Host meldet das Zurücklaufen
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -65,6 +79,10 @@ const ARG_ENEMIES := "--ui-screenshots-enemies"
 const ARG_ENEMIES_PROBE := "--ui-screenshots-enemies-probe"
 const ARG_VFX := "--ui-screenshots-vfx"
 const ARG_VFX_PROBE := "--ui-screenshots-vfx-probe"
+const ARG_AI := "--ui-screenshots-ai"
+const ARG_AI_PROBE := "--ui-screenshots-ai-probe"
+## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
+const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
 ## lange läuft die Probe insgesamt (länger als leiche_dauer).
 const PROBE_STAY_NEAR := 35.0
@@ -82,6 +100,8 @@ var _enemy_tour := false
 var _enemy_probe := false
 var _vfx_tour := false
 var _vfx_probe := false
+var _ai_tour := false
+var _ai_probe := false
 var _is_client := false
 
 
@@ -101,6 +121,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var enemy_probe := false
 	var vfx := false
 	var vfx_probe := false
+	var ai := false
+	var ai_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -123,6 +145,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			vfx = true
 		elif arg == ARG_VFX_PROBE:
 			vfx_probe = true
+		elif arg == ARG_AI:
+			ai = true
+		elif arg == ARG_AI_PROBE:
+			ai_probe = true
 	if dir == "":
 		return
 	var node := UiScreenshots.new()
@@ -137,6 +163,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._enemy_probe = enemy_probe and (hud or join)
 	node._vfx_tour = hud and vfx
 	node._vfx_probe = vfx_probe and (hud or join)
+	node._ai_tour = hud and ai
+	node._ai_probe = ai_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -144,7 +172,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _vfx_probe:
+	if _ai_probe:
+		if _is_client:
+			_run_ai_probe_client()
+		else:
+			_run_ai_probe_host()
+	elif _ai_tour:
+		_run_ai_tour()
+	elif _vfx_probe:
 		if _is_client:
 			_run_vfx_probe_client()
 		else:
@@ -1276,3 +1311,285 @@ func _aura_ids(unit: Unit) -> PackedStringArray:
 	for inst in unit.get_combat().get_auras():
 		ids.append("%s×%d" % [inst.data.id, inst.stacks])
 	return ids
+
+
+# --- Gegner-KI (#37) -----------------------------------------------------------
+
+func _zone(zone_id: StringName) -> Node3D:
+	for node in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		var zone := node as WorldZone
+		if zone != null and zone.data != null and zone.data.id == zone_id:
+			return zone
+	return null
+
+
+## Punkt auf der Wolfswiese relativ zu AI_SPOT (Welt).
+func _ai_point(offset: Vector3) -> Vector3:
+	var zone := _zone(&"wolfswiese")
+	return (zone.global_position if zone != null else Vector3.ZERO) + AI_SPOT + offset
+
+
+## Eigene Figur an eine Stelle, Blick auf look_at.
+func _ai_place(world: Node, at: Vector3, look_at: Vector3) -> void:
+	var dir := look_at - at
+	world.teleport_local_player(Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.z)), at + Vector3.UP * 0.3))
+
+
+## Übersichtskamera von oben schräg auf center (eigene Camera3D).
+func _ai_overview(center: Vector3, height: float, back: float) -> void:
+	var camera := get_tree().root.get_node_or_null(^"KiUebersicht") as Camera3D
+	if camera == null:
+		camera = Camera3D.new()
+		camera.name = "KiUebersicht"
+		camera.far = 600.0
+		get_tree().root.add_child(camera)
+	camera.global_position = center + Vector3(0, height, back)
+	camera.look_at(center, Vector3.UP)
+	# Die Spielerkamera macht sich sonst jedes Bild wieder zur aktuellen.
+	for node in get_tree().get_nodes_in_group(Unit.GROUP):
+		for player_camera in (node as Node).find_children("*", "PlayerCamera", true, false):
+			player_camera.set_process(false)
+	camera.make_current()
+
+
+func _ai_player_camera(player: PlayerCharacter) -> void:
+	var overview := get_tree().root.get_node_or_null(^"KiUebersicht") as Camera3D
+	if overview != null:
+		overview.queue_free()
+	for player_camera in player.find_children("*", "PlayerCamera", true, false):
+		player_camera.set_process(true)
+	for node in player.find_children("*", "Camera3D", true, false):
+		(node as Camera3D).make_current()
+
+
+func _ai_spawn(manager: EnemySpawnManager, enemy_id: StringName, level: int, at: Vector3, group := 0) -> Enemy:
+	var enemy := manager.spawn_free(enemy_id, level, Transform3D(Basis.IDENTITY, at))
+	if enemy != null and enemy.get_ai() != null:
+		enemy.get_ai().group_id = group
+	return enemy
+
+
+func _ai_log(label: String, enemies: Array) -> void:
+	var parts: PackedStringArray = []
+	for enemy: Enemy in enemies:
+		if not is_instance_valid(enemy):
+			continue
+		var ai := enemy.get_ai()
+		var target := enemy.get_combat().get_threat_target()
+		var model := enemy.get_node_or_null(^"Model") as Node3D
+		parts.append("%s %s Ziel=%s Leben=%d/%d Abstand-Heim=%.1f Weg=%d Modellversatz=%.2f" % [enemy.name,
+				ai.get_state_name(), target.get_unit_name() if target != null else "–",
+				int(enemy.get_stats().health), int(enemy.get_stats().max_health),
+				Vector2(enemy.global_position.x - ai.home.x, enemy.global_position.z - ai.home.z).length(),
+				ai.path.size(), model.position.length() if model != null else 0.0])
+	print("Probe: %s – %s" % [label, " | ".join(parts)])
+
+
+func _ai_wait_state(enemies: Array, state: int, limit: float) -> bool:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		for enemy: Enemy in enemies:
+			if is_instance_valid(enemy) and enemy.get_ai().state == state:
+				return true
+		await _wait(0.1)
+	return false
+
+
+## Bildschirmfoto-Tour der Gegner-KI auf der Wolfswiese (freie Fläche).
+func _run_ai_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	var overlay := world.find_children("*", "EnemyAiOverlay", true, false)
+	if manager == null or overlay.is_empty():
+		push_error("UiScreenshots: Gegner oder KI-Overlay fehlen")
+		get_tree().quit(1)
+		return
+	var ai_overlay := overlay[0] as EnemyAiOverlay
+	player.get_experience().request_dev("set_level", 3)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, _ai_point(Vector3(0, 0, 45)), center)
+	await _wait(0.5)
+	var pack: Array = []
+	for offset: Vector3 in [Vector3(0, 0, 0), Vector3(3, 0, 2.5), Vector3(-3, 0, 2)]:
+		pack.append(_ai_spawn(manager, &"wolf_jung", 3, _ai_point(offset), 4711))
+	var archer := _ai_spawn(manager, &"banditenschuetze", 3, _ai_point(Vector3(45, 0, -20)))
+	ai_overlay.set_overlay_visible(true)
+	# 1. Ruhe: Rudel wandert, Aggro-Kreis und Leine.
+	await _wait(4.0)
+	_ai_log("Tour Ruhe", pack)
+	_ai_overview(_ai_point(Vector3(0, 0, 10)), 42.0, 40.0)
+	await _wait(0.4)
+	await _shot("ki_overlay_ruhe")
+	# 2. Spieler kommt in den Aggro-Radius: das Rudel greift an.
+	_ai_place(world, _ai_point(Vector3(0, 0, 15)), center)
+	await _ai_wait_state(pack, EnemyAi.State.COMBAT, 3.0)
+	await _wait(0.6)
+	_ai_log("Tour Kampf", pack)
+	_ai_overview(_ai_point(Vector3(0, 0, 10)), 22.0, 22.0)
+	await _wait(0.2)
+	await _shot("ki_verfolgt_spieler")
+	# 3. Bedrohungsliste des eigenen Ziels.
+	player.get_targeting().select(pack[0])
+	Combat.add_threat(player, pack[0], 25.0, false)
+	await _wait(1.0)
+	_ai_player_camera(player)
+	await _wait(0.4)
+	await _shot("ki_bedrohungsliste")
+	# 4. Leine: Spieler weit weg, das Rudel folgt bis über 40 m und läuft zurück.
+	player.get_targeting().clear()
+	_ai_place(world, _ai_point(Vector3(0, 0, 60)), center)
+	var returned: bool = await _ai_wait_state(pack, EnemyAi.State.RETURN, 15.0)
+	_ai_log("Tour Leine (zurück: %s)" % returned, pack)
+	_ai_overview(_ai_point(Vector3(0, 0, 35)), 45.0, 30.0)
+	await _wait(0.3)
+	await _shot("ki_zuruecklaufen_leine")
+	# Treffer beim Zurücklaufen: „Ausgewichen“.
+	for enemy: Enemy in pack:
+		if enemy.get_ai().state == EnemyAi.State.RETURN:
+			player.get_targeting().select(enemy)
+			_ai_place(world, enemy.global_position + Vector3(0, 0, 4), enemy.global_position)
+			for i in 3:
+				var hit := Combat.roll_damage(player, enemy, 20.0, &"physisch", HitFormulas.AttackKind.MELEE)
+				print("Probe: Tour Treffer beim Zurücklaufen: %s" % (
+						HitFormulas.Outcome.keys()[hit.outcome] if hit != null else "–"))
+			break
+	_ai_player_camera(player)
+	# Ohne Overlay, damit der Kampftext lesbar ist.
+	ai_overlay.set_overlay_visible(false)
+	await _wait(0.35)
+	await _shot("ki_zuruecklaufen_ausgewichen")
+	ai_overlay.set_overlay_visible(true)
+	await _ai_wait_state(pack, EnemyAi.State.IDLE, 10.0)
+	await _wait(1.0)
+	_ai_log("Tour zurückgesetzt", pack)
+	player.get_targeting().clear()
+	_ai_place(world, _ai_point(Vector3(0, 0, 34)), center)
+	await _wait(0.8)
+	_ai_overview(_ai_point(Vector3(0, 0, 10)), 30.0, 32.0)
+	await _wait(0.3)
+	await _shot("ki_zurueckgesetzt")
+	# 5. Fernkämpfer: Abstand halten, dann Nahkampf.
+	if archer != null:
+		var archer_home := archer.global_position
+		_ai_place(world, archer_home + Vector3(0, 0, -36), archer_home)
+		await _wait(0.6)
+		Combat.deal_damage(player, archer, 1.0, &"physisch")
+		await _wait(5.0)
+		print("Probe: Tour Fernkampf – Abstand %.1f m, Zustand %s, schießt %s" % [archer.distance_to_unit(player),
+				archer.get_ai().get_state_name(), archer.auto_attacking])
+		_ai_overview((archer.global_position + player.global_position) / 2.0, 30.0, 26.0)
+		await _wait(0.3)
+		await _shot("ki_fernkampf_abstand")
+		_ai_place(world, archer.global_position + Vector3(2.0, 0, 0), archer.global_position)
+		await _wait(2.0)
+		print("Probe: Tour Nahkampfwechsel – Abstand %.1f m, Weg %d" % [archer.distance_to_unit(player),
+				archer.get_ai().path.size()])
+		_ai_overview(archer.global_position, 12.0, 12.0)
+		await _wait(0.3)
+		await _shot("ki_fernkampf_nahkampf")
+	# 6. Ruhe der KI: Spieler weit weg (über 100 m).
+	_ai_place(world, _ai_point(Vector3(0, 0, 160)), center)
+	await _wait(3.0)
+	var active := 0
+	for enemy in manager.get_enemies():
+		if enemy.get_ai() != null and enemy.get_ai().active:
+			active += 1
+	print("Probe: Tour Spieler weit weg – aktive KI %d von %d" % [active, manager.get_enemies().size()])
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#37), Host: erzeugt ein Rudel auf der Wolfswiese,
+## sobald der Client da ist, und gibt jede Sekunde den KI-Stand aus. Beendet
+## sich der Client im Kampf, muss das Rudel zurücklaufen.
+func _run_ai_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	_ai_place(world, _ai_point(Vector3(30, 0, 30)), _ai_point(Vector3.ZERO))
+	var pack: Array = []
+	for offset: Vector3 in [Vector3(0, 0, 0), Vector3(3, 0, 2.5), Vector3(-3, 0, 2)]:
+		pack.append(_ai_spawn(manager, &"wolf_jung", 1, _ai_point(offset), 4711))
+	var start := Time.get_ticks_msec() / 1000.0
+	var client_left := false
+	while Time.get_ticks_msec() / 1000.0 - start < 70.0:
+		await _wait(1.0)
+		var t := Time.get_ticks_msec() / 1000.0 - start
+		_ai_log("Host t=%d s" % t, pack)
+		if not client_left and world.get_all_players().size() < 2:
+			client_left = true
+			print("Probe: Host – Client hat die Welt verlassen (t=%d s)" % t)
+		if client_left:
+			var all_idle := true
+			for enemy: Enemy in pack:
+				all_idle = all_idle and enemy.get_ai().state == EnemyAi.State.IDLE
+			if all_idle:
+				print("Probe: Host – Rudel ist zurückgelaufen und ruht")
+				break
+	_ai_log("Host Ende", pack)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#37), Client: läuft in das Rudel, gibt aus, was er
+## vom Host bekommt (Zustand, Ziel, Laufweg, Modell-Interpolation), macht ein
+## Bild mit Overlay und beendet sich mitten im Kampf.
+func _run_ai_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, _ai_point(Vector3(0, 0, 45)), center)
+	var pack: Array = []
+	for i in 80:
+		await _wait(0.25)
+		pack.clear()
+		for unit in Unit.all_units(get_tree()):
+			var enemy := unit as Enemy
+			if enemy != null and enemy.enemy_id == &"wolf_jung" \
+					and Vector2(enemy.global_position.x - center.x, enemy.global_position.z - center.z).length() < 12.0:
+				pack.append(enemy)
+		if pack.size() >= 3:
+			break
+	print("Probe: Client sieht %d Wölfe des Rudels" % pack.size())
+	await _wait(3.0)
+	_ai_log("Client Ruhe", pack)
+	var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+	if not overlays.is_empty():
+		(overlays[0] as EnemyAiOverlay).set_overlay_visible(true)
+	_ai_place(world, _ai_point(Vector3(0, 0, 14)), center)
+	var max_offset := 0.0
+	var start := Time.get_ticks_msec() / 1000.0
+	var shot := false
+	while Time.get_ticks_msec() / 1000.0 - start < 8.0:
+		await get_tree().process_frame
+		for enemy: Enemy in pack:
+			var model := enemy.get_node_or_null(^"Model") as Node3D
+			if model != null:
+				max_offset = maxf(max_offset, model.position.length())
+		if not shot and Time.get_ticks_msec() / 1000.0 - start > 1.5:
+			_ai_overview(_ai_point(Vector3(0, 0, 10)), 20.0, 20.0)
+			await _wait(0.2)
+			await _shot("ki_probe_client_overlay")
+			_ai_player_camera(player)
+			shot = true
+	_ai_log("Client Kampf", pack)
+	print("Probe: Client – größter Modellversatz durch Interpolation %.2f m" % max_offset)
+	print("Probe: Client beendet sich im Kampf")
+	get_tree().quit()
