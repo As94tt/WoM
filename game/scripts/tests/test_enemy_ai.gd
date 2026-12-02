@@ -58,6 +58,9 @@ func _enemy(id: StringName, level: int, at: Vector3, group := 0) -> Enemy:
 	enemy.level = level
 	enemy.position = at
 	_root.add_child(enemy)
+	# Nur das Grundverhalten (#37): ohne gezogene Fähigkeiten, sonst springen
+	# oder sprinten Gegner je nach Zufall (#85, test_enemy_ability_use).
+	enemy.ability_ids = PackedStringArray()
 	var ai := enemy.get_ai()
 	ai.set_seed(37 + _counter)
 	ai.set_home(enemy.global_transform)
