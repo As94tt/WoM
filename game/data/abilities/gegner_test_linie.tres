@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
+[ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="s_strike"]
+[ext_resource type="Script" path="res://scripts/data/warning_data.gd" id="s_warning"]
+
+[sub_resource type="Resource" id="R1"]
+script = ExtResource("s_strike")
+school = &"physisch"
+values_from_ability = true
+target_mode = 6
+filter = 2
+line_width = 3.0
+radius_from_ability = true
+
+[sub_resource type="Resource" id="Warning"]
+script = ExtResource("s_warning")
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_test_linie"
+display_name = "Testlinie"
+description = "Testfähigkeit (#90): Kündigt eine Linie (14 m lang, 3 m breit) in Richtung des Ziels an und trifft dann alle Feinde darin."
+dev_only = true
+school = &"physisch"
+effects = Array[ExtResource("x2")]([SubResource("R1")])
+requires_facing = false
+interruptible = false
+warning = SubResource("Warning")
