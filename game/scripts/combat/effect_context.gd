@@ -11,6 +11,9 @@ var target: Unit = null
 ## Punkt für „Umkreis um Punkt“, Flächen usw.
 var point := Vector3.ZERO
 var has_point := false
+## Blickrichtung für Kegel und Linie (#90), beim Start einer Zauberzeit mit
+## Warnfläche festgehalten. Vector3.ZERO = aktueller Blick des Wirkers.
+var facing := Vector3.ZERO
 ## Herkunft, z. B. &"ability:feuerball", &"aura:test_dot", &"dev:aura".
 var source_id: StringName = &""
 ## Anzeigename der Herkunft.
@@ -55,6 +58,7 @@ func copy() -> EffectContext:
 	ctx.target = target
 	ctx.point = point
 	ctx.has_point = has_point
+	ctx.facing = facing
 	ctx.source_id = source_id
 	ctx.source_name = source_name
 	ctx.ability = ability

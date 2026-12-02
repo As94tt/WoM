@@ -359,7 +359,8 @@ func _step_combat(delta: float) -> void:
 	if _decision_timer <= 0.0:
 		_decision_timer += Data.konstante(&"ki_ziel_takt", 0.2)
 		if _is_casting_still():
-			# Zauber läuft (#86): stehen bleiben, nur zum Ziel drehen.
+			# Zauber läuft (#86): stehen bleiben, nur zum Ziel drehen (nicht bei
+			# einer Warnfläche, #90).
 			_stop()
 		else:
 			_decide(target)
@@ -533,6 +534,14 @@ func _is_casting_still() -> bool:
 	return ability == null or not ability.castable_while_moving
 
 
+## Läuft eine Zauberzeit mit Warnfläche (#90)? Dann dreht sich der Gegner nicht.
+func _is_casting_warning() -> bool:
+	if not _is_casting_still():
+		return false
+	var ability: AbilityData = _enemy.get_caster_node().get_cast_info().get("ability", null)
+	return ability != null and ability.warning != null
+
+
 func _chase_melee(target: Unit, distance: float) -> void:
 	if distance <= (CHASE_STOP if _moving else CHASE_RESUME):
 		_stop()
@@ -697,6 +706,10 @@ func _update_path() -> void:
 func _turn_towards(point: Vector3, delta: float) -> void:
 	var offset := point - _enemy.global_position
 	if Vector2(offset.x, offset.z).length() < 0.01:
+		return
+	# Zauberzeit mit Warnfläche (#90): Richtung bleibt fest, sonst wanderten
+	# Kegel und Linie mit.
+	if _is_casting_warning():
 		return
 	var combat := _enemy.get_combat()
 	if state != State.RETURN and not combat.can_turn():

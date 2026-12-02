@@ -775,16 +775,19 @@ func _process_cast(now: float) -> void:
 	if now < float(_cast["end"]):
 		return
 	# Ende der Zauberzeit: Ziel, Reichweite, Sichtlinie und Ressource erneut.
+	# Mit Warnfläche (#90) nur die Ressource: Das Ziel diente nur zum
+	# Ausrichten beim Start, getroffen wird, wer jetzt in der Fläche steht.
 	var code := AbilityError.Code.OK
 	var param := ""
-	if _needs_unit_target(ability):
+	var warned := ability.warning != null
+	if _needs_unit_target(ability) and not warned:
 		if target == null:
 			code = AbilityError.Code.INVALID_TARGET
 		elif target.is_dead() and not ability.targets_dead:
 			code = AbilityError.Code.TARGET_DEAD
 		elif not target.is_dead() and ability.targets_dead:
 			code = AbilityError.Code.TARGET_ALIVE
-	if code == AbilityError.Code.OK:
+	if code == AbilityError.Code.OK and not warned:
 		code = _check_range(ability, target, _cast["point"], _cast["has_point"], _host_view())
 	if code == AbilityError.Code.OK and not has_resource_for(ability):
 		code = AbilityError.Code.NO_RESOURCE
@@ -796,7 +799,7 @@ func _process_cast(now: float) -> void:
 	_pay_cost(ability)
 	_start_cooldown(ability)
 	_end_cast(Result.DONE)
-	_apply(ability, target, run["point"], run["has_point"])
+	_apply(ability, target, run["point"], run["has_point"], false, run.get("facing", Vector3.ZERO))
 
 
 func _begin_cast(ability: AbilityData, target: Unit, point: Vector3, has_point: bool,
@@ -816,8 +819,37 @@ func _begin_cast(ability: AbilityData, target: Unit, point: Vector3, has_point: 
 	# Warnfläche (#81): kündigt den Treffer am Boden an, solange die Zauberzeit
 	# läuft (Spawner-Objekt, reine Anzeige).
 	if not channel and ability.warning != null:
-		_cast["warning"] = WarningArea.spawn(_unit, ability, now, now + duration)
+		_fix_warning_aim(ability, target, view)
+		_cast["warning"] = WarningArea.spawn(_unit, ability, now, now + duration,
+				_cast["point"], _cast["has_point"], _cast.get("facing", Vector3.ZERO))
 	_publish_cast()
+
+
+## Host (#90): Richtung bzw. Punkt einer Warnfläche beim Start festhalten,
+## damit Fläche und Treffer dieselbe Form benutzen. Kegel und Linie: Ein
+## Gegner dreht sich sofort zum Ziel, eine Spielfigur behält ihren Blick
+## (view.facing); die Richtung steht danach in _cast["facing"]. Zielpunkt:
+## ohne Bodenpunkt die Position des Ziels beim Start.
+func _fix_warning_aim(ability: AbilityData, target: Unit, view: Dictionary) -> void:
+	var info := ability.get_warning_shape(_unit)
+	if info.is_empty():
+		return
+	var has_target := target != null and is_instance_valid(target) and target != _unit
+	if ability.warning.anchor == WarningData.Anchor.TARGET_POINT and not bool(_cast["has_point"]):
+		_cast["point"] = target.global_position if has_target else _unit.global_position
+		_cast["has_point"] = true
+	var shape := int(info["shape"])
+	if shape != WarningData.Shape.CONE and shape != WarningData.Shape.LINE:
+		return
+	var facing: Vector3 = view.get("facing", _unit.get_facing())
+	if not _unit.is_player_unit() and has_target:
+		var offset := target.global_position - _unit.global_position
+		offset.y = 0.0
+		if offset.length_squared() > 0.0001:
+			_unit.rotation.y = atan2(-offset.x, -offset.z)
+			facing = offset.normalized()
+	facing.y = 0.0
+	_cast["facing"] = facing.normalized() if facing.length_squared() > 0.0001 else _unit.get_facing()
 
 
 func _end_cast(result: int, code: int = AbilityError.Code.OK, param := "") -> void:
@@ -893,12 +925,16 @@ func _process_host_queue(now: float) -> void:
 	_send_result(peer, req, int(result[0]), str(result[1]))
 
 
-func _apply(ability: AbilityData, target: Unit, point: Vector3, has_point: bool, tick := false) -> void:
+## facing: beim Start festgehaltene Richtung für Kegel und Linie (#90,
+## Vector3.ZERO = aktueller Blick).
+func _apply(ability: AbilityData, target: Unit, point: Vector3, has_point: bool, tick := false,
+		facing := Vector3.ZERO) -> void:
 	var ctx := EffectContext.create(_unit, target if target != null else _unit,
 			StringName("ability:%s" % ability.id), ability.display_name)
 	ctx.ability = ability
 	ctx.point = point
 	ctx.has_point = has_point
+	ctx.facing = facing
 	Combat.execute(ability.get_effects_for(_unit), ctx)
 	if not tick:
 		Combat.notify_ability_cast(_unit, ability.id, target)
