@@ -136,6 +136,12 @@ enum WeaponRequirement { NONE, MELEE, SHIELD, OFFHAND, RANGED }
 ## Auren hat (Proc, z. B. „Meteor sofort wirkbar“).
 @export var highlight_auras: PackedStringArray = []
 
+@export_group("Warnung")
+## Warnfläche (#81): Vor dem Treffer erscheint am Boden eine Fläche, die sich
+## während der Zauberzeit füllt. Form und Größe aus dem ersten Flächen-Effekt
+## (get_warning_shape), Vorwarnzeit = zauberzeit. Leer = keine Warnfläche.
+@export var warning: WarningData
+
 @export_group("Darstellung")
 ## Zaubereffekte (#77): Wirken, Ausbruch, Waffenspur, Flug, Treffer, Boden
 ## (VfxSet, res://data/vfx/sets/). Leer = keine Effekte. Reine Darstellung.
@@ -149,6 +155,26 @@ func get_effects_for(caster: Unit) -> Array[EffectData]:
 	if combat != null:
 		result.append_array(combat.get_added_effects(id))
 	return result
+
+
+## Form und Maße der Warnfläche (#81), abgeleitet aus dem ersten
+## Flächen-Effekt: {shape (WarningData.Shape), radius, cone_angle,
+## line_width} oder leer (keine Warnung bzw. kein Flächen-Effekt). Der Radius
+## kommt wie beim Treffer aus werte.radius (radius_from_ability) bzw. dem Feld
+## radius des Effekts. Kegel und Linie folgen mit #90.
+func get_warning_shape(caster: Unit) -> Dictionary:
+	if warning == null:
+		return {}
+	var effect := WarningData.find_area_effect(self)
+	if effect == null:
+		return {}
+	var value := effect.radius
+	if effect.radius_from_ability:
+		var from_table := get_number_for(caster, "werte.radius")
+		if from_table > 0.0:
+			value = from_table
+	return {"shape": WarningData.Shape.CIRCLE, "radius": value, "cone_angle": effect.cone_angle,
+			"line_width": effect.line_width}
 
 
 ## Zahl aus faehigkeitswerte.csv mit allen Veränderungen des Wirkers
