@@ -5,24 +5,39 @@
 [ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="s_strike"]
 [ext_resource type="Script" path="res://scripts/combat/effects/mage/mage_aura_effect.gd" id="s_aura"]
 [ext_resource type="Resource" path="res://data/vfx/sets/gegner_umwerfen.tres" id="vfx_set"]
+[ext_resource type="Script" path="res://scripts/data/warning_data.gd" id="s_warning"]
 
 [sub_resource type="Resource" id="R1"]
 script = ExtResource("s_strike")
 school = &"physisch"
 values_from_ability = true
+target_mode = 5
+filter = 2
+cone_angle = 90.0
+radius_from_ability = true
 
 [sub_resource type="Resource" id="R2"]
 script = ExtResource("s_aura")
 aura_id = &"gegner_umgeworfen"
 duration_key = "werte.kontroll_dauer"
+target_mode = 5
+filter = 2
+cone_angle = 90.0
+radius_from_ability = true
+
+[sub_resource type="Resource" id="Warning"]
+script = ExtResource("s_warning")
 
 [resource]
 script = ExtResource("x1")
 id = &"gegner_umwerfen"
 display_name = "Umwerfen"
-description = "Schlägt das Ziel zu Boden: 2 Sekunden umgeworfen."
+description = "Kündigt einen Kegel vor sich an (4 m, 90 Grad) und schlägt dann alle Spieler darin zu Boden: 2 Sekunden umgeworfen."
 dev_only = true
 school = &"physisch"
 effects = Array[ExtResource("x2")]([SubResource("R1"), SubResource("R2")])
+requires_facing = false
+interruptible = false
+warning = SubResource("Warning")
 starts_auto_attack = true
 vfx = ExtResource("vfx_set")

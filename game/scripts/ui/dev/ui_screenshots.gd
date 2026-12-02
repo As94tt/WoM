@@ -120,6 +120,19 @@ extends Node
 ##                                        greift ihn an; A (Host) bleibt in der
 ##                                        Fläche, B (Client) läuft heraus. Beide
 ##                                        geben Fläche und Leben aus („Probe:“)
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-formen
+##                                        Warnflächen-Formen (#90): Grizzly
+##                                        kündigt Umwerfen als Kegel an (Füllen,
+##                                        Treffer, Spieler seitlich heraus = kein
+##                                        Treffer), Bandit zeigt Testlinie und
+##                                        Testzielpunkt. Dateien formen_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-formen-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-formen-probe
+##                                        Zwei-Instanzen-Probe (#90): Grizzly wirkt
+##                                        Umwerfen auf A (Host), A bleibt im
+##                                        Kegel, B (Client) geht seitlich heraus.
+##                                        Beide geben Fläche, Lage und
+##                                        „umgeworfen“ aus („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -143,6 +156,8 @@ const ARG_SPELL := "--ui-screenshots-zauber"
 const ARG_SPELL_PROBE := "--ui-screenshots-zauber-probe"
 const ARG_WARN := "--ui-screenshots-warnung"
 const ARG_WARN_PROBE := "--ui-screenshots-warnung-probe"
+const ARG_FORM := "--ui-screenshots-formen"
+const ARG_FORM_PROBE := "--ui-screenshots-formen-probe"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
 const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
@@ -172,6 +187,8 @@ var _spell_tour := false
 var _spell_probe := false
 var _warn_tour := false
 var _warn_probe := false
+var _form_tour := false
+var _form_probe := false
 var _is_client := false
 
 
@@ -201,6 +218,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var spell_probe := false
 	var warn := false
 	var warn_probe := false
+	var form := false
+	var form_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -241,6 +260,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			warn = true
 		elif arg == ARG_WARN_PROBE:
 			warn_probe = true
+		elif arg == ARG_FORM:
+			form = true
+		elif arg == ARG_FORM_PROBE:
+			form_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -267,6 +290,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._spell_probe = spell_probe and (hud or join)
 	node._warn_tour = hud and warn
 	node._warn_probe = warn_probe and (hud or join)
+	node._form_tour = hud and form
+	node._form_probe = form_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -274,7 +299,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _warn_probe:
+	if _form_probe:
+		if _is_client:
+			_run_form_probe_client()
+		else:
+			_run_form_probe_host()
+	elif _form_tour:
+		_run_form_tour()
+	elif _warn_probe:
 		if _is_client:
 			_run_warn_probe_client()
 		else:
@@ -2350,9 +2382,10 @@ func _warn_wait_gone(area: WarningArea, limit: float) -> void:
 		await get_tree().process_frame
 
 
-## Warten, bis der Füllstand fill erreicht ist.
-func _warn_wait_fill(area: WarningArea, fill: float) -> void:
-	while is_instance_valid(area) and area.is_inside_tree() and area.get_fill() < fill:
+## Warten, bis der Füllstand fill erreicht ist (oder die Fläche weg ist; als
+## Object, weil der Client sie beim Auslösen schon freigegeben haben kann).
+func _warn_wait_fill(area: Object, fill: float) -> void:
+	while _form_alive(area) and (area as WarningArea).get_fill() < fill:
 		await get_tree().process_frame
 
 
@@ -2617,5 +2650,321 @@ func _run_warn_probe_client() -> void:
 		if host_unit != null:
 			_ai_place(world, host_unit.global_position + Vector3(1.5, 0, 0), host_unit.global_position)
 	GameSettings.set_effects_reduced(reduced_before)
+	await _wait(1.0)
+	get_tree().quit()
+
+
+# --- Warnflächen: Kegel, Linie, Zielpunkt (#90) --------------------------------
+
+## Host: Fähigkeit mit Warnfläche eines Gegners auf target starten
+## (laufenden Zauber und Abklingzeit vorher frei).
+func _form_cast(enemy: Enemy, ability_id: StringName, target: Unit) -> bool:
+	var caster := enemy.get_caster_node()
+	if caster.is_casting():
+		caster.host_cancel()
+	caster.host_reset_cooldowns()
+	var result := caster.host_use(GameData.get_ability(ability_id), target)
+	if int(result[0]) != AbilityError.Code.OK:
+		print("Probe: %s nicht gestartet (%s)" % [ability_id, str(result)])
+		return false
+	return true
+
+
+## Vorne der Fläche (aus yaw, wie Unit.get_facing).
+func _form_forward(area: WarningArea) -> Vector3:
+	return WarningArea.direction(0.0).rotated(Vector3.UP, area.yaw)
+
+
+## Steht unit in der Form (nur zur Ausgabe; getroffen wird über resolve_targets)?
+func _form_inside(area: WarningArea, unit: Unit) -> bool:
+	var offset := unit.global_position - area.global_position
+	offset.y = 0.0
+	var body := unit.get_body_radius()
+	if offset.length() - body > area.radius:
+		return false
+	var forward := _form_forward(area)
+	match area.shape:
+		WarningData.Shape.CONE:
+			return offset.length() < 0.01 \
+					or rad_to_deg(forward.angle_to(offset.normalized())) <= area.cone_angle / 2.0
+		WarningData.Shape.LINE:
+			var right := Vector3(-forward.z, 0.0, forward.x)
+			return offset.dot(forward) >= -body and absf(offset.dot(right)) - body <= area.line_width / 2.0
+	return true
+
+
+## Fläche noch da (beim Client entfernt der Spawner sie beim Auslösen)?
+func _form_alive(area: Object) -> bool:
+	return area != null and is_instance_valid(area) and (area as Node).is_inside_tree() 			and not (area as Node).is_queued_for_deletion()
+
+
+## Warten, bis die Fläche weg ist; verträgt eine schon freigegebene Fläche.
+func _form_wait_gone(area: Object, limit: float) -> void:
+	if _form_alive(area):
+		await _warn_wait_gone(area as WarningArea, limit)
+
+
+func _form_knocked(unit: Unit) -> bool:
+	return unit.get_combat() != null and unit.get_combat().get_stacks(&"gegner_umgeworfen") > 0
+
+
+func _form_log(label: String, area_obj: Object, players: Array) -> void:
+	var area: WarningArea = area_obj as WarningArea if _form_alive(area_obj) else null
+	var parts: PackedStringArray = []
+	for unit: Unit in players:
+		if is_instance_valid(unit):
+			var where := ""
+			if _form_alive(area):
+				where = " %s" % ("drin" if _form_inside(area, unit) else "draußen")
+			parts.append("%s%s Pos=(%.1f, %.1f) Leben=%d/%d umgeworfen=%s" % [unit.get_unit_name(), where,
+					unit.global_position.x, unit.global_position.z, int(unit.get_stats().health),
+					int(unit.get_stats().max_health), _form_knocked(unit)])
+	var area_text := "keine Fläche"
+	if _form_alive(area):
+		var caster := area.get_caster()
+		area_text = "Fläche %s Form=%s Länge/Radius=%.1f m Winkel=%.0f Breite=%.1f Richtung=%.0f Grad Ort=(%.1f, %.1f) Dauer=%.2f s Füllung=%.2f Wirker=%s Wirker-Richtung=%.0f Grad" % [
+				area.name, WarningData.Shape.keys()[area.shape], area.radius, area.cone_angle, area.line_width,
+				rad_to_deg(area.yaw), area.global_position.x, area.global_position.z, area.end - area.start,
+				area.get_fill(), caster.get_unit_name() if caster != null else "–",
+				rad_to_deg(caster.rotation.y) if caster != null else 0.0]
+	print("Probe: %s – %s | %s" % [label, area_text, ", ".join(parts)])
+
+
+## Bildschirmfoto-Tour (#90): Grizzly kündigt Umwerfen als Kegel an (Füllen,
+## Treffer, seitlich heraus = kein Treffer), Bandit zeigt Testlinie und
+## Testzielpunkt.
+func _run_form_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	if manager == null:
+		push_error("UiScreenshots: Gegner fehlen")
+		get_tree().quit(1)
+		return
+	player.get_experience().request_dev("set_level", 7)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	var reduced_before := GameSettings.is_effects_reduced()
+	GameSettings.set_effects_reduced(false)
+	_ai_place(world, center + Vector3(0, 0, 3), center)
+	await _wait(4.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var grizzly := _use_spawn(manager, &"grizzly_alt", 7, center, [])
+	await _wait(1.0)
+	Combat.deal_damage(player, grizzly, 1.0, &"physisch")
+	await _wait(1.5)
+	var players: Array = [player]
+	# 1. Kegel beim Füllen, dann Treffer (umgeworfen).
+	player.get_stats().refill()
+	_ai_place(world, grizzly.global_position + Vector3(0, 0, 3.2), grizzly.global_position)
+	await _wait(0.6)
+	_form_cast(grizzly, &"gegner_umwerfen", player)
+	var area: WarningArea = await _warn_wait_area(1.0)
+	if area == null:
+		print("Probe: kein Kegel")
+		get_tree().quit(1)
+		return
+	_warn_view(area.global_position + Vector3(0, 0, 1.5), 7.0)
+	await _warn_wait_fill(area, 0.55)
+	_form_log("Tour Kegel Füllen", area, players)
+	await _shot("formen_kegel_fuellen")
+	await _form_wait_gone(area, 3.0)
+	await _wait(0.25)
+	_form_log("Tour Kegel nach dem Auslösen", null, players)
+	await _shot("formen_kegel_treffer")
+	# 2. Spieler geht seitlich heraus: kein Treffer, der Kegel dreht nicht mit.
+	await _wait(2.5)
+	player.get_stats().refill()
+	_ai_player_camera(player)
+	_ai_place(world, grizzly.global_position + Vector3(0, 0, 3.2), grizzly.global_position)
+	await _wait(0.6)
+	_form_cast(grizzly, &"gegner_umwerfen", player)
+	area = await _warn_wait_area(1.0)
+	if area != null:
+		var at := area.global_position
+		var forward := _form_forward(area)
+		var right := Vector3(-forward.z, 0.0, forward.x)
+		_warn_view(at + Vector3(0, 0, 1.5), 8.0)
+		await _warn_wait_fill(area, 0.3)
+		_ai_place(world, at + forward * 2.5 + right * 4.5, at)
+		await _warn_wait_fill(area, 0.85)
+		_form_log("Tour seitlich raus vor dem Auslösen", area, players)
+		await _shot("formen_kegel_seitlich_raus")
+		await _form_wait_gone(area, 3.0)
+		await _wait(0.25)
+		_form_log("Tour seitlich raus nach dem Auslösen", null, players)
+		await _shot("formen_kegel_seitlich_raus_danach")
+	# Grizzly aus dem Weg (tot), damit Linie und Zielpunkt frei stehen.
+	grizzly.get_stats().health = 0.0
+	grizzly.get_combat().check_death()
+	await _wait(1.0)
+	# 3. Linie: Bandit zielt auf den Spieler.
+	# Bandit erst nach dem Platzieren und sofort wirken lassen, damit er nicht
+	# vorher zum Spieler läuft.
+	var spot := center + Vector3(14, 0, -6)
+	player.get_stats().refill()
+	_ai_player_camera(player)
+	_ai_place(world, spot + Vector3(0, 0, 9), spot)
+	await _wait(1.5)
+	var bandit := _use_spawn(manager, &"bandit", 7, spot, [])
+	await _wait(0.5)
+	_form_cast(bandit, &"gegner_test_linie", player)
+	area = await _warn_wait_area(1.0)
+	if area != null:
+		_warn_view(area.global_position + _form_forward(area) * 7.0, 12.0)
+		await _warn_wait_fill(area, 0.55)
+		_form_log("Tour Linie", area, players)
+		await _shot("formen_linie")
+		await _form_wait_gone(area, 4.0)
+		await _wait(0.25)
+		_form_log("Tour Linie nach dem Auslösen", null, players)
+	# 4. Zielpunkt: Kreis bleibt, wo der Spieler beim Start stand.
+	await _wait(1.0)
+	player.get_stats().refill()
+	_ai_player_camera(player)
+	_ai_place(world, bandit.global_position + Vector3(0, 0, 9), bandit.global_position)
+	await _wait(0.3)
+	_form_cast(bandit, &"gegner_test_zielpunkt", player)
+	area = await _warn_wait_area(1.0)
+	if area != null:
+		var at := area.global_position
+		_warn_view(at + Vector3(2.5, 0, 0), 10.0)
+		await _warn_wait_fill(area, 0.25)
+		_ai_place(world, at + Vector3(7, 0, 0), at)
+		await _warn_wait_fill(area, 0.8)
+		_form_log("Tour Zielpunkt (Spieler weitergelaufen)", area, players)
+		await _shot("formen_zielpunkt")
+		await _form_wait_gone(area, 4.0)
+		await _wait(0.25)
+		_form_log("Tour Zielpunkt nach dem Auslösen", null, players)
+	GameSettings.set_effects_reduced(reduced_before)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#90), Host: Sobald der Client da ist, stehen beide vor
+## einem Grizzly, der Umwerfen auf A (Host) wirkt. A bleibt im Kegel, B
+## (Client) geht seitlich heraus. Gibt Fläche, Lage und „umgeworfen“ beider
+## Spieler vor und nach dem Auslösen aus.
+func _run_form_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 7)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(0, 0, 3.2), center)
+	await _wait(4.0)
+	var grizzly := _use_spawn(manager, &"grizzly_alt", 7, center, [])
+	grizzly.get_caster_node().cast_ended.connect(func(result: int, ability_id: StringName) -> void:
+		print("Probe: Host Zauberende %s Ergebnis=%s" % [ability_id, CastBar.RESULT_TEXTS.get(result, "fertig")]))
+	await _wait(1.0)
+	Combat.deal_damage(player, grizzly, 1.0, &"physisch")
+	var rounds := 0
+	var start := Time.get_ticks_msec() / 1000.0
+	while Time.get_ticks_msec() / 1000.0 - start < 60.0 and rounds < 2:
+		var players: Array = world.get_all_players()
+		for unit: PlayerCharacter in players:
+			unit.get_stats().refill()
+		# Warten, bis B (Client) wieder vor dem Grizzly steht.
+		var ready := false
+		for i in 40:
+			ready = true
+			for unit: PlayerCharacter in players:
+				if unit.distance_to_unit(grizzly) > 2.5:
+					ready = false
+			if ready:
+				break
+			await _wait(0.25)
+		_ai_place(world, grizzly.global_position + Vector3(0, 0, 3.2), grizzly.global_position)
+		await _wait(0.5)
+		if not _form_cast(grizzly, &"gegner_umwerfen", player):
+			await _wait(1.0)
+			continue
+		var area: WarningArea = await _warn_wait_area(1.0)
+		if area == null:
+			continue
+		rounds += 1
+		_form_log("Host Runde %d Beginn" % rounds, area, players)
+		await _warn_wait_fill(area, 0.5)
+		_form_log("Host Runde %d halb" % rounds, area, players)
+		await _warn_wait_fill(area, 0.95)
+		_form_log("Host Runde %d kurz vor dem Auslösen" % rounds, area, players)
+		if rounds == 1:
+			_warn_view(area.global_position + Vector3(0, 0, 1.5), 8.0)
+			await _shot("formen_probe_host_kegel")
+		await _form_wait_gone(area, 3.0)
+		await get_tree().process_frame
+		await _wait(0.2)
+		_form_log("Host Runde %d Ergebnis" % rounds, null, players)
+		_ai_player_camera(player)
+		await _wait(3.0)
+	await _wait(3.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#90), Client: stellt sich neben den Host in den
+## Kegel, gibt jede Warnfläche aus, die er vom Host bekommt, fotografiert
+## sie und geht seitlich heraus (B).
+func _run_form_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(1.3, 0, 3.0), center)
+	await _wait(2.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var start := Time.get_ticks_msec() / 1000.0
+	var rounds := 0
+	while Time.get_ticks_msec() / 1000.0 - start < 70.0 and rounds < 2:
+		var area: WarningArea = await _warn_wait_area(0.5)
+		if area == null:
+			continue
+		rounds += 1
+		var host_unit: Unit = null
+		for unit in world.get_all_players():
+			if unit != player:
+				host_unit = unit
+		var players: Array = [player, host_unit] if host_unit != null else [player]
+		_form_log("Client Runde %d Beginn" % rounds, area, players)
+		var at := area.global_position
+		var forward := _form_forward(area)
+		var right := Vector3(-forward.z, 0.0, forward.x)
+		_warn_view(at + Vector3(0, 0, 1.5), 8.0)
+		await _warn_wait_fill(area, 0.35)
+		_form_log("Client Runde %d vor dem Herausgehen" % rounds, area, players)
+		if rounds == 1:
+			await _shot("formen_probe_client_kegel")
+		# B geht seitlich heraus (Teleport als Wunsch an den Host).
+		_ai_place(world, at + forward * 2.5 + right * 4.5, at)
+		await _warn_wait_fill(area, 0.6)
+		_form_log("Client Runde %d draußen" % rounds, area, players)
+		if rounds == 1:
+			await _shot("formen_probe_client_raus")
+		await _form_wait_gone(area, 3.0)
+		await _wait(0.3)
+		_form_log("Client Runde %d Ergebnis" % rounds, null, players)
+		if rounds == 1:
+			await _shot("formen_probe_client_danach")
+		_ai_player_camera(player)
+		# Zurück neben den Host in den Kegel.
+		await _wait(2.5)
+		if host_unit != null:
+			_ai_place(world, host_unit.global_position + Vector3(1.3, 0, -0.2), center)
 	await _wait(1.0)
 	get_tree().quit()

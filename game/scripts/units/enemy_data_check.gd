@@ -15,9 +15,12 @@ extends RefCounted
 ##   Zahl, unbekannte Aura, spieler_min ohne spieler_radius bzw.
 ##   verbuendete_min ohne verbuendete_radius; Pool-Fähigkeit ohne Zeile
 ##   (auch Zauber und Kanäle, seit #86)
-## - Warnflächen (#81, AbilityData.warning, WarningData.validate): ohne
-##   Flächen-Effekt, ohne zauberzeit, mit castable_while_moving oder ohne
-##   werte.radius (Fehler in faehigkeitswerte.csv)
+## - Warnflächen (#81, #90, AbilityData.warning, WarningData.validate): ohne
+##   Flächen-Effekt (Kreis, Kegel, Linie), ohne zauberzeit, mit
+##   castable_while_moving oder ohne werte.radius; Anker passt nicht zur Form
+##   (AROUND_POINT nur mit TARGET_POINT, Kegel, Linie und AROUND_CASTER nur
+##   mit CASTER); Kegel mit cone_angle außerhalb 1 bis 180, Linie ohne
+##   line_width (Fehler in faehigkeitswerte.csv)
 ## Warnungen (der Stand bleibt gültig):
 ## - selten_gegner ohne Chance und ohne Zeit (erscheint nie)
 ## - Stufe ohne Zeile in gegner_stufenwerte.csv (es gilt die höchste
@@ -72,9 +75,11 @@ static func check(data_set: DataSet) -> void:
 	_check_warnings(data_set)
 
 
-## Warnflächen (#81): Jede Fähigkeit mit AbilityData.warning braucht einen
-## Flächen-Effekt, zauberzeit > 0 (Vorwarnzeit), werte.radius und darf nicht
-## castable_while_moving sein. Gemeldet an ihrer Zeile in faehigkeitswerte.csv.
+## Warnflächen (#81, #90): Jede Fähigkeit mit AbilityData.warning braucht
+## einen Flächen-Effekt (Kreis, Kegel oder Linie) mit passendem Anker und
+## gültigem Winkel bzw. gültiger Breite, zauberzeit > 0 (Vorwarnzeit),
+## werte.radius und darf nicht castable_while_moving sein. Gemeldet an ihrer
+## Zeile in faehigkeitswerte.csv.
 static func _check_warnings(data_set: DataSet) -> void:
 	# Ohne geladene Fähigkeitswerte (z. B. Teilstände in Tests) nichts prüfen.
 	if not data_set.tables.has(ABILITY_TABLE) or not DirAccess.dir_exists_absolute(ABILITY_FOLDER):

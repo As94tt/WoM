@@ -191,10 +191,14 @@ func _in_radius(ctx: EffectContext, center: Vector3, range_m: float, caster: Uni
 	return result
 
 
-## Kegel bzw. Linie vor dem Wirker.
+## Kegel bzw. Linie vor dem Wirker. Richtung: ctx.facing (beim Start einer
+## Zauberzeit mit Warnfläche festgehalten, #90), sonst der aktuelle Blick.
 func _in_front(ctx: EffectContext, caster: Unit) -> Array[Unit]:
 	var result: Array[Unit] = []
 	var forward := caster.get_facing()
+	var fixed := Vector3(ctx.facing.x, 0.0, ctx.facing.z)
+	if fixed.length_squared() > 0.0001:
+		forward = fixed.normalized()
 	var right := Vector3(-forward.z, 0.0, forward.x)
 	for unit in _in_radius(ctx, caster.global_position, get_radius(ctx), caster):
 		var offset := unit.global_position - caster.global_position

@@ -151,7 +151,7 @@ gegner_sprint;;;1;0;keine;0;0;20;1;0;0;0;;4;0;;Pool wolf: dauer der Aura (+50 % 
 gegner_anspringen;;;1;0;keine;0;0;15;1;20;0;0,8;waffe;0;0;mindestreichweite:8;Pool wolf: Sprung (mindestreichweite bis reichweite), Schaden = faktor × Schlagschaden
 gegner_aufschlitzen;;;1;0;keine;0;0;12;1;0;0;0,5;waffe;0;0;blutung_faktor:0,25|blutung_dauer:9;Pool wolf: Schlag faktor, dann Blutung (3 Ticks je blutung_faktor × Schlagschaden über blutung_dauer)
 gegner_pranke;;;1;0;keine;0;0;8;1;0;0;1,6;waffe;0;0;;Pool baer
-gegner_umwerfen;;;1;0;keine;0;0;20;1;0;0;0,5;waffe;0;0;kontroll_dauer:2;Pool baer: Schlag, dann Umgeworfen für kontroll_dauer
+gegner_umwerfen;;;1;0;keine;1;0;20;1;0;0;0,5;waffe;0;0;radius:4|kontroll_dauer:2;Pool baer: Schlag, dann Umgeworfen für kontroll_dauer, Kegel (radius = Länge, 90 Grad in der .tres), Warnfläche (#90) über die zauberzeit
 gegner_zerfleischen;;;1;0;keine;0;0;15;1;0;0;0;waffe;0;0;blutung_faktor:0,3|blutung_dauer:9;Pool baer: nur Blutung (3 Ticks je blutung_faktor × Schlagschaden)
 gegner_wuchtschlag;;;1;0;keine;0;0;8;1;0;0;1,5;waffe;0;0;;Pool krieger
 gegner_betaeubender_hieb;;;1;0;keine;0;0;25;1;0;0;0,5;waffe;0;0;kontroll_dauer:2;Pool krieger: Schlag, dann Betäubung für kontroll_dauer
@@ -165,3 +165,5 @@ gegner_lebensentzug;;;1;0;keine;0;3;18;1;30;0;0,5;waffe;0;1;;Pool hexer: kanalis
 gegner_wutanfall;;;1;0;keine;0;0;40;1;0;0;0;;10;0;;Pool rang elite und selten: dauer der Aura (+25 % Schaden)
 gegner_erschuetterung;;;1;0;keine;2;0;18;1;0;0;0,8;waffe;0;0;radius:6|verlangsamung_dauer:4;Pool rang elite: Fläche (radius), Verlangsamung 30 % für verlangsamung_dauer, Warnfläche (#81) über die zauberzeit
 gegner_schwaechender_biss;;;1;0;keine;0;0;14;1;0;0;0,8;waffe;8;0;;Pool rang selten: Schlag, dann dauer der Aura (−20 % Rüstung)
+gegner_test_linie;;;1;0;keine;2;0;0;1;14;0;1;waffe;0;0;radius:14;Testfähigkeit (#90, dev_only, in keinem Pool): Linie (radius = Länge, Breite 3 in der .tres), Warnfläche über die zauberzeit
+gegner_test_zielpunkt;;;1;0;keine;2;0;0;1;30;0;1;waffe;0;0;radius:4;Testfähigkeit (#90, dev_only, in keinem Pool): Kreis um den Punkt, an dem das Ziel beim Start stand, Warnfläche über die zauberzeit
