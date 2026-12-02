@@ -14,7 +14,7 @@ extends RefCounted
 ## - Einsatz (#85, gegner_einsatz.csv): unbekannter Bedingungs-Typ, keine
 ##   Zahl, unbekannte Aura, spieler_min ohne spieler_radius bzw.
 ##   verbuendete_min ohne verbuendete_radius; Pool-Fähigkeit ohne Zeile
-##   (außer Zauber und Kanäle, #86)
+##   (auch Zauber und Kanäle, seit #86)
 ## Warnungen (der Stand bleibt gültig):
 ## - selten_gegner ohne Chance und ohne Zeit (erscheint nie)
 ## - Stufe ohne Zeile in gegner_stufenwerte.csv (es gilt die höchste
@@ -70,7 +70,7 @@ static func check(data_set: DataSet) -> void:
 ## Bedingungs-Typen, gültige Zahlen, vorhandene Auren, spieler_min mit
 ## spieler_radius und verbuendete_min mit verbuendete_radius. Jede Fähigkeit
 ## aus den Pools und aus gegner.csv (Spalte faehigkeiten) braucht eine Zeile,
-## sonst setzt die KI sie nie ein (außer Zauber und Kanäle, die kommen mit #86).
+## sonst setzt die KI sie nie ein. Seit #86 gilt das auch für Zauber und Kanäle.
 static func _check_use(data_set: DataSet) -> void:
 	var file := "%s.csv" % USE_TABLE
 	var auras := data_set._get_folder_ids(AURA_FOLDER)
@@ -91,20 +91,11 @@ static func _check_use(data_set: DataSet) -> void:
 			if not needed.has(str(id)):
 				needed[str(id)] = ["gegner.csv", row.line]
 	for id: String in needed:
-		if listed.has(id) or _is_cast(data_set, id):
+		if listed.has(id):
 			continue
 		var where: Array = needed[id]
 		data_set.add_error(where[0], where[1], "faehigkeit",
 				"Fähigkeit ‚%s‘ hat keine Zeile in %s, die KI setzt sie nie ein." % [id, file])
-
-
-## Zauber oder Kanal (zauberzeit bzw. kanalisierzeit in faehigkeitswerte.csv
-## größer 0)? Die setzt die KI erst mit #86 ein.
-static func _is_cast(data_set: DataSet, id: String) -> bool:
-	var row := data_set.get_row("faehigkeitswerte", id)
-	if row == null:
-		return false
-	return float(row.get_value("zauberzeit", 0.0)) > 0.0 or float(row.get_value("kanalisierzeit", 0.0)) > 0.0
 
 
 ## Fähigkeits-Pools (#79): Der Schlüssel muss zur Art passen (Familie aus

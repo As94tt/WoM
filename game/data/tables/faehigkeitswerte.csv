@@ -142,7 +142,7 @@ test_tankhaltung;;;1;0;keine;0;0;0;1;0;0;0;;0;0;;Umschalter: dreifache Bedrohung
 test_flaechenspott;;;1;0;keine;0;0;10;1;0;0;0;;3;0;radius:10;Flächenspott: alle Feinde im Umkreis greifen den Wirker für die Dauer an
 test_totstellen;;;1;0;keine;0;0;10;1;0;0;0;;0;0;radius:100;Bedrohung bei allen Feinden im Umkreis zurücksetzen (wie Totstellen)
 test_wiederbelebung;;;1;0;keine;3;0;0;1;30;0;0;;0;0;leben:30;Wiederbelebung eines toten Mitspielers, auch im Kampf (wie Wiedergeburt des Druiden)
-# Gegner-Fähigkeiten (#79): ohne Klasse, in keinem Zauberbuch; Schaden = faktor × Schlagschaden des Gegners (faktor_quelle waffe). Eingesetzt ab #85/#86.
+# Gegner-Fähigkeiten (#79): ohne Klasse, in keinem Zauberbuch; Schaden = faktor × Schlagschaden des Gegners (faktor_quelle waffe). Eingesetzt nach gegner_einsatz.csv (#85, Zauber und Kanäle #86).
 gegner_schrei;;;1;0;keine;0;0;25;1;0;0;0;;8;0;radius:10;Pool tier: Spieler im Umkreis radius, dauer der Aura (−15 % Kampfkraft und Angriffstempo)
 gegner_ducken;;;1;0;keine;0;0;20;1;0;0;0;;5;0;;Pool tier: dauer der Aura (+15 % Ausweichen)
 gegner_kampfruf;;;1;0;keine;0;0;30;1;0;0;0;;10;0;radius:15;Pool humanoid: Verbündete im Umkreis radius, dauer der Aura (+10 % Schaden)
@@ -159,9 +159,9 @@ gegner_wirbelhieb;;;1;0;keine;0;0;12;1;0;0;0,8;waffe;0;0;radius:5;Pool krieger: 
 gegner_praeziser_schuss;;;1;0;keine;0;0;8;1;30;0;1,8;waffe;0;0;flug:40;Pool schuetze: Projektil (flug m/s)
 gegner_fusswunde;;;1;0;keine;0;0;15;1;30;0;0,5;waffe;0;0;flug:40|verlangsamung_dauer:4;Pool schuetze: Schuss, dann Verlangsamung 30 % für verlangsamung_dauer
 gegner_rueckzug;;;1;0;keine;0;0;20;1;0;0;0;;0;0;;Pool schuetze: Sprung 8 m nach hinten (Feld distance in der .tres)
-gegner_schattenblitz;;;1;0;keine;2;0;0;1;30;0;1,4;waffe;0;0;flug:25;Pool hexer: Zauber mit Zauberzeit, Projektil (flug m/s), Einsatz ab #86
+gegner_schattenblitz;;;1;0;keine;2;0;0;1;30;0;1,4;waffe;0;0;flug:25;Pool hexer: Zauber mit Zauberzeit, Projektil (flug m/s)
 gegner_schwaechungsfluch;;;1;0;keine;0;0;20;1;30;0;0;;10;0;;Pool hexer: dauer der Aura (−20 % verursachter Schaden)
-gegner_lebensentzug;;;1;0;keine;0;3;18;1;30;0;0,5;waffe;0;1;;Pool hexer: kanalisiert, je tick faktor × Schlagschaden als Schaden und als Heilung, Einsatz ab #86
+gegner_lebensentzug;;;1;0;keine;0;3;18;1;30;0;0,5;waffe;0;1;;Pool hexer: kanalisiert, je tick faktor × Schlagschaden als Schaden und als Heilung
 gegner_wutanfall;;;1;0;keine;0;0;40;1;0;0;0;;10;0;;Pool rang elite und selten: dauer der Aura (+25 % Schaden)
 gegner_erschuetterung;;;1;0;keine;0;0;18;1;0;0;0,8;waffe;0;0;radius:6|verlangsamung_dauer:4;Pool rang elite: Fläche (radius), Verlangsamung 30 % für verlangsamung_dauer
 gegner_schwaechender_biss;;;1;0;keine;0;0;14;1;0;0;0,8;waffe;8;0;;Pool rang selten: Schlag, dann dauer der Aura (−20 % Rüstung)

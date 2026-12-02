@@ -217,7 +217,7 @@ Eindeutig: `id`.
 | `klasse` | Verweis | ja |  | Gegnerklasse aus `gegnerklassen.csv` | Gegnerklasse (ID aus gegnerklassen.csv, #79). Mit der Familie (Rasse) und dem Rang bestimmt sie die Fähigkeits-Pools (faehigkeitspools.csv). |
 | `rang` | Auswahl |  | normal | `normal`, `elite`, `selten`, `boss` | Rang; die Faktoren stehen in gegner_raenge.csv. |
 | `gesinnung` | Auswahl |  | feindlich | `feindlich`, `neutral` | feindlich greift an, neutral erst wenn angegriffen. |
-| `kampfart` | Auswahl |  | nahkampf | `nahkampf`, `fernkampf`, `zauberwirker` | Art des Kampfes. |
+| `kampfart` | Auswahl |  | nahkampf | `nahkampf`, `fernkampf`, `zauberwirker` | Art des Kampfes. fernkampf schießt automatisch, zauberwirker (#86) hat keinen automatischen Angriff und wirkt nur seine Fähigkeiten; beide halten Abstand. |
 | `angriffstempo` | Kommazahl |  | 2 | 0,1 bis 10 | Sekunden zwischen zwei automatischen Angriffen. |
 | `schule` | Verweis |  | physisch | Schadensschule aus `schadensschulen.csv` | Schadensschule des automatischen Angriffs (ID aus schadensschulen.csv). |
 | `leben_mod` | Kommazahl |  | 1 | 0 bis 100 | Faktor auf das Leben aus Stufe und Rang (1 = unverändert). |
@@ -345,13 +345,13 @@ Eindeutig: `id`.
 
 #### gegner_einsatz.csv – Einsatz der Gegner-Fähigkeiten
 
-Prioritätenliste der Gegner-KI (#85), eine Zeile je Fähigkeit. Im Kampf prüft der Host im Takt ki_ziel_takt die gezogenen Sofort-Fähigkeiten eines Gegners nach prioritaet und setzt die erste ein, deren Bedingungen stimmen und die gerade geht (Abklingzeit aus faehigkeitswerte.csv, globaler Cooldown gcd, Reichweite). Höchstens eine je Takt; sonst läuft der automatische Angriff.
+Prioritätenliste der Gegner-KI (#85), eine Zeile je Fähigkeit. Im Kampf prüft der Host im Takt ki_ziel_takt die gezogenen Fähigkeiten eines Gegners nach prioritaet und setzt die erste ein, deren Bedingungen stimmen und die gerade geht (Abklingzeit aus faehigkeitswerte.csv, globaler Cooldown gcd, Reichweite, gesperrte Schule, Stille). Seit #86 auch Zauber und Kanäle: Der Gegner bleibt dafür stehen, beim Zurückweichen startet er keinen. Höchstens eine je Takt; sonst läuft der automatische Angriff (Zauberwirker haben keinen und warten).
 
 Eindeutig: `faehigkeit`.
 
 | Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
 | --- | --- | --- | --- | --- | --- |
-| `faehigkeit` | Verweis | ja |  | Fähigkeit aus `res://data/abilities/` | Fähigkeit (ID der Fähigkeits-.tres). Jede Fähigkeit aus faehigkeitspools.csv und der Spalte faehigkeiten in gegner.csv braucht eine Zeile (außer Zauber und Kanäle, die setzt #86 ein). |
+| `faehigkeit` | Verweis | ja |  | Fähigkeit aus `res://data/abilities/` | Fähigkeit (ID der Fähigkeits-.tres). Jede Fähigkeit aus faehigkeitspools.csv und der Spalte faehigkeiten in gegner.csv braucht eine Zeile, auch Zauber und Kanäle (#86). |
 | `prioritaet` | Ganzzahl | ja |  | ab 1 | Reihenfolge der Prüfung: kleiner zuerst. Bei Gleichstand gilt die Reihenfolge in der Tabelle. |
 | `bedingungen` | Werte-Paare (Wert: Text) |  |  |  | Bedingungen als Werte-Paare typ:wert, alle müssen stimmen (leer = immer). Typen: leben_unter (% eigenes Leben), ziel_leben_unter (%), ziel_abstand_min, ziel_abstand_max (Meter, Rand zu Rand), spieler_min mit spieler_radius, verbuendete_min mit verbuendete_radius (lebende Gegner ohne den Wirker), selbst_ohne_aura, ziel_ohne_aura (Aura-ID), ziel_zaubert:1 (zaubernder Spieler der Bedrohungsliste als Ziel). |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |

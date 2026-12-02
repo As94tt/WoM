@@ -1,9 +1,9 @@
 ﻿# Einsatz der Gegner-Fähigkeiten (#85): Priorität (kleiner zuerst) und Bedingungen typ:wert, mit | verbunden, alle müssen stimmen.
-# Zauber und Kanäle (gegner_verband, gegner_schattenblitz, gegner_lebensentzug) setzt erst #86 ein. Platzhalter.
 faehigkeit;prioritaet;bedingungen;notiz
 gegner_wutanfall;5;selbst_ohne_aura:gegner_wutanfall;Rang elite/selten: sobald die Aura fehlt
 gegner_rueckzug;5;ziel_abstand_max:5;Schütze: Abstand gewinnen
 gegner_ducken;6;leben_unter:50;
+gegner_verband;7;leben_unter:40;Zauber (#86): heilen nur bei wenig Leben, vor Ducken
 gegner_sprint;8;ziel_abstand_min:10;Wolf: Ziel weit weg
 gegner_anspringen;10;ziel_abstand_min:8;Wolf: Reichweite 8 bis 20 m (faehigkeitswerte.csv)
 gegner_schrei;12;spieler_min:1|spieler_radius:10;
@@ -14,9 +14,11 @@ gegner_fusswunde;20;ziel_ohne_aura:gegner_verlangsamung;
 gegner_wirbelhieb;20;spieler_min:2|spieler_radius:5;2 statt 3, damit zwei Fenster reichen
 gegner_erschuetterung;20;spieler_min:1|spieler_radius:6;
 gegner_umwerfen;22;ziel_ohne_aura:gegner_umgeworfen;
+gegner_lebensentzug;22;leben_unter:80;Kanal (#86): nach den Flüchen, solange die Heilung etwas bringt
 gegner_schwaechender_biss;24;ziel_ohne_aura:gegner_ruestungsschwaeche;
 gegner_aufschlitzen;25;ziel_ohne_aura:gegner_blutung;
 gegner_zerfleischen;25;ziel_ohne_aura:gegner_blutung;
 gegner_wuchtschlag;30;;
 gegner_pranke;30;;
 gegner_praeziser_schuss;30;;
+gegner_schattenblitz;30;;Zauber (#86): Standardzauber des Hexers
