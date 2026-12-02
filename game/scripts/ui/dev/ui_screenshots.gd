@@ -92,6 +92,20 @@ extends Node
 ##                                        und einen Banditen (Wirbelhieb); beide
 ##                                        geben aus, welche Fähigkeiten sie sehen
 ##                                        (Ai:last_use, Sofort-Ereignisse, Auren)
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-zauber
+##                                        Gegner-Zauberwirker (#86) auf der
+##                                        Wolfswiese: Banditenhexer zaubert mit
+##                                        Zauberleiste an Namensplakette und
+##                                        Zielrahmen, Unterbrechen mit test_tritt,
+##                                        Overlay (F8) mit gesperrter Schule,
+##                                        Lebensentzug als Kanal. Dateien zauber_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-zauber-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-zauber-probe
+##                                        Zwei-Instanzen-Probe (#86): Der Host
+##                                        erzeugt einen Banditenhexer und greift
+##                                        ihn an, der Client unterbricht seinen
+##                                        Schattenblitz mit test_tritt; beide geben
+##                                        Zauber, Abbruch und Sperre aus („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -111,6 +125,8 @@ const ARG_POOLS := "--ui-screenshots-pools"
 const ARG_POOLS_PROBE := "--ui-screenshots-pools-probe"
 const ARG_USE := "--ui-screenshots-einsatz"
 const ARG_USE_PROBE := "--ui-screenshots-einsatz-probe"
+const ARG_SPELL := "--ui-screenshots-zauber"
+const ARG_SPELL_PROBE := "--ui-screenshots-zauber-probe"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
 const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
@@ -136,6 +152,8 @@ var _pools_tour := false
 var _pools_probe := false
 var _use_tour := false
 var _use_probe := false
+var _spell_tour := false
+var _spell_probe := false
 var _is_client := false
 
 
@@ -161,6 +179,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var pools_probe := false
 	var use := false
 	var use_probe := false
+	var spell := false
+	var spell_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -193,6 +213,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			use = true
 		elif arg == ARG_USE_PROBE:
 			use_probe = true
+		elif arg == ARG_SPELL:
+			spell = true
+		elif arg == ARG_SPELL_PROBE:
+			spell_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -215,6 +239,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._pools_probe = pools_probe and (hud or join)
 	node._use_tour = hud and use
 	node._use_probe = use_probe and (hud or join)
+	node._spell_tour = hud and spell
+	node._spell_probe = spell_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -222,7 +248,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _use_probe:
+	if _spell_probe:
+		if _is_client:
+			_run_spell_probe_client()
+		else:
+			_run_spell_probe_host()
+	elif _spell_tour:
+		_run_spell_tour()
+	elif _use_probe:
 		if _is_client:
 			_run_use_probe_client()
 		else:
@@ -2033,4 +2066,219 @@ func _run_use_probe_client() -> void:
 	for key_enemy: Variant in watched.keys():
 		if is_instance_valid(key_enemy):
 			_use_log("Client Ende", key_enemy as Enemy, player)
+	get_tree().quit()
+
+
+# --- Gegner-Zauberwirker (#86) -------------------------------------------------
+
+## Warten, bis der Gegner die Fähigkeit wirkt (Zauberzeit oder Kanal; auf
+## Clients aus CastSync). Gibt true zurück, wenn das innerhalb von limit
+## Sekunden geschah.
+func _spell_wait_cast(enemy: Enemy, ability_id: StringName, limit: float) -> bool:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		if not is_instance_valid(enemy):
+			return false
+		if _spell_casting(enemy) == ability_id:
+			return true
+		await get_tree().process_frame
+	return false
+
+
+## Namensplaketten feindlicher Einheiten ein-/ausblenden (nur für die Bilder,
+## nicht gespeichert). Gibt den vorherigen Zustand zurück.
+func _spell_enemy_plates(world: Node, on: bool) -> bool:
+	var before := true
+	for node in world.get_hud().find_children("*", "NameplateLayer", true, false):
+		before = (node as NameplateLayer).show_enemies
+		(node as NameplateLayer).show_enemies = on
+	return before
+
+
+## Fähigkeit, die der Gegner gerade wirkt (leer = keine).
+func _spell_casting(enemy: Enemy) -> StringName:
+	var info := enemy.get_caster_node().get_cast_info()
+	return (info["ability"] as AbilityData).id if not info.is_empty() else &""
+
+
+func _spell_log(label: String, enemy: Enemy) -> void:
+	if not is_instance_valid(enemy):
+		return
+	var caster := enemy.get_caster_node()
+	var info := caster.get_cast_info()
+	var cast_text := "–"
+	if not info.is_empty():
+		cast_text = "%s %s, Rest %.1f s, unterbrechbar=%s" % [(info["ability"] as AbilityData).display_name,
+				"Kanal" if bool(info["channel"]) else "Zauberzeit", float(info["end"]) - Network.host_time(),
+				info["interruptible"]]
+	print("Probe: %s – %s Zauber=%s Ende=%s Sperre(schatten)=%.1f s auto_attacking=%s Leben=%d/%d Zuletzt=„%s“" % [
+			label, enemy.name, cast_text, str(caster.cast_end), caster.get_school_lock(&"schatten"),
+			enemy.auto_attacking, int(enemy.get_stats().health), int(enemy.get_stats().max_health),
+			enemy.get_ai().last_use])
+
+
+## Bildschirmfoto-Tour (#86): Banditenhexer mit echten Schattenzaubern.
+func _run_spell_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	var overlay := world.find_children("*", "EnemyAiOverlay", true, false)
+	if manager == null or overlay.is_empty():
+		push_error("UiScreenshots: Gegner oder KI-Overlay fehlen")
+		get_tree().quit(1)
+		return
+	var ai_overlay := overlay[0] as EnemyAiOverlay
+	player.get_experience().request_dev("set_level", 3)
+	player.get_abilities().request_learn(PlayerAbilities.LEARN_TEST, true)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, _ai_point(Vector3(0, 0, 9)), center)
+	var plates := _spell_enemy_plates(world, true)
+	await _wait(4.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	# 1. Schattenblitz: Zauberleiste an Namensplakette und im Zielrahmen.
+	var hexer := _use_spawn(manager, &"banditenhexer", 3, center, ["gegner_schattenblitz"])
+	await _wait(1.0)
+	player.get_targeting().select(hexer)
+	Combat.deal_damage(player, hexer, 1.0, &"physisch")
+	var casting: bool = await _spell_wait_cast(hexer, &"gegner_schattenblitz", 4.0)
+	await _wait(1.0)
+	_spell_log("Tour Schattenblitz (%s)" % casting, hexer)
+	await _shot("zauber_hexer_zauberleiste")
+	# 2. Unterbrechen mit test_tritt beim nächsten Schattenblitz.
+	player.get_stats().refill()
+	while _spell_casting(hexer) == &"gegner_schattenblitz":
+		await get_tree().process_frame
+	casting = await _spell_wait_cast(hexer, &"gegner_schattenblitz", 4.0)
+	await _wait(0.8)
+	player.get_caster_node().request_use(GameData.get_ability(&"test_tritt"), hexer)
+	await get_tree().process_frame
+	_spell_log("Tour unterbrochen (%s)" % casting, hexer)
+	await _shot("zauber_hexer_unterbrochen")
+	# 3. F8-Overlay: Schule gesperrt, Hexer wartet ohne Schuss (ohne
+	# Plaketten, die sonst den Overlay-Text verdecken).
+	_spell_enemy_plates(world, false)
+	ai_overlay.set_overlay_visible(true)
+	await _wait(1.0)
+	_spell_log("Tour gesperrt", hexer)
+	print("Probe: Tour Overlay-Text\n%s" % EnemyAiOverlay.describe(hexer, null))
+	_use_side(hexer, player, ai_overlay, 0.9)
+	await _wait(0.1)
+	ai_overlay.refresh()
+	await _shot("zauber_overlay_gesperrt")
+	# 4. Lebensentzug als Kanal (Leiste leert sich).
+	_ai_player_camera(player)
+	ai_overlay.set_overlay_visible(false)
+	_spell_enemy_plates(world, true)
+	hexer.queue_free()
+	player.get_stats().refill()
+	await _wait(0.5)
+	var drainer := _use_spawn(manager, &"banditenhexer", 3, center, ["gegner_lebensentzug", "gegner_schattenblitz"])
+	await _wait(1.0)
+	drainer.get_stats().health = drainer.get_stats().max_health * 0.6
+	player.get_targeting().select(drainer)
+	Combat.deal_damage(player, drainer, 1.0, &"physisch")
+	casting = await _spell_wait_cast(drainer, &"gegner_lebensentzug", 4.0)
+	await _wait(1.2)
+	_spell_log("Tour Lebensentzug (%s)" % casting, drainer)
+	await _shot("zauber_hexer_lebensentzug")
+	_spell_enemy_plates(world, plates)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#86), Host: Sobald der Client da ist, erzeugt der
+## Host einen Banditenhexer (nur Schattenblitz) und greift ihn an. Gibt jede
+## halbe Sekunde aus, was der Hexer wirkt, wie Zauber enden und ob die
+## Schule gesperrt ist.
+func _run_spell_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 3)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, _ai_point(Vector3(0, 0, 9)), center)
+	await _wait(4.0)
+	var hexer := _use_spawn(manager, &"banditenhexer", 3, center, ["gegner_schattenblitz"])
+	hexer.get_caster_node().cast_ended.connect(func(result: int, ability_id: StringName) -> void:
+		print("Probe: Host Zauberende %s Ergebnis=%s" % [ability_id, CastBar.RESULT_TEXTS.get(result, "fertig")]))
+	await _wait(1.0)
+	Combat.deal_damage(player, hexer, 1.0, &"physisch")
+	var start := Time.get_ticks_msec() / 1000.0
+	while Time.get_ticks_msec() / 1000.0 - start < 24.0:
+		await _wait(0.5)
+		for unit in world.get_all_players():
+			unit.get_stats().refill()
+		_spell_log("Host t=%.1f s" % (Time.get_ticks_msec() / 1000.0 - start), hexer)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#86), Client: stellt sich neben den Host, wählt den
+## Hexer als Ziel, fotografiert die Zauberleiste, unterbricht den
+## Schattenblitz mit test_tritt (Wunsch an den Host) und fotografiert den
+## Abbruch. Gibt aus, was er vom Host bekommt (CastSync).
+func _run_spell_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_abilities().request_learn(PlayerAbilities.LEARN_TEST, true)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, _ai_point(Vector3(3, 0, 9)), center)
+	var plates := _spell_enemy_plates(world, true)
+	await _wait(2.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var hexer: Enemy = null
+	var start := Time.get_ticks_msec() / 1000.0
+	while hexer == null and Time.get_ticks_msec() / 1000.0 - start < 30.0:
+		await _wait(0.2)
+		for unit in Unit.all_units(get_tree()):
+			if unit is Enemy and (unit as Enemy).enemy_id == &"banditenhexer" \
+					and unit.global_position.distance_to(center) < 10.0:
+				hexer = unit as Enemy
+	if hexer == null:
+		print("Probe: Client findet keinen Hexer")
+		get_tree().quit(1)
+		return
+	player.get_targeting().select(hexer)
+	var ends: Array = []
+	hexer.get_caster_node().cast_ended.connect(func(result: int, ability_id: StringName) -> void:
+		print("Probe: Client sieht Zauberende %s Ergebnis=%s" % [ability_id, CastBar.RESULT_TEXTS.get(result, "fertig")])
+		ends.append(result))
+	var casting: bool = await _spell_wait_cast(hexer, &"gegner_schattenblitz", 15.0)
+	await _wait(0.8)
+	_spell_log("Client sieht Zauber (%s)" % casting, hexer)
+	await _shot("zauber_probe_client_zauberleiste")
+	# Nächsten Schattenblitz unterbrechen.
+	while _spell_casting(hexer) == &"gegner_schattenblitz":
+		await get_tree().process_frame
+	casting = await _spell_wait_cast(hexer, &"gegner_schattenblitz", 6.0)
+	await _wait(0.7)
+	ends.clear()
+	player.get_caster_node().request_use(GameData.get_ability(&"test_tritt"), hexer)
+	var waited := 0
+	while not ends.has(UnitCaster.Result.INTERRUPTED) and waited < 60:
+		await get_tree().process_frame
+		waited += 1
+	_spell_log("Client nach test_tritt (Abbruch gesehen: %s)" % ends.has(UnitCaster.Result.INTERRUPTED), hexer)
+	await _shot("zauber_probe_client_unterbrochen")
+	for i in 8:
+		await _wait(0.5)
+		_spell_log("Client t+%.1f s" % (0.5 * (i + 1)), hexer)
+	_spell_enemy_plates(world, plates)
 	get_tree().quit()
