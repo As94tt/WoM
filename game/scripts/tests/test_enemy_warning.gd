@@ -14,12 +14,25 @@ extends TestSuite
 ##   ohne Treffer; Schaden verzögert die Vorwarnzeit nicht
 ## - Anzeige: Übertragung beim Erzeugen, Füllstand aus Host-Zeit, voll
 ##   sichtbar mit „Effekte reduzieren“
+## Formen (#90):
+## - Daten: Umwerfen als Kegel (4 m, 90 Grad, 1 s), Testlinie und
+##   Testzielpunkt (dev_only, Reiter Allgemein, in keinem Pool)
+## - Datenprüfung: Anker passt nicht zur Form, Winkel, Breite
+## - Kegel: im Kegel getroffen und umgeworfen, daneben, dahinter nicht;
+##   Richtung beim Start fest (KI dreht nicht, gedrehter Wirker egal); Ziel
+##   außer Reichweite, anderer im Kegel trotzdem getroffen
+## - Linie: in Breite und Länge getroffen, daneben, dahinter nicht
+## - Zielpunkt: Kreis bleibt, wo das Ziel stand; Ziel läuft weiter
+## - Abbruch durch Betäubung, Umwerfen, Tod; Übertragung und Geometrie
 
 const PLAYER_SCENE := preload("res://scenes/player/player.tscn")
 const ENEMY_SCENE := preload("res://scenes/units/enemy.tscn")
 const DT := 1.0 / 30.0
 const WHIRL := &"gegner_wirbelhieb"
 const QUAKE := &"gegner_erschuetterung"
+const KNOCK := &"gegner_umwerfen"
+const LINE := &"gegner_test_linie"
+const POINT := &"gegner_test_zielpunkt"
 
 var _root: Node3D = null
 var _effects: Node3D = null
@@ -466,3 +479,304 @@ func test_effekte_reduzieren_zeigt_alles() -> void:
 		check(not area.find_children("*", "GPUParticles3D", true, false).size() > 0, "keine Partikel (nicht gekürzt)")
 	GameSettings.set_effects_reduced(before)
 	_clear()
+
+
+# --- Formen (#90) --------------------------------------------------------------
+
+func test_daten_formen() -> void:
+	var knock := GameData.get_ability(KNOCK)
+	check(knock.warning != null, "Umwerfen hat eine Warnfläche")
+	check_equal(knock.warning.anchor, WarningData.Anchor.CASTER, "Umwerfen: am Wirker")
+	check(not knock.interruptible, "Umwerfen nicht unterbrechbar")
+	check(not knock.requires_facing, "Umwerfen ohne Blickprüfung")
+	check_near(knock.get_cast_time(), 1.0, 0.001, "Umwerfen: Vorwarnzeit 1 s")
+	var shape := knock.get_warning_shape(null)
+	check_equal(int(shape.get("shape", -1)), WarningData.Shape.CONE, "Umwerfen: Kegel")
+	check_near(float(shape.get("radius", 0.0)), 4.0, 0.001, "Umwerfen: Länge 4 m")
+	check_near(float(shape.get("cone_angle", 0.0)), 90.0, 0.001, "Umwerfen: 90 Grad")
+	for effect: EffectData in knock.effects:
+		check_equal(effect.target_mode, EffectData.TargetMode.CONE, "Umwerfen: jeder Effekt im Kegel (%s)" % effect.describe())
+		check_equal(effect.filter, EffectData.Filter.HOSTILE, "Umwerfen: nur Feinde (%s)" % effect.describe())
+	check(WarningData.validate(knock, Data.faehigkeitswerte(KNOCK)).is_empty(), "Umwerfen: Datenprüfung ohne Fehler")
+	var line := GameData.get_ability(LINE)
+	shape = line.get_warning_shape(null)
+	check_equal(int(shape.get("shape", -1)), WarningData.Shape.LINE, "Testlinie: Linie")
+	check_near(float(shape.get("radius", 0.0)), 14.0, 0.001, "Testlinie: Länge 14 m")
+	check_near(float(shape.get("line_width", 0.0)), 3.0, 0.001, "Testlinie: Breite 3 m")
+	check_near(line.get_cast_time(), 2.0, 0.001, "Testlinie: Vorwarnzeit 2 s")
+	var point := GameData.get_ability(POINT)
+	shape = point.get_warning_shape(null)
+	check_equal(int(shape.get("shape", -1)), WarningData.Shape.CIRCLE, "Testzielpunkt: Kreis")
+	check_near(float(shape.get("radius", 0.0)), 4.0, 0.001, "Testzielpunkt: Radius 4 m")
+	check_equal(point.warning.anchor, WarningData.Anchor.TARGET_POINT, "Testzielpunkt: am Zielpunkt")
+	check_near(point.get_cast_time(), 2.0, 0.001, "Testzielpunkt: Vorwarnzeit 2 s")
+	for ability: AbilityData in [line, point]:
+		check(ability.dev_only, "%s: dev_only" % ability.id)
+		check(not ability.interruptible, "%s: nicht unterbrechbar" % ability.id)
+		check(not ability.requires_facing, "%s: ohne Blickprüfung" % ability.id)
+		check_equal(ability.target_kind, AbilityData.TargetKind.ENEMY, "%s: zielt auf Feinde" % ability.id)
+		check(WarningData.validate(ability, Data.faehigkeitswerte(ability.id)).is_empty(),
+				"%s: Datenprüfung ohne Fehler" % ability.id)
+		check(GameData.get_general_tab().abilities.has(ability), "%s: im Reiter Allgemein (Testfähigkeiten)" % ability.id)
+	for row: TableRow in Data.rows("faehigkeitspools"):
+		check(not [LINE, POINT].has(StringName(str(row.get_value("faehigkeit", "")))),
+				"Pool %s ohne Testfähigkeit" % row.get_value("id", ""))
+
+
+func test_datenpruefung_formen() -> void:
+	var knock := GameData.get_ability(KNOCK)
+	var row := Data.faehigkeitswerte(KNOCK)
+	# Kegel mit TARGET_POINT.
+	var wrong_anchor := knock.duplicate() as AbilityData
+	wrong_anchor.warning = knock.warning.duplicate() as WarningData
+	wrong_anchor.warning.anchor = WarningData.Anchor.TARGET_POINT
+	check(_has_error(WarningData.validate(wrong_anchor, row), "anchor CASTER"), "Fehler: Kegel mit TARGET_POINT")
+	# AROUND_POINT ohne TARGET_POINT.
+	var point := GameData.get_ability(POINT)
+	var point_caster := point.duplicate() as AbilityData
+	point_caster.warning = point.warning.duplicate() as WarningData
+	point_caster.warning.anchor = WarningData.Anchor.CASTER
+	check(_has_error(WarningData.validate(point_caster, Data.faehigkeitswerte(POINT)), "anchor TARGET_POINT"),
+			"Fehler: AROUND_POINT ohne TARGET_POINT")
+	# AROUND_CASTER mit TARGET_POINT.
+	var whirl := GameData.get_ability(WHIRL)
+	var whirl_point := whirl.duplicate() as AbilityData
+	whirl_point.warning = whirl.warning.duplicate() as WarningData
+	whirl_point.warning.anchor = WarningData.Anchor.TARGET_POINT
+	check(_has_error(WarningData.validate(whirl_point, Data.faehigkeitswerte(WHIRL)), "anchor CASTER"),
+			"Fehler: AROUND_CASTER mit TARGET_POINT")
+	# Ungültiger Winkel.
+	for angle: float in [0.0, 181.0]:
+		var bad := knock.duplicate() as AbilityData
+		var cone := (knock.effects[0] as EffectData).duplicate() as EffectData
+		cone.cone_angle = angle
+		bad.effects = [cone]
+		check(_has_error(WarningData.validate(bad, row), "cone_angle"), "Fehler: Kegel mit %d Grad" % int(angle))
+	# Ungültige Breite.
+	var line := GameData.get_ability(LINE)
+	var thin := line.duplicate() as AbilityData
+	var strip := (line.effects[0] as EffectData).duplicate() as EffectData
+	strip.line_width = 0.0
+	thin.effects = [strip]
+	check(_has_error(WarningData.validate(thin, Data.faehigkeitswerte(LINE)), "line_width"), "Fehler: Linie ohne Breite")
+	# Gültige Grenzwerte.
+	var wide := knock.duplicate() as AbilityData
+	var half := (knock.effects[0] as EffectData).duplicate() as EffectData
+	half.cone_angle = 180.0
+	wide.effects = [half]
+	check(WarningData.validate(wide, row).is_empty(), "Kegel mit 180 Grad gültig")
+
+
+## Grizzly (Umwerfen) im Ursprung, Blick zu target.
+func _knock(target: Unit) -> Enemy:
+	var grizzly := _enemy(&"grizzly_alt", 7, Vector3.ZERO, [])
+	grizzly.rotation.y = PI / 2.0
+	var result := grizzly.get_caster_node().host_use(GameData.get_ability(KNOCK), target)
+	check_equal(int(result[0]), AbilityError.Code.OK, "Umwerfen gestartet")
+	return grizzly
+
+
+func _knocked(unit: Unit) -> bool:
+	return unit.get_combat().get_stacks(&"gegner_umgeworfen") > 0
+
+
+func test_kegel_umwerfen() -> void:
+	var front := _player(Vector3(0, 0, -2.5), 7)
+	var body := front.get_body_radius()
+	# Daneben: knapp außerhalb von 45 Grad, aber in Reichweite.
+	var beside := _player(Vector3(2.4, 0, -2.0), 7)
+	# Dahinter: in Richtung des Kegels, aber jenseits der Länge.
+	var behind := _player(Vector3(0, 0, -(4.0 + body + 0.4)), 7)
+	# Am Rand der Länge (Körperradius zählt mit): getroffen.
+	var edge := _player(Vector3(0.5, 0, -(4.0 + body - 0.2)), 7)
+	var grizzly := _knock(front)
+	check_near(grizzly.rotation.y, 0.0, 0.01, "Gegner dreht sich beim Start sofort zum Ziel")
+	var areas := _areas()
+	check_equal(areas.size(), 1, "Kegel erscheint")
+	if areas.size() != 1:
+		_clear()
+		return
+	var area := areas[0]
+	check_equal(area.shape, WarningData.Shape.CONE, "Form Kegel")
+	check_near(area.radius, 4.0, 0.001, "Länge 4 m")
+	check_near(area.cone_angle, 90.0, 0.001, "Winkel 90 Grad")
+	check_near(area.yaw, 0.0, 0.01, "Richtung zum Ziel")
+	check_near(area.end - area.start, 1.0, 0.001, "Vorwarnzeit 1 s")
+	check(area.global_position.distance_to(grizzly.global_position) < 0.01, "Spitze am Wirker")
+	check((area.get_node(^"Outline") as MeshInstance3D).visible, "Randband sichtbar")
+	check(not (area.get_node(^"Ring") as MeshInstance3D).visible, "kein Kreisring")
+	check((area.get_node(^"Base") as MeshInstance3D).mesh is ArrayMesh, "Kegel als ArrayMesh")
+	_tick(0.5, false)
+	area._update_fill()
+	check_near(area.get_node(^"Fill").scale.x, 2.0, 0.3, "Füllung wächst von der Spitze (halbe Länge)")
+	_tick(0.6, false)
+	check_equal(_result(grizzly), UnitCaster.Result.DONE, "Umwerfen ausgelöst")
+	check(_areas().is_empty(), "Kegel nach dem Auslösen entfernt")
+	check(_attacked(front, grizzly), "im Kegel: getroffen")
+	check(_knocked(front), "im Kegel: umgeworfen")
+	check(_attacked(edge, grizzly), "am Rand der Länge: getroffen")
+	check(_knocked(edge), "am Rand der Länge: umgeworfen")
+	check(not _attacked(beside, grizzly), "daneben (außerhalb 45 Grad): nicht getroffen")
+	check(not _knocked(beside), "daneben: nicht umgeworfen")
+	check(not _attacked(behind, grizzly), "dahinter (jenseits der Länge): nicht getroffen")
+	check(not _knocked(behind), "dahinter: nicht umgeworfen")
+	_clear()
+
+
+func test_kegel_richtung_fest() -> void:
+	var front := _player(Vector3(0, 0, -2.5), 7)
+	var side := _player(Vector3(2.5, 0, 0), 7)
+	var grizzly := _knock(front)
+	var yaw := grizzly.rotation.y
+	# Die KI dreht während der Vorwarnzeit nicht zum (anderen) Ziel.
+	grizzly.get_ai()._turn_towards(side.global_position, 1.0)
+	check_near(grizzly.rotation.y, yaw, 0.0001, "KI dreht sich während der Vorwarnzeit nicht")
+	_engage(grizzly, [side])
+	grizzly.current_target = side
+	_tick(0.3)
+	check_near(grizzly.rotation.y, yaw, 0.0001, "auch nicht im Kampf mit anderem Ziel")
+	# Selbst wenn der Wirker gedreht wird: Es gilt die beim Start festgehaltene Richtung.
+	grizzly.rotation.y = -PI / 2.0
+	var area := _areas()[0] if not _areas().is_empty() else null
+	check(area != null and is_equal_approx(area.yaw, yaw), "Fläche behält ihre Richtung")
+	_tick(0.8, false)
+	check_equal(_result(grizzly), UnitCaster.Result.DONE, "ausgelöst")
+	check(_knocked(front), "in der festgehaltenen Richtung: umgeworfen")
+	check(not _knocked(side), "in der neuen Blickrichtung: nicht umgeworfen")
+	_clear()
+
+
+func test_kegel_ziel_weg() -> void:
+	var target := _player(Vector3(0, 0, -2.5), 7)
+	var other := _player(Vector3(0.8, 0, -2.0), 7)
+	var grizzly := _knock(target)
+	_tick(0.4, false)
+	# Das Ziel läuft aus Reichweite und Kegel; ein anderer bleibt drin.
+	target.global_position = Vector3(0, 0, 30)
+	_tick(0.7, false)
+	check_equal(_result(grizzly), UnitCaster.Result.DONE, "trotz Ziel außer Reichweite ausgelöst")
+	check(_knocked(other), "anderer Spieler im Kegel: umgeworfen")
+	check(not _knocked(target), "weggelaufenes Ziel: nicht umgeworfen")
+	_clear()
+
+
+func test_linie() -> void:
+	var bandit := _enemy(&"bandit", 3, Vector3.ZERO, [])
+	var target := _player(Vector3(0, 0, -6))
+	var body := target.get_body_radius()
+	var inside := _player(Vector3(1.4, 0, -10))
+	var far := _player(Vector3(0, 0, -(14.0 + body - 0.3)))
+	var beside := _player(Vector3(1.5 + body + 0.4, 0, -8))
+	var beyond := _player(Vector3(0, 0, -(14.0 + body + 0.5)))
+	var back := _player(Vector3(0, 0, 3))
+	bandit.rotation.y = PI
+	var result := bandit.get_caster_node().host_use(GameData.get_ability(LINE), target)
+	check_equal(int(result[0]), AbilityError.Code.OK, "Testlinie gestartet")
+	var area := _areas()[0] if not _areas().is_empty() else null
+	check(area != null, "Linie erscheint")
+	if area == null:
+		_clear()
+		return
+	check_equal(area.shape, WarningData.Shape.LINE, "Form Linie")
+	check_near(area.radius, 14.0, 0.001, "Länge 14 m")
+	check_near(area.line_width, 3.0, 0.001, "Breite 3 m")
+	check_near(area.yaw, 0.0, 0.01, "zum Ziel ausgerichtet")
+	check_near(area.get_node(^"Base").scale.z, 14.0, 0.001, "Grund über die ganze Länge")
+	_tick(1.0, false)
+	area._update_fill()
+	check_near(area.get_node(^"Fill").scale.z, 7.0, 0.6, "Füllung wächst entlang der Länge")
+	check_near(area.get_node(^"Fill").scale.x, 1.0, 0.001, "Füllung behält die Breite")
+	_tick(1.1, false)
+	check_equal(_result(bandit), UnitCaster.Result.DONE, "Testlinie ausgelöst")
+	check(_attacked(target, bandit), "Ziel in der Linie: getroffen")
+	check(_attacked(inside, bandit), "in der Breite: getroffen")
+	check(_attacked(far, bandit), "am Ende der Länge: getroffen")
+	check(not _attacked(beside, bandit), "daneben: nicht getroffen")
+	check(not _attacked(beyond, bandit), "jenseits der Länge: nicht getroffen")
+	check(not _attacked(back, bandit), "hinter dem Wirker: nicht getroffen")
+	_clear()
+
+
+func test_zielpunkt() -> void:
+	var bandit := _enemy(&"bandit", 3, Vector3.ZERO, [])
+	var target := _player(Vector3(0, 0, -10))
+	var health := target.get_stats().health
+	var result := bandit.get_caster_node().host_use(GameData.get_ability(POINT), target)
+	check_equal(int(result[0]), AbilityError.Code.OK, "Testzielpunkt gestartet")
+	var area := _areas()[0] if not _areas().is_empty() else null
+	check(area != null, "Kreis am Zielpunkt erscheint")
+	if area == null:
+		_clear()
+		return
+	check_equal(area.shape, WarningData.Shape.CIRCLE, "Form Kreis")
+	check(area.global_position.distance_to(Vector3(0, 0, -10)) < 0.01, "am Punkt, an dem das Ziel beim Start stand")
+	check_near(area.radius, 4.0, 0.001, "Radius 4 m")
+	# Das Ziel läuft weiter, ein Mitspieler tritt auf den Punkt.
+	target.global_position = Vector3(0, 0, -20)
+	var mate := _player(Vector3(0.5, 0, -10.5))
+	_tick(1.0, false)
+	check(area.global_position.distance_to(Vector3(0, 0, -10)) < 0.01, "Kreis bleibt am Punkt")
+	_tick(1.1, false)
+	check_equal(_result(bandit), UnitCaster.Result.DONE, "Testzielpunkt ausgelöst")
+	check(_attacked(mate, bandit), "Mitspieler am Punkt: getroffen")
+	check_near(target.get_stats().health, health, 0.001, "weitergelaufenes Ziel: kein Schaden")
+	_clear()
+
+
+func test_formen_abbruch() -> void:
+	for cause: String in ["test_betaeubung", "test_umwerfen", "tod"]:
+		var front := _player(Vector3(0, 0, -2.5), 7)
+		var grizzly := _knock(front)
+		_tick(0.4, false)
+		if cause == "tod":
+			grizzly.get_stats().health = 0.0
+			grizzly.get_combat().check_death()
+		else:
+			_control(grizzly, StringName(cause), grizzly)
+		check_equal(_result(grizzly), UnitCaster.Result.INTERRUPTED, "%s beendet Umwerfen" % cause)
+		check(_areas().is_empty(), "%s: Kegel verschwindet" % cause)
+		_tick(1.0, false)
+		check(not _knocked(front), "%s: niemand umgeworfen" % cause)
+		_clear()
+
+
+func test_kegel_uebertragung() -> void:
+	# Eine Kopie mit den übertragenen Werten zeigt dieselbe Fläche.
+	var front := _player(Vector3(-2.0, 0, -2.0), 7)
+	var grizzly := _knock(front)
+	var host_area := _areas()[0] if not _areas().is_empty() else null
+	check(host_area != null, "Kegel läuft")
+	if host_area == null:
+		_clear()
+		return
+	var copy: WarningArea = (load(WarningArea.SCENE) as PackedScene).instantiate()
+	for property: String in ["shape", "radius", "cone_angle", "line_width", "yaw", "start", "end", "palette",
+			"caster_path"]:
+		copy.set(property, host_area.get(property))
+	copy.position = host_area.position
+	_root.add_child(copy)
+	check_near(copy.rotation.y, host_area.rotation.y, 0.0001, "gleiche Richtung")
+	check_near(copy.get_node(^"Base").scale.x, 4.0, 0.001, "gleiche Länge")
+	check((copy.get_node(^"Outline") as MeshInstance3D).visible, "Kopie zeigt das Randband")
+	var forward := -copy.global_basis.z
+	var expected := (front.global_position - grizzly.global_position)
+	expected.y = 0.0
+	check(forward.normalized().angle_to(expected.normalized()) < 0.02, "Kegel zeigt zum Ziel")
+	copy.free()
+	_clear()
+
+
+func test_kegel_geometrie() -> void:
+	var sector := WarningArea.build_sector(1.0, 90.0)
+	var points := sector.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	var widest := 0.0
+	for v in points:
+		check(v.length() <= 1.0001, "Sektor innerhalb der Länge")
+		if v.length() > 0.01:
+			widest = maxf(widest, rad_to_deg(Vector3.FORWARD.angle_to(v.normalized())))
+	check_near(widest, 45.0, 0.01, "Sektor öffnet sich 45 Grad zu jeder Seite")
+	var rect := WarningArea.build_rect(3.0, 1.0)
+	var box := rect.get_aabb()
+	check_near(box.size.x, 3.0, 0.001, "Rechteck so breit wie line_width")
+	check_near(box.size.z, 1.0, 0.001, "Rechteck Länge 1 (skaliert)")
+	check(box.position.z <= -0.999 and box.end.z >= -0.001, "Rechteck ab dem Wirker nach vorne")
