@@ -105,8 +105,9 @@ const STAT_DEV_TOOLS: StatDevTools = preload("res://data/stats/dev_tools.tres")
 const DUMMY_SCENE := preload("res://scenes/units/training_dummy.tscn")
 const ENEMY_SCENE := preload("res://scenes/units/enemy.tscn")
 const UNIT_DEV_TOOLS: UnitDevTools = preload("res://data/units/dev_tools.tres")
-## Flächen und Projektile (#32), erzeugt vom Host unter „Effects“.
-const EFFECT_SCENES: Array[String] = [AreaEffect.AREA_SCENE, ProjectileEffect.PROJECTILE_SCENE]
+## Flächen und Projektile (#32) sowie Warnflächen (#81), erzeugt vom Host unter „Effects“.
+const EFFECT_SCENES: Array[String] = [AreaEffect.AREA_SCENE, ProjectileEffect.PROJECTILE_SCENE,
+		WarningArea.SCENE]
 
 ## Weitere Spieler stehen im Kreis mit diesem Abstand um den Startpunkt, in
 ## Metern (#30).
