@@ -1,6 +1,7 @@
 class_name EnemyAbilityUse
 extends RefCounted
-## Einsatz der Gegner-Fähigkeiten nach Prioritätenliste (Ticket #85). Rein
+## Einsatz der Gegner-Fähigkeiten nach Prioritätenliste (Ticket #85, Zauber
+## und Kanäle seit #86). Rein
 ## statisch, ohne Netzwerk; aufgerufen vom Host (EnemyAi im Zielwahl-Takt).
 ##
 ## Daten: gegner_einsatz.csv (Data.gegner_einsatzliste), eine Zeile je
@@ -22,9 +23,11 @@ extends RefCounted
 ## sondern gehören zu spieler_min bzw. verbuendete_min.
 ##
 ## Auswahl (choose): die gezogenen Fähigkeiten des Gegners in der Reihenfolge
-## der Liste; Zauber und Kanäle werden übersprungen (Einsatz ab #86). Die
-## erste, deren Bedingungen stimmen und für die UnitCaster.check OK meldet
-## (Abklingzeit, globaler Cooldown, Reichweite, Blickrichtung …), gewinnt.
+## der Liste, alle Wirkarten (Sofort, Zauberzeit, Kanal; #86). Die erste,
+## deren Bedingungen stimmen und für die UnitCaster.check OK meldet
+## (Abklingzeit, globaler Cooldown, Reichweite, Blickrichtung, gesperrte
+## Schule, Stille …), gewinnt. Ist allow_casts aus (der Gegner weicht gerade
+## zurück), werden Zauber und Kanäle ohne castable_while_moving übersprungen.
 ## Ziel ist das Bedrohungsziel; mit ziel_zaubert:1 ein zaubernder Spieler der
 ## Bedrohungsliste. Fähigkeiten ohne Ziel (Schrei, Sprint …) wirken trotzdem
 ## auf den Gegner selbst bzw. um ihn herum (UnitCaster löst das Ziel auf).
@@ -136,8 +139,9 @@ static func check_conditions(enemy: Unit, target: Unit, conditions: Dictionary) 
 ## Host: erste einsetzbare Fähigkeit des Gegners nach der Prioritätenliste.
 ## Gibt {ability, target, reason} zurück („reason“ = „Name: Begründung“) oder
 ## ein leeres Dictionary, wenn keine passt. list: eigene, schon sortierte
-## Zeilen (Tests); leer = Data.gegner_einsatzliste().
-static func choose(enemy: Enemy, target: Unit, list: Array[TableRow] = []) -> Dictionary:
+## Zeilen (Tests); leer = Data.gegner_einsatzliste(). allow_casts: Zauber und
+## Kanäle erlaubt (aus, solange der Gegner läuft und nicht anhalten will).
+static func choose(enemy: Enemy, target: Unit, list: Array[TableRow] = [], allow_casts := true) -> Dictionary:
 	var caster := enemy.get_caster_node() if enemy != null else null
 	if caster == null or enemy.is_dead():
 		return {}
@@ -151,7 +155,9 @@ static func choose(enemy: Enemy, target: Unit, list: Array[TableRow] = []) -> Di
 		if not known.has(id):
 			continue
 		var ability := GameData.get_ability(StringName(id))
-		if ability == null or caster.get_cast_type(ability) != AbilityData.CastType.INSTANT:
+		if ability == null:
+			continue
+		if not allow_casts and not ability.castable_while_moving 				and caster.get_cast_type(ability) != AbilityData.CastType.INSTANT:
 			continue
 		var conditions := parse(row.get_value("bedingungen", {}))
 		var candidates: Array[Unit] = []

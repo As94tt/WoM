@@ -157,7 +157,9 @@ func test_gegnerwaffe_aus_gegner_csv() -> void:
 	check_near(float(Combat.weapon_row(archer, false).get_value("reichweite")), 0.0, 0.001,
 			"in Nahkampfreichweite: Nahkampf")
 	var hexer := _enemy(&"banditenhexer", 4, Vector3(520, 0, 500))
-	check(hexer.is_ranged_attacker(), "Hexer schießt bis #79")
+	check(hexer.is_ranged_attacker(), "Hexer hält Abstand wie ein Fernkämpfer")
+	check(not hexer.uses_auto_attack(), "Hexer schießt nicht automatisch (#86)")
+	check_equal(hexer.get_ai_profile().id, &"zauberwirker", "Hexer: KI-Profil zauberwirker")
 	check_equal(str(Combat.weapon_row(hexer, true).get_value("schule")), "schatten", "Hexer: Schattenschaden")
 	# Ein echter Schlag trifft den Spieler mit Werten aus der Tabelle.
 	var player := _player(Vector3(500, 0, 501.5))

@@ -6,8 +6,8 @@ extends TestSuite
 ## - Tabelle gegner_einsatz.csv, Data.gegner_einsatzliste, Parser
 ## - jeder der neun Bedingungs-Typen, Datenprüfung (unbekannte Typen,
 ##   fehlende Radien, unbekannte Auren, fehlende Zeilen)
-## - Auswahl: Priorität, Abklingzeit sperrt, Zauber werden übersprungen,
-##   ziel_zaubert wählt einen zaubernden Spieler
+## - Auswahl: Priorität, Abklingzeit sperrt, Zauber werden gewählt (#86; beim
+##   Zurückweichen nicht), ziel_zaubert wählt einen zaubernden Spieler
 ## - KI: Wolf springt an (8–20 m), höchstens eine je Takt, GCD, keine
 ##   Fähigkeiten bei Betäubung, in Ruhe und beim Zurücklaufen
 ## - Sprint +50 % Lauftempo, Verlangsamung nicht doppelt
@@ -129,7 +129,16 @@ func test_tabelle_und_prioritaetenliste() -> void:
 	check_equal(EnemyAbilityUse.parse(anspringen.get_value("bedingungen")), {"ziel_abstand_min": 8.0},
 			"Anspringen: ziel_abstand_min 8")
 	for id: StringName in [&"gegner_verband", &"gegner_schattenblitz", &"gegner_lebensentzug"]:
-		check(Data.gegner_einsatz(id) == null, "%s ohne Zeile (#86)" % id)
+		check(Data.gegner_einsatz(id) != null, "%s hat eine Zeile (#86)" % id)
+	check_equal(int(Data.gegner_einsatz(&"gegner_verband").get_value("prioritaet")), 7, "Verband Priorität 7")
+	check_equal(EnemyAbilityUse.parse(Data.gegner_einsatz(&"gegner_verband").get_value("bedingungen")),
+			{"leben_unter": 40.0}, "Verband: leben_unter 40")
+	check_equal(int(Data.gegner_einsatz(&"gegner_lebensentzug").get_value("prioritaet")), 22, "Lebensentzug Priorität 22")
+	check_equal(EnemyAbilityUse.parse(Data.gegner_einsatz(&"gegner_lebensentzug").get_value("bedingungen")),
+			{"leben_unter": 80.0}, "Lebensentzug: leben_unter 80")
+	check_equal(int(Data.gegner_einsatz(&"gegner_schattenblitz").get_value("prioritaet")), 30, "Schattenblitz Priorität 30")
+	check(Data.gegner_einsatz(&"gegner_schattenblitz").get_value("bedingungen", {}).is_empty(),
+			"Schattenblitz ohne Bedingung")
 	check(Data.gegner_einsatz(&"gegner_wuchtschlag").get_value("bedingungen", {}).is_empty(),
 			"Wuchtschlag ohne Bedingung")
 
@@ -163,6 +172,7 @@ func test_datenpruefung_meldet_fehler() -> void:
 				text = text.replace("gegner_umwerfen;22;ziel_ohne_aura:gegner_umgeworfen;",
 						"gegner_umwerfen;22;ziel_ohne_aura:gibt_es_nicht;")
 				text = text.replace("gegner_pranke;30;;\n", "")
+				text = text.replace("gegner_schattenblitz;30;;", "#gegner_schattenblitz;30;;")
 			var out := FileAccess.open(TEST_TABLE_DIR.path_join(file), FileAccess.WRITE)
 			out.store_string(text)
 			out.close()
@@ -176,8 +186,8 @@ func test_datenpruefung_meldet_fehler() -> void:
 	check(all.contains("unsinn"), "unbekannter Typ gemeldet")
 	check(all.contains("gibt_es_nicht"), "unbekannte Aura gemeldet")
 	check(all.contains("gegner_pranke"), "Pool-Fähigkeit ohne Zeile gemeldet")
-	check(not all.contains("gegner_verband") and not all.contains("gegner_schattenblitz"),
-			"Zauber ohne Zeile sind kein Fehler")
+	check(all.contains("gegner_schattenblitz"), "Zauber ohne Zeile sind ein Fehler (#86)")
+	check(not all.contains("gegner_verband"), "Zauber mit Zeile kein Fehler")
 	for file in DirAccess.get_files_at(TEST_TABLE_DIR):
 		DirAccess.remove_absolute(TEST_TABLE_DIR.path_join(file))
 
@@ -296,20 +306,23 @@ func test_prioritaet_und_abklingzeit() -> void:
 	_clear()
 
 
-func test_zauber_werden_uebersprungen() -> void:
+func test_zauber_werden_gewaehlt() -> void:
 	var bandit := _enemy(&"bandit", 2, Vector3.ZERO, ["gegner_verband", "gegner_wuchtschlag"])
 	var player := _player(Vector3(0, 0, -1.5), 2)
 	bandit.get_stats().health = bandit.get_stats().max_health * 0.3
 	_engage(bandit, player)
-	# Eigene Liste mit einer Zeile für den Verband (Zauber, 2 s) vor dem Wuchtschlag.
-	var list: Array[TableRow] = [_row("gegner_verband", 1, ""), Data.gegner_einsatz(&"gegner_wuchtschlag")]
 	check(bandit.get_caster_node().get_cast_type(GameData.get_ability(&"gegner_verband")) != AbilityData.CastType.INSTANT,
 			"Verband ist ein Zauber")
-	var choice := EnemyAbilityUse.choose(bandit, player, list)
+	var choice := EnemyAbilityUse.choose(bandit, player)
+	check(not choice.is_empty() and (choice["ability"] as AbilityData).id == &"gegner_verband",
+			"Verband (Zauber, 7) vor Wuchtschlag (30) gewählt (#86)")
+	choice = EnemyAbilityUse.choose(bandit, player, [], false)
 	check(not choice.is_empty() and (choice["ability"] as AbilityData).id == &"gegner_wuchtschlag",
-			"Verband (Zauber) übersprungen, Wuchtschlag")
-	bandit.ability_ids = PackedStringArray(["gegner_verband"])
-	check(EnemyAbilityUse.choose(bandit, player, list).is_empty(), "nur Zauber: nichts")
+			"beim Zurückweichen (allow_casts aus) Verband übersprungen, Wuchtschlag")
+	bandit.get_stats().health = bandit.get_stats().max_health * 0.6
+	choice = EnemyAbilityUse.choose(bandit, player)
+	check(not choice.is_empty() and (choice["ability"] as AbilityData).id == &"gegner_wuchtschlag",
+			"über 40 % Leben kein Verband")
 	_clear()
 
 
@@ -436,7 +449,7 @@ func test_uebertragung_und_overlay() -> void:
 	check(cast_config.has_property(^"Caster:cooldown_state"), "CastSync überträgt Abklingzeiten")
 	var lines := EnemyAiOverlay.describe_abilities(wolf)
 	check(lines[1].contains("Anspringen (bereit)"), "Overlay: bereit (%s)" % lines[1])
-	check(lines[1].contains("Verband (Zauber"), "Overlay: Zauber markiert (%s)" % lines[1])
+	check(lines[1].contains("Verband (bereit)"), "Overlay: Zauber wie Sofort-Fähigkeiten (%s)" % lines[1])
 	check(lines[lines.size() - 1] == "Zuletzt: –", "Overlay: noch nichts eingesetzt")
 	var player := _player(Vector3(0, 0, -14), 2)
 	_engage(wolf, player)

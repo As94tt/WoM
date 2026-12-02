@@ -66,7 +66,7 @@ name = "kampfart"
 type = 5
 default_value = "nahkampf"
 choices = PackedStringArray("nahkampf", "fernkampf", "zauberwirker")
-description = "Art des Kampfes."
+description = "Art des Kampfes. fernkampf schießt automatisch, zauberwirker (#86) hat keinen automatischen Angriff und wirkt nur seine Fähigkeiten; beide halten Abstand."
 
 [sub_resource type="Resource" id="Resource_fwejw"]
 script = ExtResource("1_7jfpk")
