@@ -180,6 +180,22 @@ func familie(id: StringName) -> TableRow:
 	return row("familien", id)
 
 
+## Gegnerklasse (#79) aus gegnerklassen.csv oder null.
+func gegnerklasse(id: StringName) -> TableRow:
+	return row("gegnerklassen", id)
+
+
+## Fähigkeits-Pool (#79): alle Zeilen aus faehigkeitspools.csv mit dieser
+## art („rasse“, „klasse“, „rang“) und diesem schluessel (Familie, Klasse
+## bzw. Rang), in Tabellenreihenfolge.
+func faehigkeitspool(art: String, schluessel: StringName) -> Array[TableRow]:
+	var result: Array[TableRow] = []
+	for r: TableRow in rows_where("faehigkeitspools", "art", art):
+		if StringName(str(r.get_value("schluessel", ""))) == schluessel:
+			result.append(r)
+	return result
+
+
 ## Übungspuppe (#31) aus uebungspuppen.csv oder null.
 func uebungspuppe(id: StringName) -> TableRow:
 	return row("uebungspuppen", id)

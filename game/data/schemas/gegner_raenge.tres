@@ -47,12 +47,49 @@ has_min = true
 choices = PackedStringArray()
 description = "Faktor auf die Geldbeute."
 
+[sub_resource type="Resource" id="Resource_zug_rasse"]
+script = ExtResource("1_q0ucc")
+name = "zug_rasse"
+type = 2
+default_value = "0"
+has_min = true
+choices = PackedStringArray()
+description = "So viele Fähigkeiten zieht ein Gegner dieses Rangs aus dem Pool seiner Rasse (Familie, faehigkeitspools.csv, #79)."
+
+[sub_resource type="Resource" id="Resource_zug_klasse"]
+script = ExtResource("1_q0ucc")
+name = "zug_klasse"
+type = 2
+default_value = "0"
+has_min = true
+choices = PackedStringArray()
+description = "So viele Fähigkeiten aus dem Pool seiner Gegnerklasse (#79)."
+
+[sub_resource type="Resource" id="Resource_zug_rang"]
+script = ExtResource("1_q0ucc")
+name = "zug_rang"
+type = 2
+default_value = "0"
+has_min = true
+choices = PackedStringArray()
+description = "So viele Fähigkeiten aus dem Pool seines Rangs (#79)."
+
+[sub_resource type="Resource" id="Resource_rang_auren"]
+script = ExtResource("1_q0ucc")
+name = "auren"
+type = 7
+choices = PackedStringArray()
+ref_folder = "res://data/auras/"
+ref_label = "Aura"
+item_type = 1
+description = "Besonderheiten des Rangs: Auren (IDs der Aura-.tres), die jeder Gegner dieses Rangs ab dem Erscheinen dauerhaft trägt (#79), z. B. gegner_zaeh."
+
 [resource]
 script = ExtResource("2_pok2v")
 table = "gegner_raenge"
 title = "Gegnerränge"
 group = "Gegner"
-description = "Faktoren je Rang, mit denen die Stufenwerte multipliziert werden."
+description = "Faktoren je Rang, mit denen die Stufenwerte multipliziert werden. Seit #79 außerdem, wie viele Fähigkeiten ein Gegner beim Erscheinen aus den Pools zieht, und die Auren des Rangs."
 key_columns = PackedStringArray("rang")
 order = 12
-columns = Array[ExtResource("1_q0ucc")]([SubResource("Resource_2114u"), SubResource("Resource_cxero"), SubResource("Resource_te3d8"), SubResource("Resource_g84bq"), SubResource("Resource_85xuu")])
+columns = Array[ExtResource("1_q0ucc")]([SubResource("Resource_2114u"), SubResource("Resource_cxero"), SubResource("Resource_te3d8"), SubResource("Resource_g84bq"), SubResource("Resource_85xuu"), SubResource("Resource_zug_rasse"), SubResource("Resource_zug_klasse"), SubResource("Resource_zug_rang"), SubResource("Resource_rang_auren")])

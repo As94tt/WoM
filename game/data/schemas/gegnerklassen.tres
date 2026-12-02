@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="TableSchema" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tables/column_schema.gd" id="1_gkl01"]
+[ext_resource type="Script" path="res://scripts/data/tables/table_schema.gd" id="2_gkl02"]
+
+[sub_resource type="Resource" id="Resource_gkl_id"]
+script = ExtResource("1_gkl01")
+name = "klasse"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "Feste ID der Gegnerklasse (z. B. wolf). Neue Klasse = neue Zeile."
+
+[sub_resource type="Resource" id="Resource_gkl_name"]
+script = ExtResource("1_gkl01")
+name = "name"
+required = true
+choices = PackedStringArray()
+description = "Anzeigename (z. B. im KI-Overlay)."
+
+[resource]
+script = ExtResource("2_gkl02")
+table = "gegnerklassen"
+title = "Gegnerklassen"
+group = "Gegner"
+description = "Klassen der Gegner (#79). Zusammen mit der Familie (Rasse) bestimmt die Klasse, aus welchen Fähigkeits-Pools (faehigkeitspools.csv) ein Gegner beim Erscheinen zieht."
+key_columns = PackedStringArray("klasse")
+order = 14
+columns = Array[ExtResource("1_gkl01")]([SubResource("Resource_gkl_id"), SubResource("Resource_gkl_name")])

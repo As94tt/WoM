@@ -1,0 +1,67 @@
+[gd_resource type="Resource" script_class="TableSchema" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tables/column_schema.gd" id="1_fpo01"]
+[ext_resource type="Script" path="res://scripts/data/tables/table_schema.gd" id="2_fpo02"]
+
+[sub_resource type="Resource" id="Resource_fpo_id"]
+script = ExtResource("1_fpo01")
+name = "id"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "Feste ID des Eintrags (z. B. wolf_sprint)."
+
+[sub_resource type="Resource" id="Resource_fpo_art"]
+script = ExtResource("1_fpo01")
+name = "art"
+type = 5
+required = true
+choices = PackedStringArray("rasse", "klasse", "rang")
+description = "Art des Pools: rasse (Familie aus familien.csv), klasse (aus gegnerklassen.csv) oder rang (normal, elite, selten, boss)."
+
+[sub_resource type="Resource" id="Resource_fpo_key"]
+script = ExtResource("1_fpo01")
+name = "schluessel"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "Wessen Pool: Familien-ID (art rasse), Klassen-ID (art klasse) bzw. Rang (art rang). Die Datenprüfung prüft den Verweis je nach art."
+
+[sub_resource type="Resource" id="Resource_fpo_ability"]
+script = ExtResource("1_fpo01")
+name = "faehigkeit"
+type = 6
+required = true
+choices = PackedStringArray()
+ref_folder = "res://data/abilities/"
+ref_label = "Fähigkeit"
+description = "Fähigkeit (ID der Fähigkeits-.tres, Zahlen in faehigkeitswerte.csv)."
+
+[sub_resource type="Resource" id="Resource_fpo_weight"]
+script = ExtResource("1_fpo01")
+name = "gewicht"
+type = 3
+default_value = "1"
+has_min = true
+choices = PackedStringArray()
+description = "Gewicht beim Ziehen (größer = häufiger; 0 = wird nie gezogen)."
+
+[sub_resource type="Resource" id="Resource_fpo_level"]
+script = ExtResource("1_fpo01")
+name = "stufe_min"
+type = 2
+default_value = "1"
+has_min = true
+min_value = 1.0
+choices = PackedStringArray()
+description = "Nur Gegner ab dieser Stufe können die Fähigkeit ziehen."
+
+[resource]
+script = ExtResource("2_fpo02")
+table = "faehigkeitspools"
+title = "Fähigkeits-Pools der Gegner"
+group = "Gegner"
+description = "Mögliche Fähigkeiten je Rasse, Klasse und Rang (#79), eine Zeile je Eintrag. Beim Erscheinen zieht der Host je Gegner zug_rasse, zug_klasse und zug_rang (gegner_raenge.csv) Fähigkeiten gewichtet ohne Zurücklegen; ist ein Pool kleiner, kommen alle. Die Spalte faehigkeiten in gegner.csv kommt immer dazu."
+key_columns = PackedStringArray("id")
+order = 16
+columns = Array[ExtResource("1_fpo01")]([SubResource("Resource_fpo_id"), SubResource("Resource_fpo_art"), SubResource("Resource_fpo_key"), SubResource("Resource_fpo_ability"), SubResource("Resource_fpo_weight"), SubResource("Resource_fpo_level")])

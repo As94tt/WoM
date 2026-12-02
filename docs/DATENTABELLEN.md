@@ -214,6 +214,7 @@ Eindeutig: `id`.
 | `name` | Text | ja |  |  | Anzeigename. |
 | `titel` | Text |  |  |  | Optionaler Titel unter dem Namen, z. B. <Anführer der Banditen>. |
 | `familie` | Verweis | ja |  | Familie aus `familien.csv` | Familie (ID aus familien.csv; für Talente, Fähigkeiten, Immunitäten, Familienbeute und die Platzhalterfarbe). |
+| `klasse` | Verweis | ja |  | Gegnerklasse aus `gegnerklassen.csv` | Gegnerklasse (ID aus gegnerklassen.csv, #79). Mit der Familie (Rasse) und dem Rang bestimmt sie die Fähigkeits-Pools (faehigkeitspools.csv). |
 | `rang` | Auswahl |  | normal | `normal`, `elite`, `selten`, `boss` | Rang; die Faktoren stehen in gegner_raenge.csv. |
 | `gesinnung` | Auswahl |  | feindlich | `feindlich`, `neutral` | feindlich greift an, neutral erst wenn angegriffen. |
 | `kampfart` | Auswahl |  | nahkampf | `nahkampf`, `fernkampf`, `zauberwirker` | Art des Kampfes. |
@@ -227,7 +228,7 @@ Eindeutig: `id`.
 | `parieren` | Kommazahl |  | 0 | 0 bis 100 | Parierchance in Prozent. |
 | `blocken` | Kommazahl |  | 0 | 0 bis 100 | Blockchance in Prozent. |
 | `immunitaeten` | Liste (ID) |  |  |  | Zustände oder Schulen, gegen die der Gegner immun ist (IDs, z. B. betaeubung\|feuer). |
-| `faehigkeiten` | Liste (Verweis) |  |  | Fähigkeit aus `res://data/abilities/` | Fähigkeiten des Gegners (IDs der Fähigkeits-.tres). |
+| `faehigkeiten` | Liste (Verweis) |  |  | Fähigkeit aus `res://data/abilities/` | Feste Fähigkeiten des Gegnertyps (IDs der Fähigkeits-.tres); kommen beim Erscheinen immer zu den aus den Pools gezogenen dazu (#79). |
 | `ki_profil` | Verweis |  |  | KI-Profil aus `res://data/ai_profiles/` | Verhaltensprofil der KI (ID der KI-Profil-.tres). |
 | `beutetabelle` | Verweis |  |  | Beutetabelle aus `beutetabellen.csv` (Spalte `tabelle`) | Optionale eigene Beute (Name in beutetabellen.csv). |
 | `modell` | Text |  |  |  | Pfad zum 3D-Modell; leer = Platzhalter-Kapsel. |
@@ -256,7 +257,7 @@ Eindeutig: `stufe`.
 
 #### gegner_raenge.csv – Gegnerränge
 
-Faktoren je Rang, mit denen die Stufenwerte multipliziert werden.
+Faktoren je Rang, mit denen die Stufenwerte multipliziert werden. Seit #79 außerdem, wie viele Fähigkeiten ein Gegner beim Erscheinen aus den Pools zieht, und die Auren des Rangs.
 
 Eindeutig: `rang`.
 
@@ -267,6 +268,10 @@ Eindeutig: `rang`.
 | `schaden_faktor` | Kommazahl |  | 1 | ab 0 | Faktor auf den Schaden. |
 | `erfahrung_faktor` | Kommazahl |  | 1 | ab 0 | Faktor auf die Erfahrung. |
 | `geld_faktor` | Kommazahl |  | 1 | ab 0 | Faktor auf die Geldbeute. |
+| `zug_rasse` | Ganzzahl |  | 0 | ab 0 | So viele Fähigkeiten zieht ein Gegner dieses Rangs aus dem Pool seiner Rasse (Familie, faehigkeitspools.csv, #79). |
+| `zug_klasse` | Ganzzahl |  | 0 | ab 0 | So viele Fähigkeiten aus dem Pool seiner Gegnerklasse (#79). |
+| `zug_rang` | Ganzzahl |  | 0 | ab 0 | So viele Fähigkeiten aus dem Pool seines Rangs (#79). |
+| `auren` | Liste (Verweis) |  |  | Aura aus `res://data/auras/` | Besonderheiten des Rangs: Auren (IDs der Aura-.tres), die jeder Gegner dieses Rangs ab dem Erscheinen dauerhaft trägt (#79), z. B. gegner_zaeh. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
 #### familien.csv – Gegnerfamilien
@@ -280,6 +285,18 @@ Eindeutig: `familie`.
 | `familie` | ID | ja |  |  | Feste ID der Familie (z. B. tier). Neue Familie = neue Zeile. |
 | `name` | Text | ja |  |  | Anzeigename. |
 | `farbe` | Farbe | ja |  |  | Platzhalterfarbe der Gegner-Kapsel als Hex-Code (Graubox); die Spalte „farbe“ in gegner.csv überschreibt sie. |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
+#### gegnerklassen.csv – Gegnerklassen
+
+Klassen der Gegner (#79). Zusammen mit der Familie (Rasse) bestimmt die Klasse, aus welchen Fähigkeits-Pools (faehigkeitspools.csv) ein Gegner beim Erscheinen zieht.
+
+Eindeutig: `klasse`.
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `klasse` | ID | ja |  |  | Feste ID der Gegnerklasse (z. B. wolf). Neue Klasse = neue Zeile. |
+| `name` | Text | ja |  |  | Anzeigename (z. B. im KI-Overlay). |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
 #### uebungspuppen.csv – Übungspuppen
@@ -308,6 +325,22 @@ Eindeutig: `id`.
 | `blockwert` | Kommazahl |  |  | ab 0 | Schaden, den ein Block abfängt (#34). Leer = Wertesystem (ohne Schild 0). |
 | `angriff_schaden` | Kommazahl |  | 0 | ab 0 | Nur Angriffspuppe (#35): fester Schaden je Schlag (körperlich, Nahkampfwurf: Ausweichen, Parieren, Blocken und Rüstung des Spielers wirken). |
 | `angriff_takt` | Kommazahl |  | 2 | 0,1 bis 60 | Nur Angriffspuppe (#35): Sekunden zwischen zwei Schlägen. |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
+#### faehigkeitspools.csv – Fähigkeits-Pools der Gegner
+
+Mögliche Fähigkeiten je Rasse, Klasse und Rang (#79), eine Zeile je Eintrag. Beim Erscheinen zieht der Host je Gegner zug_rasse, zug_klasse und zug_rang (gegner_raenge.csv) Fähigkeiten gewichtet ohne Zurücklegen; ist ein Pool kleiner, kommen alle. Die Spalte faehigkeiten in gegner.csv kommt immer dazu.
+
+Eindeutig: `id`.
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `id` | ID | ja |  |  | Feste ID des Eintrags (z. B. wolf_sprint). |
+| `art` | Auswahl | ja |  | `rasse`, `klasse`, `rang` | Art des Pools: rasse (Familie aus familien.csv), klasse (aus gegnerklassen.csv) oder rang (normal, elite, selten, boss). |
+| `schluessel` | ID | ja |  |  | Wessen Pool: Familien-ID (art rasse), Klassen-ID (art klasse) bzw. Rang (art rang). Die Datenprüfung prüft den Verweis je nach art. |
+| `faehigkeit` | Verweis | ja |  | Fähigkeit aus `res://data/abilities/` | Fähigkeit (ID der Fähigkeits-.tres, Zahlen in faehigkeitswerte.csv). |
+| `gewicht` | Kommazahl |  | 1 | ab 0 | Gewicht beim Ziehen (größer = häufiger; 0 = wird nie gezogen). |
+| `stufe_min` | Ganzzahl |  | 1 | ab 1 | Nur Gegner ab dieser Stufe können die Fähigkeit ziehen. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
 ### Welt

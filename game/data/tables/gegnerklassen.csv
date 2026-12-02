@@ -1,0 +1,8 @@
+﻿# Gegnerklassen (#79): bestimmen mit der Familie (Rasse) die Fähigkeits-Pools (faehigkeitspools.csv).
+klasse;name;notiz
+wolf;Wolf;
+baer;Bär;
+krieger;Krieger;
+schuetze;Schütze;
+hexer;Hexer;
+anfuehrer;Anführer;Pool kommt mit #82
