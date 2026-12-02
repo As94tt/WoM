@@ -335,6 +335,11 @@ func test_faehigkeiten_lassen_sich_einsetzen() -> void:
 		var player := _test_player(enemy.global_position + enemy.get_facing() * distance)
 		var result := enemy.get_caster_node().host_use(ability, player)
 		check_equal(result[0], AbilityError.Code.OK, "%s: einsetzbar (%s)" % [ability.id, result])
+		# Zauberzeit (z. B. Warnflächen, #81) sofort beenden, dann wirken die Effekte.
+		var caster := enemy.get_caster_node()
+		if caster.is_casting() and not bool(caster._cast["channel"]):
+			caster._cast["end"] = Network.host_time() - 0.01
+			caster._host_process()
 		if expected_auras.has(ability.id):
 			var entry: Array = expected_auras[ability.id]
 			var bearer: Unit = player if entry[1] else enemy
