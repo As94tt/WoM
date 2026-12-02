@@ -155,7 +155,7 @@ gegner_umwerfen;;;1;0;keine;0;0;20;1;0;0;0,5;waffe;0;0;kontroll_dauer:2;Pool bae
 gegner_zerfleischen;;;1;0;keine;0;0;15;1;0;0;0;waffe;0;0;blutung_faktor:0,3|blutung_dauer:9;Pool baer: nur Blutung (3 Ticks je blutung_faktor × Schlagschaden)
 gegner_wuchtschlag;;;1;0;keine;0;0;8;1;0;0;1,5;waffe;0;0;;Pool krieger
 gegner_betaeubender_hieb;;;1;0;keine;0;0;25;1;0;0;0,5;waffe;0;0;kontroll_dauer:2;Pool krieger: Schlag, dann Betäubung für kontroll_dauer
-gegner_wirbelhieb;;;1;0;keine;0;0;12;1;0;0;0,8;waffe;0;0;radius:5;Pool krieger: Fläche um den Gegner (radius)
+gegner_wirbelhieb;;;1;0;keine;1,5;0;12;1;0;0;0,8;waffe;0;0;radius:5;Pool krieger: Fläche um den Gegner (radius), Warnfläche (#81) über die zauberzeit
 gegner_praeziser_schuss;;;1;0;keine;0;0;8;1;30;0;1,8;waffe;0;0;flug:40;Pool schuetze: Projektil (flug m/s)
 gegner_fusswunde;;;1;0;keine;0;0;15;1;30;0;0,5;waffe;0;0;flug:40|verlangsamung_dauer:4;Pool schuetze: Schuss, dann Verlangsamung 30 % für verlangsamung_dauer
 gegner_rueckzug;;;1;0;keine;0;0;20;1;0;0;0;;0;0;;Pool schuetze: Sprung 8 m nach hinten (Feld distance in der .tres)
@@ -163,5 +163,5 @@ gegner_schattenblitz;;;1;0;keine;2;0;0;1;30;0;1,4;waffe;0;0;flug:25;Pool hexer: 
 gegner_schwaechungsfluch;;;1;0;keine;0;0;20;1;30;0;0;;10;0;;Pool hexer: dauer der Aura (−20 % verursachter Schaden)
 gegner_lebensentzug;;;1;0;keine;0;3;18;1;30;0;0,5;waffe;0;1;;Pool hexer: kanalisiert, je tick faktor × Schlagschaden als Schaden und als Heilung
 gegner_wutanfall;;;1;0;keine;0;0;40;1;0;0;0;;10;0;;Pool rang elite und selten: dauer der Aura (+25 % Schaden)
-gegner_erschuetterung;;;1;0;keine;0;0;18;1;0;0;0,8;waffe;0;0;radius:6|verlangsamung_dauer:4;Pool rang elite: Fläche (radius), Verlangsamung 30 % für verlangsamung_dauer
+gegner_erschuetterung;;;1;0;keine;2;0;18;1;0;0;0,8;waffe;0;0;radius:6|verlangsamung_dauer:4;Pool rang elite: Fläche (radius), Verlangsamung 30 % für verlangsamung_dauer, Warnfläche (#81) über die zauberzeit
 gegner_schwaechender_biss;;;1;0;keine;0;0;14;1;0;0;0,8;waffe;8;0;;Pool rang selten: Schlag, dann dauer der Aura (−20 % Rüstung)

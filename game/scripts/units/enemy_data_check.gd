@@ -15,6 +15,9 @@ extends RefCounted
 ##   Zahl, unbekannte Aura, spieler_min ohne spieler_radius bzw.
 ##   verbuendete_min ohne verbuendete_radius; Pool-Fähigkeit ohne Zeile
 ##   (auch Zauber und Kanäle, seit #86)
+## - Warnflächen (#81, AbilityData.warning, WarningData.validate): ohne
+##   Flächen-Effekt, ohne zauberzeit, mit castable_while_moving oder ohne
+##   werte.radius (Fehler in faehigkeitswerte.csv)
 ## Warnungen (der Stand bleibt gültig):
 ## - selten_gegner ohne Chance und ohne Zeit (erscheint nie)
 ## - Stufe ohne Zeile in gegner_stufenwerte.csv (es gilt die höchste
@@ -24,6 +27,8 @@ const TABLE := "spawngruppen"
 const POOL_TABLE := "faehigkeitspools"
 const USE_TABLE := "gegner_einsatz"
 const AURA_FOLDER := "res://data/auras/"
+const ABILITY_FOLDER := "res://data/abilities/"
+const ABILITY_TABLE := "faehigkeitswerte"
 
 
 static func check(data_set: DataSet) -> void:
@@ -64,6 +69,27 @@ static func check(data_set: DataSet) -> void:
 				break
 	_check_pools(data_set)
 	_check_use(data_set)
+	_check_warnings(data_set)
+
+
+## Warnflächen (#81): Jede Fähigkeit mit AbilityData.warning braucht einen
+## Flächen-Effekt, zauberzeit > 0 (Vorwarnzeit), werte.radius und darf nicht
+## castable_while_moving sein. Gemeldet an ihrer Zeile in faehigkeitswerte.csv.
+static func _check_warnings(data_set: DataSet) -> void:
+	# Ohne geladene Fähigkeitswerte (z. B. Teilstände in Tests) nichts prüfen.
+	if not data_set.tables.has(ABILITY_TABLE) or not DirAccess.dir_exists_absolute(ABILITY_FOLDER):
+		return
+	var file := "%s.csv" % ABILITY_TABLE
+	for name in ResourceLoader.list_directory(ABILITY_FOLDER):
+		if not name.ends_with(".tres"):
+			continue
+		var ability := load(ABILITY_FOLDER.path_join(name)) as AbilityData
+		if ability == null or ability.warning == null:
+			continue
+		var row := data_set.get_row(ABILITY_TABLE, String(ability.id))
+		for message in WarningData.validate(ability, row):
+			data_set.add_error(file, row.line if row != null else 0, "zauberzeit",
+					"%s: %s" % [ability.id, message])
 
 
 ## Einsatz der Gegner-Fähigkeiten (#85, gegner_einsatz.csv): bekannte
