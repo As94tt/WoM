@@ -31,9 +31,14 @@ func before_all() -> void:
 	_effects.name = "Effects"
 	_effects.add_to_group(GroundArea.CONTAINER_GROUP)
 	_root.add_child(_effects)
+	# Fester Zufall für Treffer und Schaden (wie test_warrior.gd): Ohne ihn
+	# verfehlte der Schattenblitz gelegentlich, und „trifft“ schlug fehl.
+	Combat._random = RandomNumberGenerator.new()
+	Combat._random.seed = 86
 
 
 func after_all() -> void:
+	Combat._random = null
 	if _root != null:
 		_root.free()
 
