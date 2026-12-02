@@ -21,7 +21,14 @@ extends Unit
 ## Gegners (get_natural_weapon_row): Schaden aus get_damage_range (Stufe ×
 ## Rang × schaden_mod), Tempo aus angriffstempo, Schule aus schule,
 ## Schussweite der Fernkämpfer aus dem Profil. kampfart „fernkampf“ und bis
-## #79 auch „zauberwirker“ schießen; faehigkeiten nutzt erst #79.
+## #86 auch „zauberwirker“ schießen.
+##
+## Fähigkeiten (#79): Rasse = Familie, Klasse = Spalte klasse. Der Host zieht
+## bei jedem Erscheinen (auch Respawn, dann ist es ein neuer Gegner) aus den
+## Pools der Rasse, Klasse und des Rangs (EnemyAbilityPool,
+## faehigkeitspools.csv) plus den festen faehigkeiten und legt die Auren des
+## Rangs an (gegner_raenge.csv, Spalte auren). ability_ids geht über
+## ServerSync an alle. Eingesetzt werden die Fähigkeiten erst mit #85.
 ##
 ## Graubox: Kapsel mit kleiner „Nase“ in Blickrichtung, Farbe der Familie
 ## (familien.csv) bzw. Spalte „farbe“, Größe = Spalte „groesse“ (Modell und
@@ -74,7 +81,15 @@ var net_motion: Array = []:
 		if is_node_ready():
 			_apply_data()
 
+## Fähigkeiten (#79): IDs der Fähigkeits-.tres, vom Host beim Erscheinen aus
+## den Pools gezogen (EnemyAbilityPool) und über ServerSync an alle
+## übertragen (auch an später Beitretende). Clients ziehen nie selbst. Bis
+## #85 setzt niemand sie ein.
+var ability_ids := PackedStringArray()
+
 var _row: TableRow = null
+## Host: Zufall für das Ziehen der Fähigkeiten (#79).
+var _ability_rng := RandomNumberGenerator.new()
 ## Eigene Waffe (#37): [Nahkampf, Fernkampf], beim Ändern der Daten neu.
 var _weapons: Array = [null, null]
 ## Host: zuletzt übertragene Bewegung und Zeitpunkt (net_motion).
@@ -100,6 +115,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	for sync in [_server_sync, _stats_sync, $CastSync]:
 		sync.add_visibility_filter(Network.is_peer_in_world)
+	_ability_rng.randomize()
 	_apply_data()
 
 
@@ -254,9 +270,61 @@ func get_damage_range() -> Vector2:
 	return Vector2(values.get(&"damage_min", 0.0), values.get(&"damage_max", 0.0))
 
 
-## Familie (ID aus familien.csv), z. B. „tier“.
+## Familie (ID aus familien.csv), z. B. „tier“. Das ist die Rasse (#79).
 func get_family() -> StringName:
 	return StringName(str(_row.get_value("familie", ""))) if _row != null else &""
+
+
+## Gegnerklasse (ID aus gegnerklassen.csv, #79), z. B. „wolf“.
+func get_enemy_class() -> StringName:
+	return StringName(str(_row.get_value("klasse", ""))) if _row != null else &""
+
+
+# --- Fähigkeiten und Rang-Besonderheiten (#79) --------------------------------
+
+## Gezogene Fähigkeiten (IDs), auf allen Instanzen gleich.
+func get_ability_ids() -> PackedStringArray:
+	return ability_ids
+
+
+## Gezogene Fähigkeiten als AbilityData (fehlende IDs fallen weg).
+func get_abilities() -> Array[AbilityData]:
+	var result: Array[AbilityData] = []
+	for id in ability_ids:
+		var ability := GameData.get_ability(StringName(id))
+		if ability != null:
+			result.append(ability)
+	return result
+
+
+## Host: Fähigkeiten neu aus den Pools ziehen (beim Erscheinen und Respawn).
+func draw_abilities() -> void:
+	if not multiplayer.is_server():
+		return
+	ability_ids = EnemyAbilityPool.draw_for(enemy_id, level, _ability_rng)
+
+
+## Host: fester Startwert für das Ziehen (Tests); danach neu ziehen.
+func set_ability_seed(value: int) -> void:
+	_ability_rng.seed = value
+	draw_abilities()
+
+
+## Auren des Rangs (Spalte auren in gegner_raenge.csv) als IDs.
+func get_rank_aura_ids() -> PackedStringArray:
+	return EnemyAbilityPool.rank_auras_for(enemy_id)
+
+
+## Host: Rang-Auren dauerhaft auf den Gegner legen (beim Erscheinen und nach
+## dem Zurücksetzen der KI, das alle Auren entfernt).
+func apply_rank_auras() -> void:
+	var combat := get_combat()
+	if not multiplayer.is_server() or combat == null or is_dead():
+		return
+	for id in get_rank_aura_ids():
+		var aura := GameData.get_aura(StringName(id))
+		if aura != null and combat.get_stacks(aura.id) <= 0:
+			combat.apply_aura(aura, self)
 
 
 # --- Einheit -----------------------------------------------------------------
@@ -326,6 +394,10 @@ func _apply_data() -> void:
 	_stats.reapply()
 	if multiplayer.is_server() and not is_dead():
 		_stats.refill()
+	# Fähigkeiten und Rang-Besonderheiten (#79): nur der Host zieht.
+	if multiplayer.is_server():
+		draw_abilities()
+		apply_rank_auras()
 	unit_changed.emit()
 
 

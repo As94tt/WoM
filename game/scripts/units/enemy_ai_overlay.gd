@@ -5,7 +5,9 @@ extends Node3D
 ## Rein lokal auf der Instanz, die es einschaltet; sendet nichts.
 ##
 ## Zeigt für jeden Gegner in der Nähe des eigenen Spielers:
-## - über dem Kopf Name, Stufe, KI-Zustand und Ziel (vom Host übertragen:
+## - über dem Kopf Name, Stufe, Rasse, Klasse, die gezogenen Fähigkeiten und
+##   die Besonderheiten des Rangs (#79, Enemy.ability_ids vom Host),
+##   KI-Zustand und Ziel (vom Host übertragen:
 ##   EnemyAi.state, Bedrohungsziel aus threat_state); für das eigene
 ##   aktuelle Ziel zusätzlich die Bedrohungsliste mit Werten,
 ## - am Boden den Aggro-Radius für den eigenen Spieler (Kreis um den Gegner,
@@ -111,6 +113,7 @@ static func describe(enemy: Enemy, local_target: Unit) -> String:
 	var ai := enemy.get_ai()
 	var combat := enemy.get_combat()
 	var lines: PackedStringArray = ["%s (Stufe %d)" % [enemy.get_unit_name(), enemy.get_level()]]
+	lines.append_array(describe_abilities(enemy))
 	lines.append("Zustand: %s" % ai.get_state_name())
 	var target := combat.get_threat_target() if combat != null else null
 	lines.append("Ziel: %s" % (target.get_unit_name() if target != null else "–"))
@@ -125,6 +128,30 @@ static func describe(enemy: Enemy, local_target: Unit) -> String:
 		for entry: Array in entries:
 			lines.append("  %s: %d" % [entry[0], entry[1]])
 	return "\n".join(lines)
+
+
+## Zeilen zu Rasse, Klasse, gezogenen Fähigkeiten und Besonderheiten des
+## Rangs (#79). Die Fähigkeiten kommen vom Host (Enemy.ability_ids).
+static func describe_abilities(enemy: Enemy) -> PackedStringArray:
+	var family := Data.familie(enemy.get_family())
+	var enemy_class := Data.gegnerklasse(enemy.get_enemy_class())
+	var lines: PackedStringArray = ["Rasse: %s · Klasse: %s" % [
+			String(family.get_value("name", enemy.get_family())) if family != null else "–",
+			String(enemy_class.get_value("name", enemy.get_enemy_class())) if enemy_class != null else "–"]]
+	var names: PackedStringArray = []
+	for id in enemy.get_ability_ids():
+		var ability := GameData.get_ability(StringName(id))
+		names.append(ability.display_name if ability != null else id)
+	lines.append("Fähigkeiten: %s" % (", ".join(names) if not names.is_empty() else "–"))
+	var special: PackedStringArray = []
+	for id in enemy.get_rank_aura_ids():
+		var aura := GameData.get_aura(StringName(id))
+		special.append(aura.display_name if aura != null else id)
+	for id in enemy.get_base_immunities():
+		special.append("immun: %s" % id)
+	if not special.is_empty():
+		lines.append("Besonderheiten: %s" % ", ".join(special))
+	return lines
 
 
 func _draw_enemy(enemy: Enemy, player: Unit, lines: Array) -> void:
