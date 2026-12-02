@@ -1077,7 +1077,11 @@ func _swing(target: Unit, row: TableRow, factor: float, source: StringName, sour
 	var stats := _unit.get_stats()
 	var flags := Combat.FLAG_DUAL_WIELD \
 			if not ranged and stats != null and stats.has_flag(StatBlock.FLAG_OFFHAND_WEAPON) else 0
-	var result := Combat.roll_damage(_unit, target, amount, &"physisch",
+	# Schule der Waffe (Gegner, #37: Spalte „schule“ in gegner.csv).
+	var school := StringName(str(row.get_value("schule", "")))
+	if school == &"":
+		school = &"physisch"
+	var result := Combat.roll_damage(_unit, target, amount, school,
 			HitFormulas.AttackKind.RANGED if ranged else HitFormulas.AttackKind.MELEE, ctx, flags)
 	# Ereignis für Auslöser, die nur automatische Angriffe betreffen (#53,
 	# z. B. Wutentbrannt: +Wut je automatischem Angriff).

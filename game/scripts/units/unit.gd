@@ -184,6 +184,32 @@ func host_move_to(target: Transform3D) -> void:
 	global_transform = target
 
 
+## Eigene Waffe für den automatischen Angriff (Felder wie
+## platzhalterwaffen.csv, dazu „schule“) oder null = Waffe aus Ausrüstung bzw.
+## Platzhalter (Combat.weapon_row). Gegner (#37) bauen sie aus gegner.csv.
+func get_natural_weapon_row(_ranged: bool) -> TableRow:
+	return null
+
+
+## Host (#37): Darf die Einheit gerade neue Einträge auf ihre
+## Bedrohungsliste nehmen? Gegner beim Zurücklaufen nicht.
+func accepts_threat() -> bool:
+	return true
+
+
+## Host (#37): Weicht die Einheit gerade allem aus (Gegner beim
+## Zurücklaufen)? Treffer zeigen dann „Ausgewichen“ statt „Immun“.
+func is_evading() -> bool:
+	return false
+
+
+## Host (#37): Bleibt die Einheit im Kampf, solange ihre Bedrohungsliste
+## nicht leer ist (Gegner mit KI, die das Ende des Kampfes selbst bestimmt)?
+## Ohne KI verlässt sie den Kampf nach kampf_dauer und vergisst die Liste.
+func keeps_combat_with_threat() -> bool:
+	return false
+
+
 # --- Auren und Zustände (#32) -----------------------------------------------
 
 ## Auren, Zustände und Kampfzustand (Kindknoten „Combat“) oder null.

@@ -24,6 +24,9 @@ extends Node
 ##   zufälligen Zeit erscheint (ab Start bzw. ab seinem Tod).
 ## Bosse sind Gegner mit Rang „boss“ an festen Punkten; ihre lange Respawnzeit
 ## steht in ihrer Spawngruppe.
+## Gegner-KI (#37): Jeder Gegner bekommt seinen Erscheinungsort als
+## Ausgangspunkt; hat die Spawngruppe gemeinsamer_angriff, teilen die Gegner
+## eines Bereichs eine Gruppe (EnemyAi.group_id).
 ##
 ## Die Leiche bleibt liegen, bis UnitCombat sie nach leiche_dauer entfernt
 ## (unabhängig vom Respawn). Die Zeit zählt der Manager selbst (advance),
@@ -184,7 +187,10 @@ func _do_dev(action: String, value: Variant) -> void:
 func spawn_free(enemy_id: StringName, enemy_level: int, at: Transform3D) -> Enemy:
 	if not Network.is_host() or Data.gegner(enemy_id) == null:
 		return null
-	var enemy := _create(enemy_id, enemy_level, _on_ground(at))
+	var ground := _on_ground(at)
+	var enemy := _create(enemy_id, enemy_level, ground)
+	# Freie Gegner haben keine Gruppe (#37).
+	_setup_ai(enemy, ground, null)
 	enemy_spawned.emit(enemy, null)
 	return enemy
 
@@ -402,6 +408,7 @@ func _try_spawn(slot: Slot, check_players: bool) -> Enemy:
 		slot.delays += 1
 		return null
 	var enemy := _create(enemy_id, int(choice[1]), at)
+	_setup_ai(enemy, at, slot.area)
 	slot.enemy = enemy
 	slot.rare = bool(choice[2])
 	slot.respawn_at = -1.0
@@ -421,6 +428,17 @@ func _create(enemy_id: StringName, enemy_level: int, at: Transform3D) -> Enemy:
 	enemy.transform = at
 	_units.add_child(enemy, true)
 	return enemy
+
+
+## KI (#37): Ausgangspunkt = Erscheinungsort; Gruppe für gemeinsames
+## Angreifen = Spawnbereich, wenn die Spawngruppe gemeinsamer_angriff hat.
+func _setup_ai(enemy: Enemy, at: Transform3D, area: EnemySpawnArea) -> void:
+	var ai := enemy.get_ai()
+	if ai == null:
+		return
+	ai.set_home(at)
+	var row := area.get_group_row() if area != null else null
+	ai.group_id = area.get_instance_id() if row != null and bool(row.get_value("gemeinsamer_angriff", false)) else 0
 
 
 func _on_slot_enemy_died(_killer: Unit, slot: Slot) -> void:

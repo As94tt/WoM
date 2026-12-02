@@ -9,13 +9,19 @@ extends Unit
 ## ruestung_mod, zauberschutz_mod). Ausweichen, Parieren und Blocken kommen
 ## direkt aus gegner.csv (leere Zelle = Wertesystem). Sie gehen als feste
 ## Grundwerte in CharacterStats (get_stat_base_overrides), wie bei den
-## Übungspuppen. Der Schaden (get_damage_range) wird erst von der KI (#37)
-## genutzt; ebenso kampfart, angriffstempo, schule, faehigkeiten und
-## ki_profil, die hier nur gelesen werden.
+## Übungspuppen.
 ##
 ## Gesinnung, Rang, Immunitäten, Name und Titel kommen aus gegner.csv. Der
 ## Gegner gibt beim Tod Erfahrung (#27, ExperienceService; Gruppe bis #74 wie
-## dort beschrieben). Er steht still (keine KI in #36).
+## dort beschrieben).
+##
+## KI (#37): Kindknoten „Ai“ (EnemyAi, nur auf dem Host aktiv) mit dem
+## Verhaltensprofil aus ki_profil (AiProfileData) und „Navigation“
+## (NavigationAgent3D). Der automatische Angriff nutzt die eigene Waffe des
+## Gegners (get_natural_weapon_row): Schaden aus get_damage_range (Stufe ×
+## Rang × schaden_mod), Tempo aus angriffstempo, Schule aus schule,
+## Schussweite der Fernkämpfer aus dem Profil. kampfart „fernkampf“ und bis
+## #79 auch „zauberwirker“ schießen; faehigkeiten nutzt erst #79.
 ##
 ## Graubox: Kapsel mit kleiner „Nase“ in Blickrichtung, Farbe der Familie
 ## (familien.csv) bzw. Spalte „farbe“, Größe = Spalte „groesse“ (Modell und
@@ -27,12 +33,32 @@ extends Unit
 ## enemy_id, level, Position und Drehung, „StatsSync“ Leben, Werte, Auren
 ## und Bedrohung, „CastSync“ Zauber (alle Authority Host). Clients leiten
 ## Name, Farbe und Größe aus denselben Tabellen ab.
+## Seit #37 überträgt ServerSync außerdem KI-Zustand, Laufweg und
+## Ausgangspunkt (Ai:state, Ai:path, Ai:home) sowie net_motion (Host-Zeit,
+## Position, Drehung, höchstens sync_rate_hz-mal pro Sekunde). Clients zeigen
+## das Modell daraus leicht verzögert und weich interpoliert (wie fremde
+## Spieler, NetworkSettings.interpolation_delay_ms); die Kollision bleibt an
+## der vom Host übertragenen Position.
 
 ## Spalte in gegner.csv → Wert im Wertesystem (Prozentwerte, leer = Formel).
 const AVOIDANCE_COLUMNS := {"ausweichen": &"dodge", "parieren": &"parry", "blocken": &"block"}
 ## Graubox: Maße der Kapsel bei groesse 1 (wie die Kollision in enemy.tscn).
 const BODY_RADIUS := 0.4
 const BODY_HEIGHT := 1.8
+## Kampfarten, die schießen (bis #79 auch die Zauberwirker).
+const RANGED_KINDS: Array[String] = ["fernkampf", "zauberwirker"]
+const NETWORK_SETTINGS: NetworkSettings = preload("res://data/network/network_settings.tres")
+## Springt ein Gegner weiter als so viele Meter (Zurücksetzen, Teleport),
+## wird nicht interpoliert.
+const SNAP_DISTANCE := 8.0
+
+## Host → Clients (ServerSync): [Host-Zeit in s, Position, Drehung um Y].
+## Clients puffern die Werte und interpolieren das Modell.
+var net_motion: Array = []:
+	set(value):
+		net_motion = value
+		if not Network.is_host():
+			_push_motion(value)
 
 ## Zeile in gegner.csv. Beim Erzeugen gesetzt (Host) und übertragen.
 @export var enemy_id: StringName = &"":
@@ -49,10 +75,19 @@ const BODY_HEIGHT := 1.8
 			_apply_data()
 
 var _row: TableRow = null
+## Eigene Waffe (#37): [Nahkampf, Fernkampf], beim Ändern der Daten neu.
+var _weapons: Array = [null, null]
+## Host: zuletzt übertragene Bewegung und Zeitpunkt (net_motion).
+var _sent_position := Vector3.INF
+var _sent_yaw := INF
+var _sent_at := -INF
+## Client: empfangene Bewegungen [Zeit, Position, Drehung], älteste zuerst.
+var _motion: Array[Array] = []
 
 @onready var _stats: CharacterStats = $Stats
 @onready var _server_sync: MultiplayerSynchronizer = $ServerSync
 @onready var _stats_sync: MultiplayerSynchronizer = $StatsSync
+@onready var _ai: EnemyAi = get_node_or_null(^"Ai") as EnemyAi
 
 
 func _enter_tree() -> void:
@@ -72,6 +107,76 @@ func _ready() -> void:
 func refresh_visibility() -> void:
 	for sync in [_server_sync, _stats_sync, $CastSync]:
 		sync.update_visibility()
+
+
+func _process(_delta: float) -> void:
+	if Network.is_host():
+		_publish_motion()
+	else:
+		_interpolate_model()
+
+
+# --- KI (#37) ----------------------------------------------------------------
+
+## KI-Knoten (EnemyAi) oder null.
+func get_ai() -> EnemyAi:
+	return _ai
+
+
+## Verhaltensprofil aus der Spalte ki_profil (leer = „standard“).
+func get_ai_profile() -> AiProfileData:
+	var id := StringName(str(_row.get_value("ki_profil", ""))) if _row != null else &""
+	return AiProfileData.get_profile(id)
+
+
+## Kampfart aus gegner.csv („nahkampf“, „fernkampf“, „zauberwirker“).
+func get_attack_kind() -> String:
+	return String(_row.get_value("kampfart", "nahkampf")) if _row != null else "nahkampf"
+
+
+## Schießt der Gegner (Fernkämpfer, bis #79 auch Zauberwirker)?
+func is_ranged_attacker() -> bool:
+	return RANGED_KINDS.has(get_attack_kind())
+
+
+## Eigene Waffe aus den Daten (Combat.weapon_row): Schaden aus
+## get_damage_range, Tempo aus angriffstempo, Schule aus schule; Fernkämpfer
+## schießen bis fernkampf_abstand des KI-Profils.
+func get_natural_weapon_row(ranged: bool) -> TableRow:
+	if _row == null:
+		return null
+	var index := 1 if ranged and is_ranged_attacker() else 0
+	if _weapons[index] == null:
+		var damage := get_damage_range()
+		var row := TableRow.new()
+		row.table = "gegner"
+		row.values = {
+			"id": String(enemy_id),
+			"name": get_unit_name(),
+			"tempo": maxf(0.1, float(_row.get_value("angriffstempo", 2.0))),
+			"schaden_min": damage.x,
+			"schaden_max": maxf(damage.x, damage.y),
+			"reichweite": get_ai_profile().fernkampf_abstand if index == 1 else 0.0,
+			"schule": String(_row.get_value("schule", "physisch")),
+		}
+		_weapons[index] = row
+	return _weapons[index]
+
+
+## Host: Neue Einträge auf der Bedrohungsliste nur, solange der Gegner nicht
+## zurückläuft.
+func accepts_threat() -> bool:
+	return _ai == null or _ai.state != EnemyAi.State.RETURN
+
+
+## Beim Zurücklaufen weicht der Gegner allem aus („Ausgewichen“).
+func is_evading() -> bool:
+	return _ai != null and _ai.state == EnemyAi.State.RETURN
+
+
+## Mit KI endet der Kampf erst beim Zurücksetzen (EnemyAi).
+func keeps_combat_with_threat() -> bool:
+	return _ai != null
 
 
 # --- Daten -------------------------------------------------------------------
@@ -207,14 +312,16 @@ func get_base_immunities() -> PackedStringArray:
 
 func _apply_data() -> void:
 	_row = Data.gegner(enemy_id)
+	_weapons = [null, null]
 	if _row == null and enemy_id != &"":
 		push_warning("Enemy: Gegner „%s“ fehlt in gegner.csv." % enemy_id)
 	_apply_placeholder()
 	if multiplayer.is_server() and _row != null:
-		# Waffen-Zustände für die Platzhalter-Waffe (Combat.weapon_row, #37).
-		var kind := String(_row.get_value("kampfart", "nahkampf"))
+		# Waffen-Zustände (#37): Nahkampfwaffe erlaubt Parieren, Fernkampf
+		# lässt UnitCaster außerhalb der Nahkampfreichweite schießen.
+		var kind := get_attack_kind()
 		_stats.set_flag(StatBlock.FLAG_MELEE_WEAPON, kind == "nahkampf")
-		_stats.set_flag(StatBlock.FLAG_RANGED_WEAPON, kind == "fernkampf")
+		_stats.set_flag(StatBlock.FLAG_RANGED_WEAPON, RANGED_KINDS.has(kind))
 	_stats.refresh_from_unit()
 	_stats.reapply()
 	if multiplayer.is_server() and not is_dead():
@@ -234,3 +341,78 @@ func _apply_placeholder() -> void:
 	material.albedo_color = placeholder_color(enemy_id)
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		(node as MeshInstance3D).material_override = material
+
+
+# --- Bewegung im Netzwerk (#37) -----------------------------------------------
+
+## Host: Position und Drehung übertragen, wenn sie sich geändert haben
+## (höchstens sync_rate_hz-mal pro Sekunde; die letzte Änderung immer).
+func _publish_motion() -> void:
+	if not is_inside_tree():
+		return
+	var position_now := global_position
+	var yaw := rotation.y
+	if position_now == _sent_position and is_equal_approx(yaw, _sent_yaw):
+		return
+	var now := Network.host_time()
+	if now - _sent_at < 1.0 / maxf(1.0, NETWORK_SETTINGS.sync_rate_hz):
+		return
+	_sent_position = position_now
+	_sent_yaw = yaw
+	_sent_at = now
+	net_motion = [now, position_now, yaw]
+
+
+## Client: empfangene Bewegung puffern (Sprünge leeren den Puffer).
+func _push_motion(value: Array) -> void:
+	if value.size() < 3:
+		return
+	var entry: Array = [float(value[0]), value[1] as Vector3, float(value[2])]
+	if not _motion.is_empty():
+		var last: Array = _motion[-1]
+		if entry[0] <= last[0]:
+			return
+		if (entry[1] as Vector3).distance_to(last[1]) > SNAP_DISTANCE:
+			_motion.clear()
+	_motion.append(entry)
+	while _motion.size() > int(NETWORK_SETTINGS.sync_rate_hz) + 2:
+		_motion.pop_front()
+
+
+## Client: Modell weich zwischen zwei empfangenen Ständen zeigen, so weit in
+## der Vergangenheit wie fremde Spieler (interpolation_delay_ms). Der Körper
+## (Kollision, Namensplakette) bleibt an der übertragenen Position.
+func _interpolate_model() -> void:
+	var model := get_node_or_null(^"Model") as Node3D
+	if model == null:
+		return
+	if _motion.is_empty() or is_dead() or not is_inside_tree():
+		model.position = Vector3.ZERO
+		model.rotation.y = 0.0
+		return
+	var render_time := Network.host_time() - NETWORK_SETTINGS.interpolation_delay_ms / 1000.0
+	var sample := sample_motion(_motion, render_time)
+	# Weit weg vom Körper (z. B. verpasste Stände): nicht interpolieren.
+	if (sample[0] as Vector3).distance_to(global_position) > SNAP_DISTANCE:
+		model.position = Vector3.ZERO
+		model.rotation.y = 0.0
+		return
+	model.position = global_basis.inverse() * ((sample[0] as Vector3) - global_position)
+	model.rotation.y = wrapf(float(sample[1]) - rotation.y, -PI, PI)
+
+
+## Position und Drehung zur Zeit time aus Ständen [Zeit, Position, Drehung]
+## (älteste zuerst): zwischen zwei Ständen linear, davor bzw. danach der
+## erste bzw. letzte. Gibt [Position, Drehung] zurück.
+static func sample_motion(entries: Array, time: float) -> Array:
+	var older: Array = entries[0]
+	if time <= float(older[0]):
+		return [older[1], older[2]]
+	for entry: Array in entries:
+		if float(entry[0]) <= time:
+			older = entry
+			continue
+		var span := float(entry[0]) - float(older[0])
+		var t := clampf((time - float(older[0])) / span, 0.0, 1.0) if span > 0.0 else 1.0
+		return [(older[1] as Vector3).lerp(entry[1], t), lerp_angle(float(older[2]), float(entry[2]), t)]
+	return [older[1], older[2]]

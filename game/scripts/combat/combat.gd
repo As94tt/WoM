@@ -156,7 +156,8 @@ static func roll_damage(caster: Unit, target: Unit, base_amount: float, school: 
 		enter_combat(caster)
 		list_pair(caster, target)
 	if is_immune(target, school):
-		result.outcome = HitFormulas.Outcome.IMMUNE
+		# Gegner beim Zurücklaufen (#37): „Ausgewichen“ statt „Immun“.
+		result.outcome = HitFormulas.Outcome.DODGE if target.is_evading() else HitFormulas.Outcome.IMMUNE
 		report(result)
 		return result
 	result.outcome = HitFormulas.roll(kind, hit_table(caster, target, kind, flags), _rng())
@@ -414,10 +415,18 @@ static func is_immune(target: Unit, school: StringName) -> bool:
 ## Waffenschaden. Spielerfiguren (#29): die angelegte Fernkampfwaffe (bei
 ## ranged) bzw. Haupthandwaffe (PlayerEquipment, Felder wie
 ## platzhalterwaffen.csv). Ohne angelegte Waffe sowie für Übungspuppen und
-## Gegner gilt wie seit #33 die Platzhalter-Waffe aus platzhalterwaffen.csv
-## nach den Zuständen: Fernkampf, wenn ranged und der Zustand gesetzt ist,
-## sonst Haupthand mit Nahkampfwaffe, sonst unbewaffnet. null ohne Daten.
+## Gegner (#37) nutzen ihre eigene Waffe (Unit.get_natural_weapon_row:
+## Schaden aus Stufe und Rang, angriffstempo und schule aus gegner.csv,
+## Schussweite aus dem KI-Profil). Ohne angelegte Waffe sowie für
+## Übungspuppen gilt wie seit #33 die Platzhalter-Waffe aus
+## platzhalterwaffen.csv nach den Zuständen: Fernkampf, wenn ranged und der
+## Zustand gesetzt ist, sonst Haupthand mit Nahkampfwaffe, sonst unbewaffnet.
+## null ohne Daten. Die Spalte „schule“ (fehlt = physisch) bestimmt die
+## Schadensschule des Schlags (UnitCaster._swing).
 static func weapon_row(unit: Unit, ranged := false) -> TableRow:
+	var natural := unit.get_natural_weapon_row(ranged) if unit != null else null
+	if natural != null:
+		return natural
 	var equipment := unit.get_node_or_null(^"Equipment") as PlayerEquipment if unit != null else null
 	if equipment != null:
 		var equipped: TableRow = equipment.get_weapon_row(EquipmentRules.RANGED) if ranged else null

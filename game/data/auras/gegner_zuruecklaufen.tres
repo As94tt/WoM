@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="AuraData" format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/aura_data.gd" id="1_aura"]
+
+[resource]
+script = ExtResource("1_aura")
+id = &"gegner_zuruecklaufen"
+display_name = "Zurücklaufen"
+description = "Gegner-KI (#37): Der Gegner läuft zu seinem Ausgangspunkt zurück und ist dabei unverwundbar. Angriffe zeigen „Ausgewichen“."
+hidden = true
+cancelable = false
+states = 64
