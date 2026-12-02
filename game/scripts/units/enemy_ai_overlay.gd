@@ -33,6 +33,7 @@ func _ready() -> void:
 	material.vertex_color_use_as_albedo = true
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.no_depth_test = true
+	material.render_priority = 1
 	_lines = MeshInstance3D.new()
 	_lines.name = "Lines"
 	_lines.mesh = _mesh
@@ -169,6 +170,8 @@ func _update_label(enemy: Enemy, player: Unit) -> void:
 	if label == null or not is_instance_valid(label):
 		label = Label3D.new()
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		# Feste Bildschirmgröße: nah und fern gleich lesbar.
+		label.fixed_size = true
 		label.pixel_size = STYLE.label_pixel_size
 		label.no_depth_test = true
 		label.layers = 1 << (WorldZone.DEV_RENDER_LAYER - 1)

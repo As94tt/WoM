@@ -78,6 +78,11 @@ const RANGED_RESUME := 0.5
 const BACK_OFF := 4.0
 ## Ziel-Änderung in Metern, ab der der Weg neu gesucht wird.
 const REPATH_DISTANCE := 0.75
+## Endet der Weg zum Ziel weiter als so viele Meter (waagerecht) vom Ziel
+## entfernt, gilt es als nicht erreichbar („kein Weg“).
+const REACH_TOLERANCE := 1.5
+## Zurücklaufen: Endet der Weg so nah am Ausgangspunkt, gilt er als erreicht.
+const HOME_TOLERANCE := 2.0
 ## Drehgeschwindigkeit in Grad pro Sekunde.
 const TURN_SPEED_DEG := 720.0
 ## Zurücklaufen: Ist der Gegner nach (Weg / Tempo) × RETURN_TIMEOUT_FACTOR +
@@ -126,6 +131,7 @@ var _chase: Unit = null
 var _chase_stop := 0.0
 var _wander_wait := 0.0
 var _no_path_time := 0.0
+var _reachable := true
 var _return_time := 0.0
 var _return_limit := 0.0
 
@@ -340,7 +346,9 @@ func _step_combat(delta: float) -> void:
 
 func _step_return(delta: float) -> void:
 	_return_time += delta
-	var arrived := _horizontal_distance(_enemy.global_position, home) <= ARRIVE_DISTANCE
+	var distance := _horizontal_distance(_enemy.global_position, home)
+	# Am Ende des Weges (NavMesh) knapp neben dem Ausgangspunkt zählt auch.
+	var arrived := distance <= ARRIVE_DISTANCE or (not _moving and distance <= HOME_TOLERANCE)
 	if arrived or _return_time > _return_limit:
 		if not arrived:
 			# Kein Weg zurück: an den Ausgangspunkt setzen.
@@ -354,6 +362,7 @@ func _enter_combat(alert_group: bool) -> void:
 	state = State.COMBAT
 	active = true
 	_no_path_time = 0.0
+	_reachable = true
 	_decision_timer = 0.0
 	_stop()
 	_enemy.auto_attacking = true
@@ -433,6 +442,7 @@ func _decide(target: Unit) -> void:
 	var melee := Data.konstante(&"nahkampf_reichweite", 5.0)
 	var distance := _enemy.distance_to_unit(target)
 	_enemy.auto_attacking = true
+	_reachable = _compute_reachable(target)
 	if _enemy.is_ranged_attacker():
 		if distance <= melee:
 			if profile.nahkampf_wechsel:
@@ -468,8 +478,9 @@ func _set_chase(target: Unit, stop_distance: float) -> void:
 	_set_move(target.global_position, _enemy.get_ai_profile().lauftempo_kampf, false)
 
 
-## „Kein Weg“: Zähler läuft, solange das Ziel laut NavigationAgent nicht
-## erreichbar ist und der Gegner es nicht angreifen kann.
+## „Kein Weg“: Zähler läuft, solange das Ziel über das NavMesh nicht
+## erreichbar ist (Weg endet nicht beim Ziel, geprüft im Zielwahl-Takt) und
+## der Gegner es nicht angreifen kann.
 func _update_no_path(delta: float, target: Unit) -> void:
 	if _can_attack(target) or _is_reachable():
 		_no_path_time = 0.0
@@ -492,9 +503,18 @@ func _can_attack(target: Unit) -> bool:
 func _is_reachable() -> bool:
 	if reachable_override >= 0:
 		return reachable_override == 1
-	if not _nav_ready or _agent == null or not _moving:
+	return _reachable
+
+
+## Endet der Weg über das NavMesh beim Ziel? (Zielwahl-Takt; ohne NavMesh ja.)
+func _compute_reachable(target: Unit) -> bool:
+	if not _nav_ready or _agent == null:
 		return true
-	return _agent.is_target_reachable()
+	var route := NavigationServer3D.map_get_path(_agent.get_navigation_map(), _enemy.global_position,
+			target.global_position, true)
+	if route.is_empty():
+		return false
+	return _horizontal_distance(route[route.size() - 1], target.global_position) 			<= REACH_TOLERANCE + target.get_body_radius()
 
 
 ## Spieler, die zu weit weg sind (ki_aktiv_radius), von der Liste nehmen.
@@ -561,6 +581,12 @@ func _move(delta: float) -> void:
 	if _horizontal_distance(position, _move_target) <= ARRIVE_DISTANCE:
 		_stop()
 		return
+	if _nav_ready and _agent != null and _agent.is_navigation_finished():
+		# Ende des Weges: so nah wie das NavMesh erlaubt. Beim Verfolgen
+		# stehen bleiben (der Zähler „kein Weg“ entscheidet), sonst angekommen.
+		if _chase == null:
+			_stop()
+		return
 	var next := _next_point()
 	var offset := next - position
 	if not _nav_ready:
@@ -578,8 +604,6 @@ func _move(delta: float) -> void:
 
 func _next_point() -> Vector3:
 	if _nav_ready and _agent != null:
-		if _agent.is_navigation_finished():
-			return _move_target
 		return _agent.get_next_path_position()
 	return _move_target
 
