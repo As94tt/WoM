@@ -12,9 +12,11 @@ extends Node3D
 ##   KI-Zustand und Ziel (vom Host übertragen:
 ##   EnemyAi.state, Bedrohungsziel aus threat_state); für das eigene
 ##   aktuelle Ziel zusätzlich die Bedrohungsliste mit Werten,
+## - bei Bosskämpfen (#82) Phase (Nummer, ID), Phasenzeit, Kampfzeit und den
+##   Spruch der Phase (BossEncounter; Phase und Startzeiten vom Host),
 ## - am Boden den Aggro-Radius für den eigenen Spieler (Kreis um den Gegner,
-##   grau, wenn er nicht von selbst angreift) und die Leine (Kreis um den
-##   Ausgangspunkt),
+##   grau, wenn er nicht von selbst angreift) und die Leine bzw. den
+##   Boss-Raum (#82, raum_radius; Kreis um den Ausgangspunkt),
 ## - den Laufweg (EnemyAi.path) und eine Linie zum Ziel.
 ## Farben und Maße aus res://data/units/ki_overlay.tres (AiOverlayStyle).
 ## Graubox-Entwicklerwerkzeug: Label3D und Linien, keine Theme-Elemente.
@@ -117,6 +119,7 @@ static func describe(enemy: Enemy, local_target: Unit) -> String:
 	var lines: PackedStringArray = ["%s (Stufe %d)" % [enemy.get_unit_name(), enemy.get_level()]]
 	lines.append_array(describe_abilities(enemy))
 	lines.append("Zustand: %s" % ai.get_state_name())
+	lines.append_array(describe_boss(enemy))
 	var target := combat.get_threat_target() if combat != null else null
 	lines.append("Ziel: %s" % (target.get_unit_name() if target != null else "–"))
 	if enemy == local_target and combat != null:
@@ -130,6 +133,25 @@ static func describe(enemy: Enemy, local_target: Unit) -> String:
 		for entry: Array in entries:
 			lines.append("  %s: %d" % [entry[0], entry[1]])
 	return "\n".join(lines)
+
+
+## Zeilen zum Bosskampf (#82): Phase, Phasenzeit, Kampfzeit, Spruch. Leer,
+## wenn der Gegner keine Phasen hat. Auch für Tests.
+static func describe_boss(enemy: Enemy) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if not enemy.is_boss_encounter():
+		return lines
+	var boss := enemy.get_boss()
+	var data := boss.get_phase_data()
+	lines.append("Phase: %d/%d (%s) · Phasenzeit %s s · Kampfzeit %s s" % [boss.phase + 1, boss.get_phases().size(),
+			data.id if data != null else "–", EnemyAbilityUse._num(boss.get_phase_time()),
+			EnemyAbilityUse._num(boss.get_fight_time())])
+	if data != null and data.spruch != "":
+		lines.append("Spruch: „%s“" % data.spruch)
+	var profile := enemy.get_ai_profile()
+	if profile.has_room():
+		lines.append("Raum: %s m" % EnemyAbilityUse._num(profile.raum_radius))
+	return lines
 
 
 ## Zeilen zu Rasse, Klasse, gezogenen Fähigkeiten und Besonderheiten des
@@ -191,8 +213,9 @@ func _draw_enemy(enemy: Enemy, player: Unit, lines: Array) -> void:
 					and not EnemyAi.is_grey(enemy.get_level(), player.get_level())
 			_circle(lines, enemy.global_position + lift, radius,
 					STYLE.aggro_color if attacks else STYLE.aggro_inactive_color)
-		# Leine um den Ausgangspunkt.
-		_circle(lines, ai.home + lift, profile.leine, STYLE.leash_color)
+		# Leine bzw. Boss-Raum (#82) um den Ausgangspunkt.
+		_circle(lines, ai.home + lift, profile.raum_radius if profile.has_room() else profile.leine,
+				STYLE.leash_color)
 	# Laufweg (ab der aktuellen Position).
 	if ai.path.size() >= 2:
 		var previous := enemy.global_position + lift

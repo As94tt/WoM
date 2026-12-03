@@ -11,7 +11,11 @@ extends Node
 ## - Spawnbereiche und Respawnzeiten anzeigen (Kreise am Boden, Beschriftung;
 ##   die Zeiten kennt nur der Host).
 ## - Schneller Respawn (respawn_schnell_s statt respawn_s), zum Testen.
+## - Bosskampf (#82): Kampf- und Phasenzeit kämpfender Bosse um 60 s
+##   vorspulen (z. B. für den Wutanfall nach 240 s).
 
+## „Bosskampf: Kampfzeit +60 s“ (#82): so viele Sekunden vorspulen.
+const BOSS_TIME_STEP := 60.0
 ## Ebene „Welt“ für den Strahl vom Mauszeiger.
 const GROUND_MASK := 1
 const RAY_LENGTH := 500.0
@@ -45,6 +49,8 @@ func setup(panel: DevPanel, world: GameWorld) -> void:
 		_update_info())
 	panel.add_button(section, "Alle Gegner töten", _request.bind("kill_all", null))
 	panel.add_button(section, "Alle Spawnbereiche zurücksetzen", _request.bind("reset", null))
+	panel.add_button(section, "Bosskampf: Kampfzeit +%s s" % StatFormat.number(BOSS_TIME_STEP, 0),
+			_request.bind("boss_time", BOSS_TIME_STEP))
 	panel.add_toggle(section, "Spawnbereiche und Respawnzeiten anzeigen", false, func(on: bool) -> void:
 		var manager := _manager()
 		if manager != null:
