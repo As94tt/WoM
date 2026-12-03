@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/unit_combat.gd" id="3_combat"]
 [ext_resource type="Script" path="res://scripts/combat/unit_caster.gd" id="4_caster"]
 [ext_resource type="Script" path="res://scripts/units/enemy_ai.gd" id="5_ai"]
+[ext_resource type="Script" path="res://scripts/units/boss_encounter.gd" id="6_boss"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.4
@@ -48,6 +49,15 @@ properties/8/replication_mode = 2
 properties/9/path = NodePath("Ai:last_use")
 properties/9/spawn = true
 properties/9/replication_mode = 2
+properties/10/path = NodePath("Boss:phase")
+properties/10/spawn = true
+properties/10/replication_mode = 2
+properties/11/path = NodePath("Boss:fight_started_at")
+properties/11/spawn = true
+properties/11/replication_mode = 2
+properties/12/path = NodePath("Boss:phase_started_at")
+properties/12/spawn = true
+properties/12/replication_mode = 2
 
 [sub_resource type="SceneReplicationConfig" id="Replication_stats"]
 properties/0/path = NodePath("Stats:stat_state")
@@ -134,3 +144,6 @@ path_max_distance = 4.0
 
 [node name="Ai" type="Node" parent="."]
 script = ExtResource("5_ai")
+
+[node name="Boss" type="Node" parent="."]
+script = ExtResource("6_boss")

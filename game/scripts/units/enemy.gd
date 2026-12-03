@@ -33,6 +33,10 @@ extends Unit
 ## ServerSync an alle. Eingesetzt werden sie nach Prioritätenliste (#85,
 ## Zauber und Kanäle seit #86; EnemyAi, EnemyAbilityUse).
 ##
+## Bosskampf (#82): Kindknoten „Boss“ (BossEncounter). Hat das KI-Profil
+## Phasen, führt er Phase, Phasen- und Kampfzeit (nur Host entscheidet;
+## ServerSync überträgt Boss:phase und die Startzeiten).
+##
 ## Graubox: Kapsel mit kleiner „Nase“ in Blickrichtung, Farbe der Familie
 ## (familien.csv) bzw. Spalte „farbe“, Größe = Spalte „groesse“ (Modell und
 ## Kollision). Tod: Das Modell kippt um (Unit.on_death_changed); die Leiche
@@ -107,6 +111,7 @@ var _motion: Array[Array] = []
 @onready var _server_sync: MultiplayerSynchronizer = $ServerSync
 @onready var _stats_sync: MultiplayerSynchronizer = $StatsSync
 @onready var _ai: EnemyAi = get_node_or_null(^"Ai") as EnemyAi
+@onready var _boss: BossEncounter = get_node_or_null(^"Boss") as BossEncounter
 
 
 func _enter_tree() -> void:
@@ -141,6 +146,17 @@ func _process(_delta: float) -> void:
 ## KI-Knoten (EnemyAi) oder null.
 func get_ai() -> EnemyAi:
 	return _ai
+
+
+## Ablauf des Bosskampfs (#82, Kindknoten „Boss“) oder null. Er ist nur
+## tätig, wenn das KI-Profil Phasen hat (is_boss_encounter).
+func get_boss() -> BossEncounter:
+	return _boss
+
+
+## Bosskampf mit Phasen (#82)?
+func is_boss_encounter() -> bool:
+	return _boss != null and get_ai_profile().has_phases()
 
 
 ## Verhaltensprofil aus der Spalte ki_profil (leer = „standard“).
