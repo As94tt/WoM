@@ -47,6 +47,14 @@ func test_skripte_laden() -> void:
 		check(script != null and script.can_instantiate(), "%s lässt sich laden" % path)
 
 
+## #93: Mit Subpixel-Positionierung zeichnete die Standardschrift bei
+## skalierter Ansicht (z. B. 1600 × 900) einzelne Ziffern falsch („286 / 236“
+## statt „286 / 286“). Die Einstellung muss deshalb aus bleiben.
+func test_schrift_ohne_subpixel_positionierung() -> void:
+	check_equal(int(ProjectSettings.get_setting("gui/theme/default_font_subpixel_positioning", -1)),
+			int(TextServer.SUBPIXEL_POSITIONING_DISABLED), "Subpixel-Positionierung der Standardschrift aus")
+
+
 func test_kampflog_reiter() -> void:
 	var log: MessageLog = (load("res://scenes/ui/hud/message_log.tscn") as PackedScene).instantiate()
 	tree.root.add_child(log)
