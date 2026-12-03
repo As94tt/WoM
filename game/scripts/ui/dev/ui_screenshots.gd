@@ -148,6 +148,23 @@ extends Node
 ##                                        Client fotografiert Kegel, Phase 2 und
 ##                                        Wutanfall. Beide geben Phase, Zeiten,
 ##                                        Auren und Flächen aus („Probe:“)
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-helfer
+##                                        Phase 2 des Hauptmanns (#95) auf der
+##                                        Wolfswiese mit Overlay (F8): Phasenwechsel
+##                                        mit zwei erscheinenden Banditen,
+##                                        Rundumschlag mit Kreis-Warnfläche, Helfer
+##                                        nach dem Wipe verschwunden, Helfer nach
+##                                        dem Tod des Bosses verschwunden.
+##                                        Dateien helfer_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-helfer-probe
+##   --join <IP> --class warrior --ui-screenshots=<Ordner> --ui-screenshots-helfer-probe
+##                                        Zwei-Instanzen-Probe (#95): Der Host
+##                                        erzeugt den Hauptmann, beide kämpfen, der
+##                                        Host bringt ihn in Phase 2, dann verlassen
+##                                        beide den Raum (Wipe). Beide geben aus,
+##                                        wann sie die Helfer sehen und wann sie
+##                                        verschwinden (Host-Zeit, „Probe:“); der
+##                                        Client fotografiert beides
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -175,6 +192,8 @@ const ARG_FORM := "--ui-screenshots-formen"
 const ARG_FORM_PROBE := "--ui-screenshots-formen-probe"
 const ARG_BOSS := "--ui-screenshots-boss"
 const ARG_BOSS_PROBE := "--ui-screenshots-boss-probe"
+const ARG_HELPER := "--ui-screenshots-helfer"
+const ARG_HELPER_PROBE := "--ui-screenshots-helfer-probe"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
 const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
@@ -208,6 +227,8 @@ var _form_tour := false
 var _form_probe := false
 var _boss_tour := false
 var _boss_probe := false
+var _helper_tour := false
+var _helper_probe := false
 var _is_client := false
 
 
@@ -241,6 +262,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var form_probe := false
 	var boss := false
 	var boss_probe := false
+	var helper := false
+	var helper_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -289,6 +312,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			boss = true
 		elif arg == ARG_BOSS_PROBE:
 			boss_probe = true
+		elif arg == ARG_HELPER:
+			helper = true
+		elif arg == ARG_HELPER_PROBE:
+			helper_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -319,6 +346,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._form_probe = form_probe and (hud or join)
 	node._boss_tour = hud and boss
 	node._boss_probe = boss_probe and (hud or join)
+	node._helper_tour = hud and helper
+	node._helper_probe = helper_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -326,7 +355,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _boss_probe:
+	if _helper_probe:
+		if _is_client:
+			_run_helper_probe_client()
+		else:
+			_run_helper_probe_host()
+	elif _helper_tour:
+		_run_helper_tour()
+	elif _boss_probe:
 		if _is_client:
 			_run_boss_probe_client()
 		else:
@@ -3346,5 +3382,288 @@ func _run_boss_probe_client() -> void:
 			overlay.refresh()
 		_boss_log("Client zurückgesetzt (%s)" % reset, boss, players)
 		await _shot("boss_probe_client_zurueckgesetzt")
+	await _wait(1.0)
+	get_tree().quit()
+
+
+# --- Bosskampf Phase 2: Helfer und Rundumschlag (#95) -------------------------
+
+## Stufe der Helfer des Hauptmanns (Stufe 10 − 2, gegner_helfer_rufen).
+const HELPER_LEVEL := 8
+
+
+## Lebende Banditen der Stufe HELPER_LEVEL im Umkreis von 40 m um center (die
+## Helfer; auf Clients nur das, was der Spawner überträgt).
+func _helper_find(center: Vector3) -> Array[Enemy]:
+	var result: Array[Enemy] = []
+	for unit in Unit.all_units(get_tree()):
+		var enemy := unit as Enemy
+		if enemy == null or enemy.enemy_id != &"bandit" or enemy.is_dead() or enemy.is_queued_for_deletion():
+			continue
+		if enemy.get_level() == HELPER_LEVEL and _boss_flat(enemy.global_position, center) < 40.0:
+			result.append(enemy)
+	return result
+
+
+func _helper_log(label: String, boss: Enemy, center: Vector3) -> void:
+	var helpers := _helper_find(center)
+	var parts: PackedStringArray = []
+	var alive := is_instance_valid(boss)
+	for helper in helpers:
+		var target := helper.get_combat().get_threat_target()
+		parts.append("%s Stufe %d Zustand=%s Ziel=%s Abstand-Boss=%.1f" % [helper.name, helper.get_level(),
+				helper.get_ai().get_state_name(), target.get_unit_name() if target != null else "–",
+				_boss_flat(helper.global_position, boss.global_position) if alive else -1.0])
+	var host_count := "–"
+	if Network.is_host() and alive:
+		host_count = str(boss.get_boss().get_helper_count())
+	print("Probe: %s – Host-Zeit=%.2f Helfer sichtbar=%d (Liste Host=%s) Boss=%s Phase=%s Leben=%s | %s" % [label,
+			Network.host_time(), helpers.size(), host_count,
+			boss.get_ai().get_state_name() if alive else "–", str(boss.get_boss().phase + 1) if alive else "–",
+			"%d/%d" % [int(boss.get_stats().health), int(boss.get_stats().max_health)] if alive else "–",
+			", ".join(parts)])
+
+
+## Host: warten, bis mindestens bzw. höchstens count Helfer zu sehen sind.
+func _helper_wait_count(center: Vector3, players: Array, count: int, at_least: bool, limit: float) -> bool:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		var n := _helper_find(center).size()
+		if (at_least and n >= count) or (not at_least and n <= count):
+			return true
+		if Network.is_host():
+			for entry: Variant in players:
+				var unit := entry as Unit if is_instance_valid(entry) else null
+				if unit != null and not unit.is_dead():
+					unit.get_stats().refill()
+		await get_tree().process_frame
+	return false
+
+
+## Host: Phase 2 auslösen wie im Entwickler-Panel („Leben auf 51 %“), dann
+## ein Treffer des Spielers unter 50 %.
+func _helper_enter_phase_2(manager: EnemySpawnManager, boss: Enemy, player: Unit) -> void:
+	manager.request_dev("boss_health", 51.0)
+	Combat.deal_damage(player, boss, boss.get_stats().max_health * 0.02, &"physisch")
+
+
+## Bildschirmfoto-Tour (#95): Phase 2 des Hauptmanns. Die Tour senkt das
+## Leben mit der Entwickler-Aktion „Leben auf 51 %“ und einem Treffer, spult
+## für den Rundumschlag die Kampfzeit vor („Kampfzeit +60 s“) und verlässt
+## für den Wipe den Raum; Helfer, Rundumschlag und Aufräumen kommen aus den
+## Daten bzw. von BossEncounter.
+func _run_helper_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+	if manager == null or overlays.is_empty():
+		push_error("UiScreenshots: Gegner oder KI-Overlay fehlen")
+		get_tree().quit(1)
+		return
+	var overlay := overlays[0] as EnemyAiOverlay
+	player.get_experience().request_dev("set_level", 10)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	var reduced_before := GameSettings.is_effects_reduced()
+	GameSettings.set_effects_reduced(false)
+	_ai_place(world, center + Vector3(0, 0, -2.3), center)
+	await _wait(4.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	overlay.set_overlay_visible(true)
+	var boss := manager.spawn_free(&"banditenhauptmann", 10, Transform3D(Basis.IDENTITY, center))
+	if boss == null:
+		push_error("UiScreenshots: Hauptmann nicht erzeugt")
+		get_tree().quit(1)
+		return
+	boss.get_caster_node().cast_ended.connect(func(result: int, ability_id: StringName) -> void:
+		print("Probe: Zauberende %s Ergebnis=%s" % [ability_id, CastBar.RESULT_TEXTS.get(result, "fertig")]))
+	await _wait(1.0)
+	var players: Array = [player]
+	player.get_stats().refill()
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	await _boss_wait_alive(players, 2.0)
+	_helper_log("Tour Phase 1", boss, center)
+	# 1. Phasenwechsel mit zwei erscheinenden Banditen.
+	_helper_enter_phase_2(manager, boss, player)
+	await _helper_wait_count(center, players, 2, true, 3.0)
+	_helper_log("Tour Helfer erschienen", boss, center)
+	await _boss_wait_alive(players, 0.6)
+	# Von der Seite: Boss, Spieler und die beiden Banditen nebeneinander, erst
+	# ohne, dann mit Overlay („Helfer: 2“).
+	overlay.set_overlay_visible(false)
+	_use_side(boss, player, overlay, 1.5)
+	_boss_log("Tour Phase 2", boss, players)
+	await _shot("helfer_phasenwechsel")
+	overlay.set_overlay_visible(true)
+	overlay.refresh()
+	await _shot("helfer_phasenwechsel_overlay")
+	# 2. Rundumschlag (erste Nutzung nach 20 s Phasenzeit): vorspulen und auf
+	# die Kreis-Warnfläche warten.
+	manager.request_dev("boss_time", 60.0)
+	var circle: WarningArea = null
+	var start := Time.get_ticks_msec()
+	while circle == null and Time.get_ticks_msec() - start < 15000:
+		var area := _warn_area()
+		if area != null and area.shape == WarningData.Shape.CIRCLE:
+			circle = area
+		else:
+			await _boss_wait_alive(players, 0.05)
+	if circle != null:
+		overlay.set_overlay_visible(false)
+		_ai_overview(circle.global_position + Vector3.UP * 0.5, 10.0, 11.0)
+		await _warn_wait_fill(circle, 0.55)
+		_boss_log("Tour Rundumschlag halb", boss, players)
+		await _shot("helfer_rundumschlag_kreis")
+		overlay.set_overlay_visible(true)
+		await _form_wait_gone(circle, 3.0)
+		await _wait(0.2)
+		_boss_log("Tour Rundumschlag nach dem Auslösen", boss, players)
+	else:
+		print("Probe: kein Rundumschlag")
+	# 3. Wipe: Raum verlassen. Sobald der Boss zurückläuft, verschwinden die Helfer.
+	var home := boss.get_ai().home
+	_ai_place(world, home + Vector3(0, 0, -26), home)
+	await _boss_wait_alive(players, 4.0)
+	_helper_log("Tour am Rand", boss, center)
+	_ai_place(world, home + Vector3(0, 0, -38), home)
+	await _boss_wait_state(boss, players, EnemyAi.State.RETURN, 6.0)
+	await _wait(0.4)
+	_helper_log("Tour Wipe", boss, center)
+	_ai_overview(home + Vector3(0, 0, -16), 34.0, 20.0)
+	overlay.refresh()
+	await _shot("helfer_wipe_verschwunden")
+	await _boss_wait_state(boss, players, EnemyAi.State.IDLE, 10.0)
+	await _wait(0.5)
+	_helper_log("Tour zurückgesetzt", boss, center)
+	# 4. Neuer Kampf, Phase 2 ruft erneut; dann stirbt der Boss.
+	_ai_place(world, home + Vector3(0, 0, -2.3), home)
+	await _wait(1.5)
+	player.get_stats().refill()
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	await _boss_wait_alive(players, 1.0)
+	_helper_enter_phase_2(manager, boss, player)
+	await _helper_wait_count(center, players, 2, true, 3.0)
+	await _boss_wait_alive(players, 1.0)
+	_helper_log("Tour zweite Phase 2", boss, center)
+	Combat.deal_damage(player, boss, boss.get_stats().health + 1000.0, &"physisch")
+	await _wait(0.8)
+	_helper_log("Tour Boss tot", boss, center)
+	_use_side(boss, player, overlay, 1.5)
+	overlay.refresh()
+	await _shot("helfer_tod_boss_verschwunden")
+	GameSettings.set_effects_reduced(reduced_before)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#95), Host: Sobald der Client da ist, erzeugt der
+## Host den Hauptmann, beide greifen an, der Host bringt ihn in Phase 2 (zwei
+## Helfer). Dann verlassen beide den Raum (Wipe): Die Helfer verschwinden.
+func _run_helper_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 10)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(0, 0, -2.3), center)
+	await _wait(5.0)
+	var boss := manager.spawn_free(&"banditenhauptmann", 10, Transform3D(Basis.IDENTITY, center))
+	boss.get_boss().phase_changed.connect(func(index: int) -> void:
+		print("Probe: Host Phasenwechsel → Phase %d, Host-Zeit=%.2f" % [index + 1, Network.host_time()]))
+	await _wait(1.0)
+	var players: Array = world.get_all_players()
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	await _boss_wait_alive(players, 5.0)
+	_helper_log("Host Phase 1", boss, center)
+	_helper_enter_phase_2(manager, boss, player)
+	await _helper_wait_count(center, players, 2, true, 3.0)
+	_helper_log("Host Helfer erschienen", boss, center)
+	await _boss_wait_alive(players, 8.0)
+	_helper_log("Host Phase 2 nach 8 s", boss, center)
+	# Wipe: Beide verlassen den Raum (der Client geht von selbst).
+	var home := boss.get_ai().home
+	_ai_place(world, home + Vector3(-1, 0, -26), home)
+	await _boss_wait_alive(players, 5.0)
+	_ai_place(world, home + Vector3(-4, 0, -38), home)
+	var returned := await _boss_wait_state(boss, players, EnemyAi.State.RETURN, 10.0)
+	_helper_log("Host Zurücklaufen (%s)" % returned, boss, center)
+	await _helper_wait_count(center, players, 0, false, 3.0)
+	_helper_log("Host Helfer verschwunden", boss, center)
+	var reset := await _boss_wait_state(boss, players, EnemyAi.State.IDLE, 10.0)
+	_helper_log("Host zurückgesetzt (%s)" % reset, boss, center)
+	await _wait(6.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#95), Client: steht neben dem Host vor dem Boss,
+## meldet, wann die Helfer bei ihm erscheinen und wann sie verschwinden
+## (Host-Zeit), und fotografiert beides mit Overlay.
+func _run_helper_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+	var overlay: EnemyAiOverlay = overlays[0] as EnemyAiOverlay if not overlays.is_empty() else null
+	player.get_experience().request_dev("set_level", 10)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(1.4, 0, -2.6), center)
+	await _wait(2.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	if overlay != null:
+		overlay.set_overlay_visible(true)
+	var boss: Enemy = null
+	for i in 240:
+		boss = _boss_find()
+		if boss != null:
+			break
+		await _wait(0.25)
+	if boss == null:
+		print("Probe: Client sieht keinen Boss")
+		get_tree().quit(1)
+		return
+	boss.get_boss().phase_changed.connect(func(index: int) -> void:
+		print("Probe: Client Phasenwechsel → Phase %d, Host-Zeit=%.2f" % [index + 1, Network.host_time()]))
+	_helper_log("Client Boss gesehen", boss, center)
+	var seen := await _helper_wait_count(center, [], 2, true, 60.0)
+	_helper_log("Client Helfer erschienen (%s)" % seen, boss, center)
+	await _wait(0.6)
+	_use_side(boss, player, overlay, 1.5)
+	if overlay != null:
+		overlay.refresh()
+	await _shot("helfer_client_phase2")
+	_ai_player_camera(player)
+	# Wipe: Raum verlassen; Zurücklaufen und Aufräumen kommen vom Host.
+	var home := boss.get_ai().home
+	await _wait(5.0)
+	_ai_place(world, home + Vector3(1, 0, -26), home)
+	await _wait(5.0)
+	_ai_place(world, home + Vector3(4, 0, -38), home)
+	var gone := await _helper_wait_count(center, [], 0, false, 20.0)
+	_helper_log("Client Helfer verschwunden (%s)" % gone, boss, center)
+	await _wait(0.4)
+	_ai_overview(home + Vector3(0, 0, -16), 34.0, 20.0)
+	if overlay != null:
+		overlay.refresh()
+	_helper_log("Client Wipe", boss, center)
+	await _shot("helfer_client_wipe")
+	await _ai_wait_state([boss], EnemyAi.State.IDLE, 10.0)
+	_helper_log("Client zurückgesetzt", boss, center)
 	await _wait(1.0)
 	get_tree().quit()
