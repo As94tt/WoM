@@ -683,6 +683,15 @@ func is_on_threat_list(unit: Unit) -> bool:
 	return get_threat_of(unit) >= 0.0
 
 
+## Steht mindestens ein Spieler auf der Bedrohungsliste? (überall; #75
+## Boss-Lebensbalken). Host: eigene Liste, Clients: übertragener threat_state.
+func has_threat_entries() -> bool:
+	if Network.is_host():
+		return not _threat.is_empty()
+	var list: Dictionary = threat_state.get("l", {})
+	return not list.is_empty()
+
+
 ## Ziel nach Bedrohung (überall) oder null.
 func get_threat_target() -> Unit:
 	var path := _threat_target if Network.is_host() else str(threat_state.get("t", ""))

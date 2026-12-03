@@ -77,6 +77,8 @@
 [ext_resource type="Texture2D" uid="uid://dxk0gnj0j1ljx" path="res://assets/ui/bars/experience_fill_white.png" id="t_bars_experience_fill_white"]
 [ext_resource type="Texture2D" uid="uid://5jon3g5sbi2f" path="res://assets/ui/bars/cast_player_background.png" id="t_bars_cast_player_background"]
 [ext_resource type="Texture2D" uid="uid://bjk1cxe07eubf" path="res://assets/ui/bars/cast_player_fill_white.png" id="t_bars_cast_player_fill_white"]
+[ext_resource type="Texture2D" uid="uid://dqrdbso7hwc2c" path="res://assets/ui/bars/boss_health_background.png" id="t_bars_boss_health_background"]
+[ext_resource type="Texture2D" uid="uid://bomdif1hlql7a" path="res://assets/ui/bars/boss_health_fill_white.png" id="t_bars_boss_health_fill_white"]
 [ext_resource type="Texture2D" uid="uid://cp8q3uyyurmoy" path="res://assets/ui/frames/unit_frame_player.png" id="t_frames_unit_frame_player"]
 [ext_resource type="Texture2D" uid="uid://bkbrrdmfanwsd" path="res://assets/ui/frames/unit_frame_target.png" id="t_frames_unit_frame_target"]
 [ext_resource type="Texture2D" uid="uid://brd32cn0t7p27" path="res://assets/ui/frames/unit_badge.png" id="t_frames_unit_badge"]
@@ -849,6 +851,21 @@ texture_margin_right = 5.0
 texture_margin_bottom = 4.0
 modulate_color = Color(0.3, 0.62, 0.3, 1)
 
+[sub_resource type="StyleBoxTexture" id="SBT_bar_BossHealthBar_bg"]
+texture = ExtResource("t_bars_boss_health_background")
+texture_margin_left = 5.0
+texture_margin_top = 4.0
+texture_margin_right = 5.0
+texture_margin_bottom = 4.0
+
+[sub_resource type="StyleBoxTexture" id="SBT_bar_BossHealthBar_fill"]
+texture = ExtResource("t_bars_boss_health_fill_white")
+texture_margin_left = 5.0
+texture_margin_top = 4.0
+texture_margin_right = 5.0
+texture_margin_bottom = 4.0
+modulate_color = Color(0.3, 0.62, 0.3, 1)
+
 [sub_resource type="StyleBoxTexture" id="SBT_bar_NameplateHealthBar_bg"]
 texture = ExtResource("t_bars_health_nameplate_background")
 texture_margin_left = 2.0
@@ -1558,6 +1575,14 @@ CastBarText/colors/font_color = Color(0.95, 0.95, 0.95, 1)
 CastBarText/colors/font_outline_color = Color(0.05, 0.05, 0.05, 1)
 CastBarText/constants/outline_size = 4
 CastBarText/font_sizes/font_size = 14
+BossHealthBar/base_type = &"ProgressBar"
+BossHealthBar/styles/background = SubResource("SBT_bar_BossHealthBar_bg")
+BossHealthBar/styles/fill = SubResource("SBT_bar_BossHealthBar_fill")
+BossBarText/base_type = &"Label"
+BossBarText/colors/font_color = Color(0.95, 0.95, 0.95, 1)
+BossBarText/colors/font_outline_color = Color(0.05, 0.05, 0.05, 1)
+BossBarText/constants/outline_size = 4
+BossBarText/font_sizes/font_size = 16
 ErrorMessage/base_type = &"Label"
 ErrorMessage/colors/font_color = Color(0.95, 0.35, 0.3, 1)
 ErrorMessage/colors/font_outline_color = Color(0.05, 0.05, 0.05, 1)
