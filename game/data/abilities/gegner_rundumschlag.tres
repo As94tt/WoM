@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
+[ext_resource type="Script" path="res://scripts/combat/effects/strike_effect.gd" id="s_strike"]
+[ext_resource type="Resource" path="res://data/vfx/sets/gegner_wirbelhieb.tres" id="vfx_set"]
+[ext_resource type="Script" path="res://scripts/data/warning_data.gd" id="s_warning"]
+
+[sub_resource type="Resource" id="R1"]
+script = ExtResource("s_strike")
+school = &"physisch"
+values_from_ability = true
+target_mode = 2
+filter = 2
+radius_from_ability = true
+
+[sub_resource type="Resource" id="Warning"]
+script = ExtResource("s_warning")
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_rundumschlag"
+display_name = "Rundumschlag"
+description = "Kündigt einen Kreis um sich an (7 m) und trifft dann alle Spieler, die noch darin stehen."
+dev_only = true
+school = &"physisch"
+effects = Array[ExtResource("x2")]([SubResource("R1")])
+target_kind = 0
+requires_facing = false
+interruptible = false
+warning = SubResource("Warning")
+vfx = ExtResource("vfx_set")

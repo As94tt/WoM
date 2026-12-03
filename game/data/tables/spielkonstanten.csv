@@ -125,3 +125,5 @@ ki_aktiv_radius;100;Die Gegner-KI arbeitet nur, wenn ein lebender Spieler näher
 ki_wahrnehmung_takt;0,25;Sekunden zwischen zwei Prüfungen der Wahrnehmung (Aggro) eines Gegners
 ki_ziel_takt;0,2;Sekunden zwischen zwei Zielwahlen und Wegsuchen eines Gegners
 zuruecklaufen_kein_weg_s;10;Kann ein Gegner sein Ziel so viele Sekunden weder erreichen noch angreifen, läuft er zurück
+# Bosskampf (#82, #95)
+boss_beim_start_wiederholung_s;5;Schlägt eine Fähigkeit aus beim_start beim Phasenwechsel fehl (z. B. Wurzeln, Furcht), versucht der Boss sie so viele Sekunden lang in jedem Takt erneut, danach wird sie verworfen (Platzhalter)

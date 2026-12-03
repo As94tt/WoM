@@ -35,11 +35,18 @@ faehigkeit = &"gegner_wuchtiger_hieb"
 prioritaet = 10
 bedingungen = "phasenzeit_min:12"
 
+[sub_resource type="Resource" id="P2_Rundum"]
+script = ExtResource("3_use")
+faehigkeit = &"gegner_rundumschlag"
+prioritaet = 5
+bedingungen = "phasenzeit_min:20"
+
 [sub_resource type="Resource" id="Phase2"]
 script = ExtResource("2_phase")
 id = &"phase_2"
 leben_unter = 50.0
-einsatz = Array[ExtResource("3_use")]([SubResource("P2_Wut"), SubResource("P2_Hieb")])
+einsatz = Array[ExtResource("3_use")]([SubResource("P2_Wut"), SubResource("P2_Rundum"), SubResource("P2_Hieb")])
+beim_start = Array[StringName]([&"gegner_helfer_rufen"])
 spruch = "Genug gespielt!"
 
 [resource]
