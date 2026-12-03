@@ -7,7 +7,7 @@ extends Resource
 ##
 ## Die Folge-Tickets erweitern die Resource: Fähigkeiten nach
 ## Prioritätenliste und Zauberwirker (#79), Patrouille, Hilferuf und Flucht
-## (#80), Phasen der Bosse (#82).
+## (#80), Phasen der Bosse (#82: phasen, raum_radius).
 
 ## Verhalten in Ruhe.
 enum Rest { STAND, WANDER }
@@ -40,6 +40,15 @@ const DEFAULT_ID := &"standard"
 ## ist. Aus: Sie weichen auf Schussabstand zurück.
 @export var nahkampf_wechsel := true
 
+@export_group("Boss")
+## Boss-Raum (#82): Kreis mit diesem Radius in Metern um den
+## Ausgangspunkt, ersetzt die Leine (0 = kein Raum, Leine wie bisher). Spieler
+## außerhalb kommen von der Bedrohungsliste, der Boss verlässt den Raum nie.
+@export var raum_radius := 0.0
+## Phasen des Bosskampfs (#82) in Kampfreihenfolge, die erste mit
+## leben_unter 100. Leer = kein Bosskampf (allgemeine Prioritätenliste).
+@export var phasen: Array[BossPhaseData] = []
+
 @export_group("Tempo")
 ## Lauftempo in m/s beim Umherwandern, im Kampf und beim Zurücklaufen.
 ## Verlangsamungen gelten wie bei Spielern (nicht beim Zurücklaufen).
@@ -66,6 +75,16 @@ static func get_profile(profile_id: StringName) -> AiProfileData:
 		profile = get_profile(DEFAULT_ID) if profile_id != DEFAULT_ID else AiProfileData.new()
 	_cache[profile_id] = profile
 	return profile
+
+
+## Hat das Profil einen Boss-Raum statt einer Leine (#82)?
+func has_room() -> bool:
+	return raum_radius > 0.0
+
+
+## Hat das Profil Phasen (Bosskampf, #82)?
+func has_phases() -> bool:
+	return not phasen.is_empty()
 
 
 ## Wartezeit bis zum nächsten Wanderweg.

@@ -178,6 +178,12 @@ func _do_dev(action: String, value: Variant) -> void:
 				for slot in _slots:
 					if slot.respawn_at >= 0.0:
 						slot.respawn_at = minf(slot.respawn_at, _time + respawn_delay(slot))
+		"boss_time":
+			# Bosskampf (#82): Kampf- und Phasenzeit aller kämpfenden Bosse vorspulen.
+			for unit in Unit.all_units(get_tree()):
+				var enemy := unit as Enemy
+				if enemy != null and enemy.is_boss_encounter():
+					enemy.get_boss().skip_time(float(value))
 		_:
 			push_warning("EnemySpawnManager: unbekannte Entwickler-Aktion %s." % action)
 

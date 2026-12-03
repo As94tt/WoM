@@ -133,6 +133,21 @@ extends Node
 ##                                        Kegel, B (Client) geht seitlich heraus.
 ##                                        Beide geben Fläche, Lage und
 ##                                        „umgeworfen“ aus („Probe:“)
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-boss
+##                                        Bosskampf (#82) auf der Wolfswiese mit
+##                                        Overlay (F8): Banditenhauptmann in
+##                                        Phase 1, Wuchtiger Hieb als Kegel, Phase 2
+##                                        unter 50 %, Wutanfall nach 240 s
+##                                        Kampfzeit (vorgespult), Spieler verlässt
+##                                        den Raum: Zurücklaufen und Zurücksetzen.
+##                                        Dateien boss_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-boss-probe
+##   --join <IP> --class warrior --ui-screenshots=<Ordner> --ui-screenshots-boss-probe
+##                                        Zwei-Instanzen-Probe (#82): Der Host
+##                                        erzeugt den Hauptmann, beide kämpfen; der
+##                                        Client fotografiert Kegel, Phase 2 und
+##                                        Wutanfall. Beide geben Phase, Zeiten,
+##                                        Auren und Flächen aus („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -158,6 +173,8 @@ const ARG_WARN := "--ui-screenshots-warnung"
 const ARG_WARN_PROBE := "--ui-screenshots-warnung-probe"
 const ARG_FORM := "--ui-screenshots-formen"
 const ARG_FORM_PROBE := "--ui-screenshots-formen-probe"
+const ARG_BOSS := "--ui-screenshots-boss"
+const ARG_BOSS_PROBE := "--ui-screenshots-boss-probe"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
 const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
@@ -189,6 +206,8 @@ var _warn_tour := false
 var _warn_probe := false
 var _form_tour := false
 var _form_probe := false
+var _boss_tour := false
+var _boss_probe := false
 var _is_client := false
 
 
@@ -220,6 +239,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var warn_probe := false
 	var form := false
 	var form_probe := false
+	var boss := false
+	var boss_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -264,6 +285,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			form = true
 		elif arg == ARG_FORM_PROBE:
 			form_probe = true
+		elif arg == ARG_BOSS:
+			boss = true
+		elif arg == ARG_BOSS_PROBE:
+			boss_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -292,6 +317,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._warn_probe = warn_probe and (hud or join)
 	node._form_tour = hud and form
 	node._form_probe = form_probe and (hud or join)
+	node._boss_tour = hud and boss
+	node._boss_probe = boss_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -299,7 +326,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _form_probe:
+	if _boss_probe:
+		if _is_client:
+			_run_boss_probe_client()
+		else:
+			_run_boss_probe_host()
+	elif _boss_tour:
+		_run_boss_tour()
+	elif _form_probe:
 		if _is_client:
 			_run_form_probe_client()
 		else:
@@ -2966,5 +3000,351 @@ func _run_form_probe_client() -> void:
 		await _wait(2.5)
 		if host_unit != null:
 			_ai_place(world, host_unit.global_position + Vector3(1.3, 0, -0.2), center)
+	await _wait(1.0)
+	get_tree().quit()
+
+
+# --- Bosskampf (#82) ------------------------------------------------------------
+
+## Kämpfender bzw. lebender Boss mit Phasen in der Nähe der Wolfswiese (nicht
+## der Hauptmann im Trainingsgelände) oder null.
+func _boss_find() -> Enemy:
+	var center := _ai_point(Vector3.ZERO)
+	for unit in Unit.all_units(get_tree()):
+		var enemy := unit as Enemy
+		if enemy != null and enemy.is_boss_encounter() and not enemy.is_dead() \
+				and _boss_flat(enemy.global_position, center) < 45.0:
+			return enemy
+	return null
+
+
+static func _boss_flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _boss_log(label: String, boss: Enemy, players: Array) -> void:
+	if boss == null or not is_instance_valid(boss):
+		print("Probe: %s – kein Boss" % label)
+		return
+	var encounter := boss.get_boss()
+	var data := encounter.get_phase_data()
+	var parts: PackedStringArray = []
+	for entry: Variant in players:
+		var unit := entry as Unit if is_instance_valid(entry) else null
+		if unit != null:
+			parts.append("%s Leben=%d/%d Abstand-Heim=%.1f" % [unit.get_unit_name(), int(unit.get_stats().health),
+					int(unit.get_stats().max_health), _boss_flat(unit.global_position, boss.get_ai().home)])
+	var area := _warn_area()
+	var area_text := "keine Fläche"
+	if area != null:
+		area_text = "Fläche %s Länge=%.1f m Winkel=%.0f Richtung=%.0f Grad Füllung=%.2f" % [
+				WarningData.Shape.keys()[area.shape], area.radius, area.cone_angle, rad_to_deg(area.yaw),
+				area.get_fill()]
+	print("Probe: %s – %s Zustand=%s Phase=%d/%d (%s) Phasenzeit=%.1f s Kampfzeit=%.1f s Leben=%d/%d Abstand-Heim=%.1f Auren=%s Zauber=%s Zuletzt=„%s“ | %s | %s" % [
+			label, boss.name, boss.get_ai().get_state_name(), encounter.phase + 1, encounter.get_phases().size(),
+			data.id if data != null else "–", encounter.get_phase_time(), encounter.get_fight_time(),
+			int(boss.get_stats().health), int(boss.get_stats().max_health),
+			_boss_flat(boss.global_position, boss.get_ai().home), ",".join(_aura_ids(boss)), _spell_casting(boss),
+			boss.get_ai().last_use, area_text, ", ".join(parts)])
+
+
+## Host: seconds warten und die Spieler dabei am Leben halten (Testwerkzeug).
+func _boss_wait_alive(players: Array, seconds: float) -> void:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < seconds * 1000.0:
+		if Network.is_host():
+			for entry: Variant in players:
+				var unit := entry as Unit if is_instance_valid(entry) else null
+				if unit != null and not unit.is_dead():
+					unit.get_stats().refill()
+		await _wait(0.25)
+
+
+## Host: warten, bis eine Warnfläche erscheint (Spieler am Leben halten).
+func _boss_wait_area(players: Array, limit: float) -> WarningArea:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		var area := _warn_area()
+		if area != null:
+			return area
+		if Network.is_host():
+			for entry: Variant in players:
+				var unit := entry as Unit if is_instance_valid(entry) else null
+				if unit != null and not unit.is_dead():
+					unit.get_stats().refill()
+		await get_tree().process_frame
+	return null
+
+
+## Warten, bis die KI des Bosses im Zustand state ist (Spieler am Leben halten).
+func _boss_wait_state(boss: Enemy, players: Array, state: int, limit: float) -> bool:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		if is_instance_valid(boss) and boss.get_ai().state == state:
+			return true
+		await _boss_wait_alive(players, 0.1)
+	return false
+
+
+## Bildschirmfoto-Tour (#82): Banditenhauptmann auf der Wolfswiese mit
+## Overlay (F8). Der Hieb, die Phase und der Wutanfall kommen aus den Daten;
+## die Tour bringt den Boss nur unter 50 % (Leben setzen) und spult die
+## Kampfzeit vor (Entwickler-Aktion „Kampfzeit +60 s“).
+func _run_boss_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+	if manager == null or overlays.is_empty():
+		push_error("UiScreenshots: Gegner oder KI-Overlay fehlen")
+		get_tree().quit(1)
+		return
+	var overlay := overlays[0] as EnemyAiOverlay
+	player.get_experience().request_dev("set_level", 10)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	var reduced_before := GameSettings.is_effects_reduced()
+	GameSettings.set_effects_reduced(false)
+	_ai_place(world, center + Vector3(0, 0, -2.3), center)
+	await _wait(4.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	overlay.set_overlay_visible(true)
+	# Blick nach −Z, also zum Spieler.
+	var boss := manager.spawn_free(&"banditenhauptmann", 10, Transform3D(Basis.IDENTITY, center))
+	if boss == null:
+		push_error("UiScreenshots: Hauptmann nicht erzeugt")
+		get_tree().quit(1)
+		return
+	await _wait(1.0)
+	var players: Array = [player]
+	player.get_stats().refill()
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	# 1. Phase 1 mit Kampfzeit im Overlay.
+	await _boss_wait_alive(players, 5.0)
+	_use_side(boss, player, overlay, 1.2)
+	_boss_log("Tour Phase 1", boss, players)
+	await _shot("boss_phase1_overlay")
+	# 2. Wuchtiger Hieb als Kegel (frühestens 12 s nach Phasenbeginn).
+	var area: WarningArea = await _boss_wait_area(players, 12.0)
+	if area != null:
+		_boss_log("Tour Hieb Beginn", boss, players)
+		_warn_view(area.global_position + _form_forward(area) * 2.5, 9.0)
+		# Overlay kurz aus, damit die Beschriftung den Kegel nicht verdeckt.
+		overlay.set_overlay_visible(false)
+		await _warn_wait_fill(area, 0.55)
+		_boss_log("Tour Hieb halb", boss, players)
+		await _shot("boss_hieb_kegel")
+		overlay.set_overlay_visible(true)
+		await _form_wait_gone(area, 3.0)
+		await _wait(0.2)
+		_boss_log("Tour Hieb nach dem Auslösen", boss, players)
+	else:
+		print("Probe: kein Wuchtiger Hieb")
+	# 3. Phase 2 unter 50 %.
+	boss.get_stats().set_health(boss.get_stats().max_health * 0.45)
+	await _boss_wait_alive(players, 1.5)
+	_use_side(boss, player, overlay, 1.2)
+	_boss_log("Tour Phase 2", boss, players)
+	await _shot("boss_phase2_overlay")
+	# 4. Wutanfall: Kampfzeit auf über 240 s vorspulen.
+	for i in 4:
+		manager.request_dev("boss_time", 60.0)
+	var start := Time.get_ticks_msec()
+	while boss.get_combat().get_stacks(&"boss_wutanfall") <= 0 and Time.get_ticks_msec() - start < 5000:
+		await _boss_wait_alive(players, 0.1)
+	await _boss_wait_alive(players, 0.6)
+	_use_side(boss, player, overlay, 0.9)
+	_boss_log("Tour Wutanfall", boss, players)
+	await _shot("boss_wutanfall")
+	# 5. Raum verlassen: Erst zieht der Spieler den Boss an den Rand des
+	# Raums, dann geht er hinaus. Der Boss läuft zurück und wird zurückgesetzt.
+	var home := boss.get_ai().home
+	_ai_place(world, home + Vector3(0, 0, -26), home)
+	await _boss_wait_alive(players, 5.0)
+	_boss_log("Tour am Rand", boss, players)
+	_ai_place(world, home + Vector3(0, 0, -38), home)
+	await _boss_wait_state(boss, players, EnemyAi.State.RETURN, 3.0)
+	await _wait(0.3)
+	# Übersicht: Raum (Kreis 30 m), Spieler draußen, Boss auf dem Rückweg.
+	_ai_overview(home + Vector3(0, 0, -16), 40.0, 22.0)
+	overlay.refresh()
+	_boss_log("Tour Zurücklaufen Übersicht", boss, players)
+	await _shot("boss_raum_verlassen_uebersicht")
+	# Nah am Boss: Zustand „Zurücklaufen“ im Overlay.
+	_ai_overview(boss.global_position + Vector3(0, 1.0, 0), 2.0, 9.0)
+	overlay.refresh()
+	_boss_log("Tour Zurücklaufen", boss, players)
+	await _shot("boss_raum_verlassen_zuruecklaufen")
+	await _boss_wait_state(boss, players, EnemyAi.State.IDLE, 10.0)
+	await _wait(0.5)
+	_ai_overview(boss.global_position + Vector3.UP, 2.5, 8.0)
+	overlay.refresh()
+	_boss_log("Tour zurückgesetzt", boss, players)
+	await _shot("boss_zurueckgesetzt")
+	GameSettings.set_effects_reduced(reduced_before)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#82), Host: Sobald der Client da ist, erzeugt der
+## Host den Hauptmann und greift ihn an. Nach dem ersten Wuchtigen Hieb setzt
+## er ihn unter 50 % (Phase 2), dann spult er die Kampfzeit auf über 240 s
+## (Wutanfall). Gibt den Stand des Bosses regelmäßig aus.
+func _run_boss_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 10)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(0, 0, -2.3), center)
+	await _wait(5.0)
+	var boss := manager.spawn_free(&"banditenhauptmann", 10, Transform3D(Basis.IDENTITY, center))
+	boss.get_caster_node().cast_ended.connect(func(result: int, ability_id: StringName) -> void:
+		print("Probe: Host Zauberende %s Ergebnis=%s" % [ability_id, CastBar.RESULT_TEXTS.get(result, "fertig")]))
+	boss.get_boss().phase_changed.connect(func(index: int) -> void:
+		print("Probe: Host Phasenwechsel → Phase %d" % (index + 1)))
+	await _wait(1.0)
+	var players: Array = world.get_all_players()
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	_boss_log("Host Kampfbeginn", boss, players)
+	# Phase 1 bis zum ersten Hieb.
+	var area: WarningArea = await _boss_wait_area(players, 15.0)
+	_boss_log("Host Hieb Beginn", boss, players)
+	if area != null:
+		await _warn_wait_fill(area, 0.5)
+		_boss_log("Host Hieb halb", boss, players)
+		await _form_wait_gone(area, 3.0)
+	await _boss_wait_alive(players, 3.0)
+	# Phase 2.
+	boss.get_stats().set_health(boss.get_stats().max_health * 0.45)
+	await _boss_wait_alive(players, 1.0)
+	_boss_log("Host Phase 2", boss, players)
+	await _boss_wait_alive(players, 5.0)
+	# Wutanfall.
+	for i in 4:
+		manager.request_dev("boss_time", 60.0)
+	var start := Time.get_ticks_msec()
+	while boss.get_combat().get_stacks(&"boss_wutanfall") <= 0 and Time.get_ticks_msec() - start < 5000:
+		await _boss_wait_alive(players, 0.1)
+	_boss_log("Host Wutanfall", boss, players)
+	await _boss_wait_alive(players, 6.0)
+	# Wipe: Beide ziehen den Boss an den Rand und verlassen dann den Raum
+	# (der Client geht von selbst).
+	var home := boss.get_ai().home
+	_ai_place(world, home + Vector3(-1, 0, -26), home)
+	await _boss_wait_alive(players, 5.0)
+	_boss_log("Host am Rand", boss, players)
+	_ai_place(world, home + Vector3(-4, 0, -38), home)
+	var returned := await _boss_wait_state(boss, players, EnemyAi.State.RETURN, 10.0)
+	_boss_log("Host Zurücklaufen (%s)" % returned, boss, players)
+	var reset := await _boss_wait_state(boss, players, EnemyAi.State.IDLE, 10.0)
+	_boss_log("Host zurückgesetzt (%s)" % reset, boss, players)
+	await _wait(6.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#82), Client: steht neben dem Host vor dem Boss,
+## schaltet das Overlay ein und fotografiert, was er vom Host bekommt: Kegel,
+## Phase 2 und Wutanfall. Gibt dabei den Stand des Bosses aus.
+func _run_boss_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+	var overlay: EnemyAiOverlay = overlays[0] as EnemyAiOverlay if not overlays.is_empty() else null
+	player.get_experience().request_dev("set_level", 10)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(1.4, 0, -2.6), center)
+	await _wait(2.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	if overlay != null:
+		overlay.set_overlay_visible(true)
+	var boss: Enemy = null
+	for i in 240:
+		boss = _boss_find()
+		if boss != null:
+			break
+		await _wait(0.25)
+	if boss == null:
+		print("Probe: Client sieht keinen Boss")
+		get_tree().quit(1)
+		return
+	var players: Array = world.get_all_players()
+	_boss_log("Client Boss gesehen", boss, players)
+	var shot_cone := false
+	var shot_phase := false
+	var shot_rage := false
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 90000 and not (shot_cone and shot_phase and shot_rage):
+		if not is_instance_valid(boss):
+			break
+		var area := _warn_area()
+		if not shot_cone and area != null:
+			shot_cone = true
+			_warn_view(area.global_position + _form_forward(area) * 2.5, 9.0)
+			# Overlay kurz aus, damit die Beschriftung den Kegel nicht verdeckt.
+			if overlay != null:
+				overlay.set_overlay_visible(false)
+			await _warn_wait_fill(area, 0.5)
+			_boss_log("Client Kegel", boss, players)
+			await _shot("boss_probe_client_kegel")
+			if overlay != null:
+				overlay.set_overlay_visible(true)
+			await _form_wait_gone(area, 3.0)
+			_ai_player_camera(player)
+		elif not shot_phase and boss.get_boss().phase == 1:
+			shot_phase = true
+			await _wait(0.6)
+			_use_side(boss, player, overlay, 1.2)
+			_boss_log("Client Phase 2", boss, players)
+			await _shot("boss_probe_client_phase2")
+			_ai_player_camera(player)
+		elif not shot_rage and boss.get_combat().get_stacks(&"boss_wutanfall") > 0:
+			shot_rage = true
+			await _wait(0.6)
+			_use_side(boss, player, overlay, 0.9)
+			_boss_log("Client Wutanfall", boss, players)
+			await _shot("boss_probe_client_wutanfall")
+			_ai_player_camera(player)
+		await get_tree().process_frame
+	_boss_log("Client nach den Bildern (Kegel %s, Phase 2 %s, Wutanfall %s)" % [shot_cone, shot_phase, shot_rage],
+			boss, players)
+	# Wipe: Raum verlassen; Zurücklaufen und Zurücksetzen kommen vom Host.
+	if is_instance_valid(boss):
+		var home := boss.get_ai().home
+		await _wait(4.0)
+		_ai_place(world, home + Vector3(1, 0, -26), home)
+		await _wait(5.0)
+		_ai_place(world, home + Vector3(4, 0, -38), home)
+		var returned := await _ai_wait_state([boss], EnemyAi.State.RETURN, 10.0)
+		await _wait(0.3)
+		_ai_overview(boss.global_position + Vector3(0, 1.0, 0), 2.0, 9.0)
+		if overlay != null:
+			overlay.refresh()
+		_boss_log("Client Zurücklaufen (%s)" % returned, boss, players)
+		await _shot("boss_probe_client_zuruecklaufen")
+		var reset := await _ai_wait_state([boss], EnemyAi.State.IDLE, 10.0)
+		await _wait(0.5)
+		_ai_overview(boss.global_position + Vector3(0, 1.0, 0), 2.0, 9.0)
+		if overlay != null:
+			overlay.refresh()
+		_boss_log("Client zurückgesetzt (%s)" % reset, boss, players)
+		await _shot("boss_probe_client_zurueckgesetzt")
 	await _wait(1.0)
 	get_tree().quit()

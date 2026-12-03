@@ -19,8 +19,15 @@ extends RefCounted
 ##   selbst_ohne_aura   der Gegner hat die Aura (ID) nicht
 ##   ziel_ohne_aura     das Ziel hat die Aura (ID) nicht
 ##   ziel_zaubert       1 = Ziel ist ein zaubernder Spieler der Bedrohungsliste
+##   phasenzeit_min     Bosskampf (#82): mindestens X Sekunden seit Beginn
+##                      der aktuellen Phase (BossEncounter)
+##   kampfzeit_min      Bosskampf (#82): mindestens X Sekunden seit
+##                      Kampfbeginn (BossEncounter)
 ## spieler_radius und verbuendete_radius sind keine eigenen Bedingungen,
 ## sondern gehören zu spieler_min bzw. verbuendete_min.
+##
+## Bosse mit Phasen (#82): Statt gegner_einsatz.csv gilt die Liste der
+## aktuellen Phase (BossPhaseData.einsatz, list_for).
 ##
 ## Auswahl (choose): die gezogenen Fähigkeiten des Gegners in der Reihenfolge
 ## der Liste, alle Wirkarten (Sofort, Zauberzeit, Kanal; #86). Die erste,
@@ -45,11 +52,13 @@ const TYPES := {
 	"selbst_ohne_aura": "aura",
 	"ziel_ohne_aura": "aura",
 	"ziel_zaubert": "schalter",
+	"phasenzeit_min": "zahl",
+	"kampfzeit_min": "zahl",
 }
 ## Typen, die einen zweiten Typ brauchen (Anzahl → Radius).
 const PAIRED := {"spieler_min": "spieler_radius", "verbuendete_min": "verbuendete_radius"}
 ## Reihenfolge, in der die Bedingungen geprüft und beschrieben werden.
-const ORDER: Array[String] = ["leben_unter", "ziel_leben_unter", "ziel_abstand_min", "ziel_abstand_max",
+const ORDER: Array[String] = ["phasenzeit_min", "kampfzeit_min", "leben_unter", "ziel_leben_unter", "ziel_abstand_min", "ziel_abstand_max",
 		"spieler_min", "verbuendete_min", "selbst_ohne_aura", "ziel_ohne_aura", "ziel_zaubert"]
 
 
@@ -139,7 +148,7 @@ static func check_conditions(enemy: Unit, target: Unit, conditions: Dictionary) 
 ## Host: erste einsetzbare Fähigkeit des Gegners nach der Prioritätenliste.
 ## Gibt {ability, target, reason} zurück („reason“ = „Name: Begründung“) oder
 ## ein leeres Dictionary, wenn keine passt. list: eigene, schon sortierte
-## Zeilen (Tests); leer = Data.gegner_einsatzliste(). allow_casts: Zauber und
+## Zeilen (Tests); leer = list_for(enemy). allow_casts: Zauber und
 ## Kanäle erlaubt (aus, solange der Gegner läuft und nicht anhalten will).
 static func choose(enemy: Enemy, target: Unit, list: Array[TableRow] = [], allow_casts := true) -> Dictionary:
 	var caster := enemy.get_caster_node() if enemy != null else null
@@ -149,7 +158,7 @@ static func choose(enemy: Enemy, target: Unit, list: Array[TableRow] = [], allow
 	if known.is_empty():
 		return {}
 	if list.is_empty():
-		list = Data.gegner_einsatzliste()
+		list = list_for(enemy)
 	for row: TableRow in list:
 		var id := str(row.get_value("faehigkeit", ""))
 		if not known.has(id):
@@ -173,6 +182,14 @@ static func choose(enemy: Enemy, target: Unit, list: Array[TableRow] = [], allow
 				continue
 			return {"ability": ability, "target": candidate, "reason": "%s: %s" % [ability.display_name, result[1]]}
 	return {}
+
+
+## Prioritätenliste des Gegners: bei einem Bosskampf mit Phasen (#82) die der
+## aktuellen Phase, sonst gegner_einsatz.csv (Data.gegner_einsatzliste).
+static func list_for(enemy: Enemy) -> Array[TableRow]:
+	if enemy != null and enemy.is_boss_encounter():
+		return enemy.get_boss().get_use_rows()
+	return Data.gegner_einsatzliste()
 
 
 ## Zaubernde, lebende Spieler auf der Bedrohungsliste des Gegners, höchste
@@ -262,6 +279,13 @@ static func _check_one(enemy: Unit, target: Unit, key: String, conditions: Dicti
 			var combat := target.get_combat()
 			var ok := combat == null or combat.get_stacks(StringName(value)) <= 0
 			return [ok, "ziel_ohne_aura %s%s" % [value, "" if ok else " (hat sie)"]]
+		"phasenzeit_min", "kampfzeit_min":
+			var boss := (enemy as Enemy).get_boss() if enemy is Enemy and (enemy as Enemy).is_boss_encounter() else null
+			var seconds := 0.0
+			if boss != null:
+				seconds = boss.get_phase_time() if key == "phasenzeit_min" else boss.get_fight_time()
+			var ok := seconds >= float(value)
+			return [ok, "%s %s %s %s s" % [key, _num(value), "≤" if ok else ">", _num(seconds)]]
 		"ziel_zaubert":
 			if not bool(value):
 				return [true, "ziel_zaubert 0"]

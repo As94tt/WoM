@@ -31,7 +31,8 @@ extends Node
 ##   Beim Start hält der Gegner an (außer castable_while_moving) und läuft
 ##   bis zum Ende des Zaubers nicht, er dreht sich nur zum Ziel. Beim
 ##   Zurückweichen startet er keinen Zauber (nur Sofort-Fähigkeiten).
-## - Zurücklaufen: wenn der Gegner waagerecht weiter als „leine“ vom
+## - Zurücklaufen: wenn der Gegner waagerecht weiter als „leine“ (ohne
+##   Boss-Raum, #82) vom
 ##   Ausgangspunkt ist, sein Ziel zuruecklaufen_kein_weg_s Sekunden weder
 ##   erreichen noch angreifen kann oder seine Bedrohungsliste leer ist (Tote
 ##   entfernt UnitCombat, Geflohene – weiter als ki_aktiv_radius oder nicht
@@ -43,6 +44,16 @@ extends Node
 ##   zurücksetzen, Kampf verlassen, Ruhe (reset_done; #74 hängt hier die
 ##   Markierung ein).
 ## - Tot: keine Aktionen.
+##
+## Boss-Raum (#82, Profil raum_radius > 0) statt Leine: Der Boss bemerkt nur
+## Spieler im Raum, Spieler außerhalb kommen von der Bedrohungsliste
+## (wie Geflohene), er läuft nie aus dem Raum (Laufziel und Schritt am Rand
+## begrenzt) und wird nie wegen der Leine zurückgesetzt. Wipe = Liste leer
+## (alle tot oder draußen): Zurücklaufen und Zurücksetzen wie oben.
+## Bosskampf (#82, Profil mit Phasen): Kampfbeginn und Kampfzeit gehen an
+## BossEncounter (Kindknoten „Boss“, start_fight, advance), das beim
+## Zurücksetzen (reset_done) Phase 1 setzt. Die Prioritätenliste der
+## aktuellen Phase wählt EnemyAbilityUse.
 ##
 ## Gemeinsames Angreifen: Gegner desselben Spawnbereichs, dessen Spawngruppe
 ## gemeinsamer_angriff = ja hat, teilen eine group_id (Host, nicht
@@ -249,6 +260,29 @@ func join_fight(attackers: Array[Unit]) -> void:
 		_enter_combat(false)
 
 
+## Liegt point im Boss-Raum (#82)? Ohne Raum immer ja. Waagerecht gemessen
+## vom Ausgangspunkt.
+func is_in_room(point: Vector3) -> bool:
+	var profile := _enemy.get_ai_profile() if _enemy != null else null
+	if profile == null or not profile.has_room():
+		return true
+	return _horizontal_distance(point, home) <= profile.raum_radius
+
+
+## point auf den Boss-Raum begrenzen (#82): Liegt er draußen, der Punkt am
+## Rand in seiner Richtung (abzüglich Körperradius). Ohne Raum unverändert.
+func clamp_to_room(point: Vector3) -> Vector3:
+	var profile := _enemy.get_ai_profile() if _enemy != null else null
+	if profile == null or not profile.has_room():
+		return point
+	var offset := Vector2(point.x - home.x, point.z - home.z)
+	var limit := maxf(0.0, profile.raum_radius - _enemy.get_body_radius())
+	if offset.length() <= limit:
+		return point
+	offset = offset.normalized() * limit
+	return Vector3(home.x + offset.x, point.y, home.z + offset.y)
+
+
 ## Host: sofort zurücklaufen (Tests, Entwickler).
 func start_return() -> void:
 	if Network.is_host() and state != State.DEAD and state != State.RETURN:
@@ -305,6 +339,8 @@ func find_aggro_target() -> Unit:
 			continue
 		if is_grey(_enemy.get_level(), unit.get_level()):
 			continue
+		if not is_in_room(unit.global_position):
+			continue
 		var distance := _enemy.global_position.distance_to(unit.global_position)
 		if distance >= best_distance:
 			continue
@@ -349,9 +385,13 @@ func _step_combat(delta: float) -> void:
 	if combat.get_threat().is_empty():
 		_start_return()
 		return
-	if _horizontal_distance(_enemy.global_position, home) > _enemy.get_ai_profile().leine:
+	var profile := _enemy.get_ai_profile()
+	if not profile.has_room() and _horizontal_distance(_enemy.global_position, home) > profile.leine:
 		_start_return()
 		return
+	var boss := _boss()
+	if boss != null:
+		boss.advance(delta)
 	var target := _enemy.current_target
 	if target == null or target.is_dead():
 		return
@@ -395,6 +435,9 @@ func _enter_combat(alert_group: bool) -> void:
 	_decision_timer = 0.0
 	_stop()
 	_enemy.auto_attacking = _enemy.uses_auto_attack()
+	var boss := _boss()
+	if boss != null:
+		boss.start_fight()
 	if alert_group:
 		_alert_group()
 
@@ -594,7 +637,8 @@ func _compute_reachable(target: Unit) -> bool:
 	return _horizontal_distance(route[route.size() - 1], target.global_position) 			<= REACH_TOLERANCE + target.get_body_radius()
 
 
-## Spieler, die zu weit weg sind (ki_aktiv_radius), von der Liste nehmen.
+## Spieler, die zu weit weg sind (ki_aktiv_radius) oder außerhalb des
+## Boss-Raums stehen (#82), von der Liste nehmen.
 func _drop_fled() -> void:
 	var combat := _enemy.get_combat()
 	var radius := Data.konstante(&"ki_aktiv_radius", 100.0)
@@ -602,7 +646,7 @@ func _drop_fled() -> void:
 		var unit := Unit.from_path(get_tree(), NodePath(key))
 		if unit == null:
 			continue
-		if unit.global_position.distance_to(_enemy.global_position) > radius:
+		if unit.global_position.distance_to(_enemy.global_position) > radius or not is_in_room(unit.global_position):
 			combat.remove_threat_source(unit)
 
 
@@ -621,6 +665,7 @@ func _start_wander() -> void:
 # --- Bewegung ----------------------------------------------------------------
 
 func _set_move(point: Vector3, speed: float, ignore_slow: bool) -> void:
+	point = clamp_to_room(point)
 	if not _moving or point.distance_to(_move_target) > REPATH_DISTANCE:
 		_move_target = point
 		if _nav_ready and _agent != null:
@@ -674,7 +719,8 @@ func _move(delta: float) -> void:
 	if not _ignore_slow:
 		speed *= speed_factor(_enemy)
 	var step_length := minf(speed * delta, offset.length())
-	_enemy.global_position = position + offset.normalized() * step_length
+	# Boss-Raum (#82): auch ein Weg über das NavMesh führt nicht hinaus.
+	_enemy.global_position = clamp_to_room(position + offset.normalized() * step_length)
 	if combat.can_turn() or _ignore_slow:
 		_turn_towards(next, delta)
 
@@ -746,6 +792,13 @@ func _snap_to_navigation(point: Vector3) -> Vector3:
 	if not _nav_ready or _agent == null:
 		return point
 	return NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), point)
+
+
+## Ablauf des Bosskampfs (#82) oder null (kein Boss-Profil).
+func _boss() -> BossEncounter:
+	if _enemy == null or not _enemy.is_boss_encounter():
+		return null
+	return _enemy.get_boss()
 
 
 static func _horizontal_distance(a: Vector3, b: Vector3) -> float:
