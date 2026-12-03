@@ -136,6 +136,7 @@ Alle Spielfarben müssen in sämtlichen Szenen **dieselbe Bedeutung** haben. Wer
 - **Hauptmenü-Titel:** 64 px (eigener Wert, bewusst größer als der Screen-Titel; nur für den Spieltitel im Hauptmenü).
 - **Gebietsnamen-Einblendung:** 48 px mit Kontur, darunter Stufenbereich 20 px (eigene Werte; nur für die kurze Einblendung beim Betreten eines Gebiets, die über der 3D-Welt lesbar sein muss).
 - Keine allein durch Versalien, geringe Größe oder verzierte Fonts schwer lesbaren Informationstexte.
+- **Subpixel-Positionierung aus** (`gui/theme/default_font_subpixel_positioning = 0` in `project.godot`): Mit eingeschalteter Subpixel-Positionierung zeichnete die Standardschrift bei skalierter Ansicht (z. B. 1600 × 900) einzelne Ziffern falsch, etwa „286 / 236“ statt „286 / 286“ im Spielerrahmen (#93). Gilt auch für spätere eigene Schriften: Zahlen in Rahmen und Leisten bei mehreren Fenstergrößen prüfen.
 
 ## 5. Komponentenstandards
 
