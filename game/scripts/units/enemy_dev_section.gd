@@ -12,10 +12,14 @@ extends Node
 ##   die Zeiten kennt nur der Host).
 ## - Schneller Respawn (respawn_schnell_s statt respawn_s), zum Testen.
 ## - Bosskampf (#82): Kampf- und Phasenzeit kämpfender Bosse um 60 s
-##   vorspulen (z. B. für den Wutanfall nach 240 s).
+##   vorspulen (z. B. für den Wutanfall nach 240 s); Leben lebender Bosse auf
+##   51 % senken (#95), damit Phase 2 nach wenigen Treffern beginnt.
 
 ## „Bosskampf: Kampfzeit +60 s“ (#82): so viele Sekunden vorspulen.
 const BOSS_TIME_STEP := 60.0
+## „Bosskampf: Leben auf 51 %“ (#95): knapp über Phase 2 (unter 50 %), ein
+## paar Treffer lösen den Phasenwechsel aus.
+const BOSS_HEALTH_PERCENT := 51.0
 ## Ebene „Welt“ für den Strahl vom Mauszeiger.
 const GROUND_MASK := 1
 const RAY_LENGTH := 500.0
@@ -51,6 +55,8 @@ func setup(panel: DevPanel, world: GameWorld) -> void:
 	panel.add_button(section, "Alle Spawnbereiche zurücksetzen", _request.bind("reset", null))
 	panel.add_button(section, "Bosskampf: Kampfzeit +%s s" % StatFormat.number(BOSS_TIME_STEP, 0),
 			_request.bind("boss_time", BOSS_TIME_STEP))
+	panel.add_button(section, "Bosskampf: Leben auf %s %%" % StatFormat.number(BOSS_HEALTH_PERCENT, 0),
+			_request.bind("boss_health", BOSS_HEALTH_PERCENT))
 	panel.add_toggle(section, "Spawnbereiche und Respawnzeiten anzeigen", false, func(on: bool) -> void:
 		var manager := _manager()
 		if manager != null:

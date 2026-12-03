@@ -18,7 +18,8 @@ const EXPECTED := {
 	&"banditenhexer": [&"humanoid", &"hexer", 2],
 	&"grizzly_alt": [&"tier", &"baer", 4],
 	&"grauschnauze": [&"tier", &"wolf", 4],
-	&"banditenhauptmann": [&"humanoid", &"anfuehrer", 2],
+	# Feste Fähigkeiten: Hieb, Wutanfall (#82), Helfer rufen, Rundumschlag (#95).
+	&"banditenhauptmann": [&"humanoid", &"anfuehrer", 4],
 }
 ## Auren der Gegner-Fähigkeiten (#79).
 const AURAS: Array[StringName] = [&"gegner_schrei", &"gegner_ducken", &"gegner_kampfruf", &"gegner_sprint",

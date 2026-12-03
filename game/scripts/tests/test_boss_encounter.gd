@@ -5,7 +5,8 @@ extends TestSuite
 ## Zeitpunkte der Host-Zeit um DT zurück). Fester Zufall für Treffer und
 ## Schaden (Combat._random), damit „trifft“ nicht wackelt.
 ## - Daten: Profil boss_hauptmann (Raum 30 m, zwei Phasen mit eigener
-##   Prioritätenliste), Wuchtiger Hieb (Kegel 90 Grad, 6 m, 1,5 s, 12 s),
+##   Prioritätenliste), Wuchtiger Hieb (Kegel 90 Grad, 6 m, 1,5 s Zauberzeit,
+##   10,5 s Abklingzeit, Takt 12 s; #95),
 ##   Wutanfall (dauerhaft, nicht abbrechbar, +100 %), Hauptmann in gegner.csv
 ## - Datenprüfung: Reihenfolge der Phasen, erste Phase 100, Bedingungen,
 ##   unbekannte Fähigkeit/Aura, raum_radius, Phasen nur bei Rang boss,
@@ -13,7 +14,8 @@ extends TestSuite
 ## - Bedingungen phasenzeit_min und kampfzeit_min
 ## - Phasenwechsel: bei 50 %, nur vorwärts (Heilen führt nicht zurück),
 ##   Überspringen (nur beim_start der neuen Phase), Liste der Phase gilt
-## - Wuchtiger Hieb: erster frühestens 12 s nach Phasenbeginn, dann alle 12 s,
+## - Wuchtiger Hieb: erster frühestens 12 s nach Phasenbeginn, dann alle 12 s
+##   von Start zu Start (Zauberzeit + Abklingzeit),
 ##   Kegel-Warnfläche, Treffer im Kegel, keiner dahinter
 ## - Wutanfall nach 240 s Kampfzeit genau einmal, bleibt über den Phasenwechsel
 ## - Raum: Spieler draußen von der Liste, nicht bemerkt, Boss bleibt drin,
@@ -21,6 +23,8 @@ extends TestSuite
 ## - Wipe: Zurücklaufen (unverwundbar), volles Leben, Phase 1, Kampfzeit 0,
 ##   keine Auren
 ## - Übertragung (ServerSync) und Overlay-Text
+## Helfer und Rundumschlag der Phase 2 (#95) testet test_boss_helfer.gd; hier
+## steht ein Spawn-Manager bereit, damit Phase 2 ihre Helfer rufen kann.
 
 const PLAYER_SCENE := preload("res://scenes/player/player.tscn")
 const ENEMY_SCENE := preload("res://scenes/units/enemy.tscn")
@@ -32,6 +36,7 @@ const WUT := &"boss_wutanfall"
 
 var _root: Node3D = null
 var _effects: Node3D = null
+var _manager: EnemySpawnManager = null
 var _counter := 0
 
 
@@ -43,6 +48,10 @@ func before_all() -> void:
 	_effects.name = "Effects"
 	_effects.add_to_group(GroundArea.CONTAINER_GROUP)
 	_root.add_child(_effects)
+	# Phase 2 ruft Helfer (#95) über den Spawn-Manager; sie entstehen unter _root.
+	_manager = EnemySpawnManager.new()
+	tree.root.add_child(_manager)
+	_manager.setup(_root)
 	Combat._random = RandomNumberGenerator.new()
 	Combat._random.seed = 82
 
@@ -50,6 +59,8 @@ func before_all() -> void:
 func after_all() -> void:
 	Combat._random = null
 	AiProfileData._cache.erase(PROFILE)
+	if _manager != null:
+		_manager.free()
 	if _root != null:
 		_root.free()
 
@@ -220,6 +231,8 @@ func test_daten_profil_und_faehigkeiten() -> void:
 	check_equal(str(row.get_value("rang", "")), "boss", "Rang boss")
 	var fixed: Array = row.get_value("faehigkeiten", [])
 	check(fixed.has(String(HIEB)) and fixed.has(String(WUT)), "feste Fähigkeiten Hieb und Wutanfall (%s)" % str(fixed))
+	check(fixed.has("gegner_helfer_rufen") and fixed.has("gegner_rundumschlag"),
+			"feste Fähigkeiten der Phase 2 (#95): Helfer rufen und Rundumschlag (%s)" % str(fixed))
 	var profile := AiProfileData.get_profile(PROFILE)
 	check_near(profile.raum_radius, 30.0, 0.001, "Raum 30 m")
 	check(profile.has_room() and profile.has_phases(), "Raum und Phasen")
@@ -230,12 +243,14 @@ func test_daten_profil_und_faehigkeiten() -> void:
 			"jede Phase hat ihre eigene Liste")
 	for phase in profile.phasen:
 		var rows := phase.get_rows()
-		check_equal(rows.size(), 2, "%s: zwei Zeilen" % phase.id)
+		# Phase 2 hat zusätzlich den Rundumschlag (#95, Priorität 5).
+		check_equal(rows.size(), 2 if phase == profile.phasen[0] else 3, "%s: Zeilen" % phase.id)
 		check_equal(str(rows[0].get_value("faehigkeit", "")), String(WUT), "%s: Wutanfall zuerst (Prio 1)" % phase.id)
 		check_equal(str(rows[0].get_value("bedingungen", "")), "kampfzeit_min:240|selbst_ohne_aura:boss_wutanfall",
 				"%s: Wutanfall nach 240 s, einmal" % phase.id)
-		check_equal(str(rows[1].get_value("faehigkeit", "")), String(HIEB), "%s: dann Wuchtiger Hieb" % phase.id)
-		check_equal(str(rows[1].get_value("bedingungen", "")), "phasenzeit_min:12", "%s: Hieb nach 12 s" % phase.id)
+		var last := rows[rows.size() - 1]
+		check_equal(str(last.get_value("faehigkeit", "")), String(HIEB), "%s: zuletzt Wuchtiger Hieb" % phase.id)
+		check_equal(str(last.get_value("bedingungen", "")), "phasenzeit_min:12", "%s: Hieb nach 12 s" % phase.id)
 	check(EnemyDataCheck.profile_errors(profile, {}, {}).is_empty(), "Profil ohne Fehler")
 	check(EnemyDataCheck.enemy_boss_errors(row, profile).is_empty(), "Hauptmann ohne Fehler")
 	# Wuchtiger Hieb: Kegel mit Warnfläche.
@@ -243,7 +258,8 @@ func test_daten_profil_und_faehigkeiten() -> void:
 	check(hieb.warning != null, "Hieb hat eine Warnfläche")
 	check(not hieb.interruptible, "Hieb nicht unterbrechbar")
 	check_near(hieb.get_cast_time(), 1.5, 0.001, "Hieb: zauberzeit 1,5 s")
-	check_near(hieb.get_cooldown(), 12.0, 0.001, "Hieb: abklingzeit 12 s")
+	check_near(hieb.get_cooldown(), 10.5, 0.001, "Hieb: abklingzeit 10,5 s (#95)")
+	check_near(hieb.get_cast_time() + hieb.get_cooldown(), 12.0, 0.001, "Hieb: Takt 12 s (Zauberzeit + Abklingzeit)")
 	var shape := hieb.get_warning_shape(null)
 	check_equal(int(shape.get("shape", -1)), WarningData.Shape.CONE, "Hieb: Kegel")
 	check_near(float(shape.get("radius", 0.0)), 6.0, 0.001, "Hieb: 6 m")
@@ -306,14 +322,18 @@ func test_datenpruefung_profile() -> void:
 	var profile := AiProfileData.get_profile(PROFILE)
 	var row := TableRow.new()
 	row.table = "gegner"
-	row.values = {"id": "test", "rang": "boss", "faehigkeiten": [String(HIEB), String(WUT)]}
-	check(EnemyDataCheck.enemy_boss_errors(row, profile).is_empty(), "Boss mit beiden Fähigkeiten gültig")
+	var all := [String(HIEB), String(WUT), "gegner_helfer_rufen", "gegner_rundumschlag"]
+	row.values = {"id": "test", "rang": "boss", "faehigkeiten": all}
+	check(EnemyDataCheck.enemy_boss_errors(row, profile).is_empty(), "Boss mit allen Fähigkeiten der Phasen gültig")
 	row.values["rang"] = "elite"
 	check(not EnemyDataCheck.enemy_boss_errors(row, profile).is_empty(), "Phasen nur bei Rang boss")
 	row.values["rang"] = "boss"
+	row.values["faehigkeiten"] = [String(HIEB), String(WUT), "gegner_rundumschlag"]
+	check(not EnemyDataCheck.enemy_boss_errors(row, profile).is_empty(),
+			"Fähigkeit aus beim_start (gegner_helfer_rufen) fehlt in faehigkeiten")
 	row.values["faehigkeiten"] = [String(HIEB)]
 	check(not EnemyDataCheck.enemy_boss_errors(row, profile).is_empty(), "Fähigkeit der Phase fehlt in faehigkeiten")
-	row.values["faehigkeiten"] = [String(HIEB), String(WUT), "gegner_pranke"]
+	row.values["faehigkeiten"] = all + ["gegner_pranke"]
 	check(not EnemyDataCheck.enemy_boss_errors(row, profile).is_empty(), "feste Fähigkeit in keiner Phase")
 	check(EnemyDataCheck.enemy_boss_errors(row, AiProfileData.get_profile(&"humanoid_nahkampf")).is_empty(),
 			"ohne Phasen keine Bossregeln")
@@ -461,6 +481,9 @@ func test_wuchtiger_hieb_alle_12_sekunden_als_kegel() -> void:
 			_refill(players)
 			before["cone"] = cone.get_stats().health
 			before["behind"] = behind.get_stats().health
+			# Fester Zufall ab Zauberbeginn (#95): Wie viele Schläge vorher
+			# gewürfelt wurden, hängt sonst an der echten Laufzeit (Host-Zeit).
+			Combat._random.seed = 82 + starts.size()
 		if not casting and was_casting[0]:
 			hits["cone"] += float(before["cone"]) - cone.get_stats().health
 			hits["behind"] += float(before["behind"]) - behind.get_stats().health
@@ -472,9 +495,10 @@ func test_wuchtiger_hieb_alle_12_sekunden_als_kegel() -> void:
 		check(starts[0] >= 12.0 - 0.001, "erster Hieb frühestens 12 s nach Phasenbeginn (%.2f s)" % starts[0])
 		check(starts[0] < 12.5, "erster Hieb kurz nach 12 s (%.2f s)" % starts[0])
 	if starts.size() >= 2:
-		# Die Abklingzeit (12 s) beginnt mit dem Ende der Zauberzeit (1,5 s).
-		check_near(starts[1] - starts[0], 12.0 + 1.5, 0.4,
-				"dann alle 12 s Abklingzeit nach dem Hieb (%.2f s von Start zu Start)" % (starts[1] - starts[0]))
+		# Die Abklingzeit (10,5 s) beginnt mit dem Ende der Zauberzeit (1,5 s):
+		# Takt 12 s von Start zu Start (#95).
+		check_near(starts[1] - starts[0], 12.0, 0.4,
+				"dann alle 12 s von Start zu Start (%.2f s)" % (starts[1] - starts[0]))
 	check_equal(shapes, [WarningData.Shape.CONE, WarningData.Shape.CONE] as Array[int], "Kegel-Warnfläche")
 	check(float(hits["cone"]) > 0.0, "Spieler im Kegel getroffen (%d)" % int(hits["cone"]))
 	check_equal(float(hits["behind"]), 0.0, "Spieler hinter dem Boss nicht getroffen")

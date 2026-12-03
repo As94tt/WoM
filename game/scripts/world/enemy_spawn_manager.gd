@@ -147,7 +147,8 @@ func advance(seconds: float) -> void:
 
 ## Aktion aus dem Entwickler-Panel (EnemyDevSection): auf dem Host sofort,
 ## sonst als Wunsch an ihn. Aktionen: „spawn“ [id, Stufe, Transform3D],
-## „kill_all“, „reset“, „fast“ (bool).
+## „kill_all“, „reset“, „fast“ (bool), „boss_time“ (Sekunden, #82),
+## „boss_health“ (Prozent, #95).
 func request_dev(action: String, value: Variant = null) -> void:
 	if Network.is_host():
 		_do_dev(action, value)
@@ -184,8 +185,33 @@ func _do_dev(action: String, value: Variant) -> void:
 				var enemy := unit as Enemy
 				if enemy != null and enemy.is_boss_encounter():
 					enemy.get_boss().skip_time(float(value))
+		"boss_health":
+			# Bosskampf (#95): lebende Bosse mit Phasen auf value Prozent Leben
+			# setzen (nur senken), dann die Phase prüfen. Für Phase 2 ohne
+			# langes Prügeln.
+			set_boss_health(float(value))
 		_:
 			push_warning("EnemySpawnManager: unbekannte Entwickler-Aktion %s." % action)
+
+
+## Host (Entwickler-Panel, #95): Leben aller lebenden Bosse mit Phasen auf
+## höchstens percent Prozent senken und die Phase prüfen. Gibt die Anzahl
+## betroffener Bosse zurück.
+func set_boss_health(percent: float) -> int:
+	if not Network.is_host():
+		return 0
+	var count := 0
+	for unit in Unit.all_units(get_tree()):
+		var enemy := unit as Enemy
+		if enemy == null or enemy.is_dead() or not enemy.is_boss_encounter():
+			continue
+		var stats := enemy.get_stats()
+		if stats == null or stats.max_health <= 0.0:
+			continue
+		stats.set_health(minf(stats.health, maxf(1.0, stats.max_health * percent / 100.0)))
+		enemy.get_boss().check_phase()
+		count += 1
+	return count
 
 
 ## Host: einen Gegner frei erzeugen (Entwickler-Panel, „am Mauszeiger“). Er

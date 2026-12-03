@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="AbilityData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ability_data.gd" id="x1"]
+[ext_resource type="Script" path="res://scripts/combat/effect_data.gd" id="x2"]
+[ext_resource type="Script" path="res://scripts/combat/effects/summon_effect.gd" id="s_summon"]
+[ext_resource type="Resource" path="res://data/vfx/sets/gegner_kampfruf.tres" id="vfx_set"]
+
+[sub_resource type="Resource" id="R1"]
+script = ExtResource("s_summon")
+enemy_id = &"bandit"
+count = 2
+level_offset = -2
+abstand = 3.0
+target_mode = 1
+
+[resource]
+script = ExtResource("x1")
+id = &"gegner_helfer_rufen"
+display_name = "Helfer herbeirufen"
+description = "Ruft zwei Banditen herbei (zwei Stufen unter dem Wirker), die sofort in den Kampf eingreifen."
+dev_only = true
+school = &"physisch"
+effects = Array[ExtResource("x2")]([SubResource("R1")])
+target_kind = 0
+requires_facing = false
+ignores_gcd = true
+vfx = ExtResource("vfx_set")

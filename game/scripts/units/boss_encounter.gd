@@ -11,8 +11,19 @@ extends Node
 ## - Phasenwechsel: Fällt das Leben unter leben_unter einer späteren Phase,
 ##   wechselt der Boss dorthin (nur vorwärts, mehrere auf einmal möglich),
 ##   Phasenzeit 0, beim_start der neuen Phase wirken, spruch ins Log.
+##   Zaubert der Boss gerade und hat die neue Phase beim_start, bricht der
+##   Host den Zauber ab (Kosten und Abklingzeit entstehen erst am Ende, #95).
+##   Schlägt eine Fähigkeit trotzdem fehl (z. B. CANNOT_ACT), versucht er sie
+##   in jedem Takt erneut, höchstens boss_beim_start_wiederholung_s Sekunden.
 ## - Zurücksetzen (EnemyAi.reset_done, Wipe): Phase 1, Kampf- und Phasenzeit
 ##   0. Auren (auch der Wutanfall) entfernt schon EnemyAi.
+## - Helfer (#95, SummonEffect): Der Host merkt sich gerufene Gegner
+##   (register_helper) und entfernt lebende still mit queue_free (ohne
+##   Schaden, also ohne died, Beute und Erfahrung), sobald der Boss
+##   zurückläuft (Wipe beginnt), stirbt oder zurückgesetzt wird. Ein Helfer,
+##   der selbst zurücksetzt (Leine), verschwindet ebenfalls. Getötete Helfer
+##   geben Beute und Erfahrung wie jeder Gegner. Das gilt für jeden Wirker
+##   mit SummonEffect, nicht nur für Bosse mit Phasen.
 ## Welche Fähigkeit der Boss einsetzt, entscheidet EnemyAbilityUse nach der
 ## Prioritätenliste der aktuellen Phase (get_use_rows); die Bedingungen
 ## phasenzeit_min und kampfzeit_min lesen get_phase_time und get_fight_time.
@@ -20,10 +31,13 @@ extends Node
 ##
 ## Netzwerk: ServerSync des Gegners überträgt phase sowie fight_started_at
 ## und phase_started_at (Host-Zeit, Network.host_time; NO_FIGHT = kein Kampf).
-## Clients berechnen nichts, sie zeigen Phase und Zeiten im F8-Overlay.
+## Clients berechnen nichts, sie zeigen Phase und Zeiten im F8-Overlay. Die
+## Helfer sind normale Gegner (UnitSpawner); die Helferliste kennt nur der Host.
 
 ## Die Phase hat gewechselt (überall, auch durch Übertragung).
 signal phase_changed(index: int)
+## Host: Eine Fähigkeit aus beim_start wurde nach der Frist verworfen (#95).
+signal start_dropped(ability_id: StringName)
 
 ## Übertragen: Index der aktuellen Phase in AiProfileData.phasen.
 @export var phase := 0:
@@ -47,6 +61,11 @@ var phase_time := 0.0
 var fighting := false
 
 var _enemy: Enemy = null
+## Host: gerufene Helfer (#95); ungültige werden beim Zugriff verworfen.
+var _helpers: Array[Enemy] = []
+## Host: Fähigkeiten aus beim_start, die noch nicht gewirkt werden konnten,
+## je [ID, Frist in Kampfzeit].
+var _pending_start: Array[Array] = []
 
 
 func _ready() -> void:
@@ -56,6 +75,9 @@ func _ready() -> void:
 	var ai := _enemy.get_node_or_null(^"Ai") as EnemyAi if _enemy != null else null
 	if ai != null:
 		ai.reset_done.connect(_on_reset_done)
+		ai.state_changed.connect(_on_state_changed)
+	if _enemy != null:
+		_enemy.died.connect(_on_died)
 
 
 # --- Abfragen (überall) ------------------------------------------------------
@@ -133,6 +155,7 @@ func advance(delta: float) -> void:
 	fight_time += delta
 	phase_time += delta
 	check_phase()
+	_retry_pending()
 
 
 ## Host: Kampfzeit von außen vorspulen (Entwickler-Panel); verschiebt auch
@@ -168,8 +191,13 @@ func _enter_phase(index: int) -> void:
 			int(_enemy.get_stats().health), int(_enemy.get_stats().max_health),
 			" – „%s“" % data.spruch if data.spruch != "" else ""])
 	var caster := _enemy.get_caster_node()
-	if caster == null:
+	if caster == null or data.beim_start.is_empty():
 		return
+	# Ein laufender Zauber (z. B. der Wuchtige Hieb) weicht dem Phasenbeginn
+	# (#95). Kosten und Abklingzeit entstehen erst am Ende, er verliert nichts.
+	if caster.is_casting():
+		caster.host_cancel(UnitCaster.Result.INTERRUPTED)
+	var window := Data.konstante(&"boss_beim_start_wiederholung_s", 5.0)
 	for id in data.beim_start:
 		var ability := GameData.get_ability(id)
 		if ability == null:
@@ -177,7 +205,112 @@ func _enter_phase(index: int) -> void:
 			continue
 		var result := caster.host_use(ability, null)
 		if int(result[0]) != AbilityError.Code.OK:
-			push_warning("BossEncounter: %s beim Phasenbeginn nicht gewirkt (%s)." % [id, str(result)])
+			_pending_start.append([id, fight_time + window])
+
+
+## Host: Fähigkeiten aus beim_start, die beim Phasenbeginn fehlschlugen, in
+## jedem Takt erneut versuchen; nach der Frist Warnung und verwerfen.
+func _retry_pending() -> void:
+	if _pending_start.is_empty() or _enemy.is_dead():
+		return
+	var caster := _enemy.get_caster_node()
+	if caster == null:
+		return
+	var left: Array[Array] = []
+	for entry in _pending_start:
+		var id: StringName = entry[0]
+		var ability := GameData.get_ability(id)
+		if ability == null:
+			continue
+		if caster.is_casting():
+			caster.host_cancel(UnitCaster.Result.INTERRUPTED)
+		var result := caster.host_use(ability, null)
+		if int(result[0]) == AbilityError.Code.OK:
+			continue
+		if fight_time >= float(entry[1]):
+			# Warnung ins Log (printerr statt push_warning: kein Datenfehler,
+			# sondern ein Kampfverlauf, den die Tests absichtlich herbeiführen).
+			printerr("Warnung: Boss %s: %s beim Phasenbeginn nicht gewirkt (%s), verworfen."
+					% [_enemy.get_unit_name(), id, str(result)])
+			start_dropped.emit(id)
+			continue
+		left.append(entry)
+	_pending_start = left
+
+
+## Host: Fähigkeiten, die noch auf einen neuen Versuch warten (IDs, für
+## Tests und Overlay).
+func get_pending_start() -> Array[StringName]:
+	var result: Array[StringName] = []
+	for entry in _pending_start:
+		result.append(entry[0])
+	return result
+
+
+# --- Helfer (#95) --------------------------------------------------------------
+
+## Host: einen gerufenen Helfer merken (SummonEffect). Setzt er selbst zurück
+## (Leine), verschwindet er still.
+func register_helper(helper: Enemy) -> void:
+	if not Network.is_host() or helper == null or _helpers.has(helper):
+		return
+	_helpers.append(helper)
+	var ai := helper.get_ai()
+	if ai != null:
+		ai.reset_done.connect(_on_helper_reset.bind(helper), CONNECT_ONE_SHOT)
+
+
+## Host: gültige Helfer (lebend und tot, ohne entfernte).
+func get_helpers() -> Array[Enemy]:
+	var result: Array[Enemy] = []
+	for helper in _helpers:
+		if is_instance_valid(helper) and not helper.is_queued_for_deletion():
+			result.append(helper)
+	_helpers = result.duplicate()
+	return result
+
+
+## Host: Anzahl lebender Helfer.
+func get_helper_count() -> int:
+	var count := 0
+	for helper in get_helpers():
+		if not helper.is_dead():
+			count += 1
+	return count
+
+
+## Host: lebende Helfer still entfernen (ohne Schaden, also ohne died, Beute
+## und Erfahrung). Leichen getöteter Helfer bleiben liegen. Gibt die Anzahl
+## entfernter Helfer zurück.
+func clear_helpers() -> int:
+	if not Network.is_host():
+		return 0
+	var removed := 0
+	for helper in get_helpers():
+		if not helper.is_dead():
+			helper.queue_free()
+			removed += 1
+	_helpers.clear()
+	if removed > 0:
+		print("Boss %s: %d Helfer entfernt." % [_enemy.get_unit_name(), removed])
+	return removed
+
+
+func _on_helper_reset(helper: Enemy) -> void:
+	if Network.is_host() and is_instance_valid(helper) and not helper.is_dead() and _helpers.has(helper):
+		_helpers.erase(helper)
+		helper.queue_free()
+
+
+func _on_state_changed(new_state: int) -> void:
+	# Wipe beginnt (Zurücklaufen), nicht erst am Ausgangspunkt: sonst kämpften
+	# die Helfer noch gegen Überlebende.
+	if new_state == EnemyAi.State.RETURN:
+		clear_helpers()
+
+
+func _on_died(_killer: Unit) -> void:
+	clear_helpers()
 
 
 ## Host: Phase 1, Zeiten 0, kein Kampf.
@@ -190,9 +323,11 @@ func reset_encounter() -> void:
 	phase = 0
 	fight_started_at = NO_FIGHT
 	phase_started_at = NO_FIGHT
+	_pending_start.clear()
 
 
 func _on_reset_done() -> void:
+	clear_helpers()
 	reset_encounter()
 
 
