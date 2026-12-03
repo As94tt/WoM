@@ -13,7 +13,8 @@ extends Node3D
 ##   EnemyAi.state, Bedrohungsziel aus threat_state); für das eigene
 ##   aktuelle Ziel zusätzlich die Bedrohungsliste mit Werten,
 ## - bei Bosskämpfen (#82) Phase (Nummer, ID), Phasenzeit, Kampfzeit und den
-##   Spruch der Phase (BossEncounter; Phase und Startzeiten vom Host),
+##   Spruch der Phase (BossEncounter; Phase und Startzeiten vom Host) sowie
+##   die Zahl lebender Helfer (#95; nur der Host kennt sie, Clients „–“),
 ## - am Boden den Aggro-Radius für den eigenen Spieler (Kreis um den Gegner,
 ##   grau, wenn er nicht von selbst angreift) und die Leine bzw. den
 ##   Boss-Raum (#82, raum_radius; Kreis um den Ausgangspunkt),
@@ -135,7 +136,8 @@ static func describe(enemy: Enemy, local_target: Unit) -> String:
 	return "\n".join(lines)
 
 
-## Zeilen zum Bosskampf (#82): Phase, Phasenzeit, Kampfzeit, Spruch. Leer,
+## Zeilen zum Bosskampf (#82): Phase, Phasenzeit, Kampfzeit, Spruch, Raum,
+## Helfer (#95). Leer,
 ## wenn der Gegner keine Phasen hat. Auch für Tests.
 static func describe_boss(enemy: Enemy) -> PackedStringArray:
 	var lines := PackedStringArray()
@@ -151,6 +153,8 @@ static func describe_boss(enemy: Enemy) -> PackedStringArray:
 	var profile := enemy.get_ai_profile()
 	if profile.has_room():
 		lines.append("Raum: %s m" % EnemyAbilityUse._num(profile.raum_radius))
+	# Helfer (#95): Die Liste kennt nur der Host.
+	lines.append("Helfer: %s" % (str(boss.get_helper_count()) if Network.is_host() else "–"))
 	return lines
 
 

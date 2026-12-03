@@ -29,6 +29,9 @@ extends RefCounted
 ##   faehigkeiten des Gegners; Phasen bei einem Gegner ohne Rang boss; feste
 ##   Fähigkeit eines Bosses, die in keiner Phase vorkommt (die Liste der
 ##   Phase ersetzt gegner_einsatz.csv)
+## - Helfer rufen (#95, SummonEffect in einer Fähigkeit): enemy_id fehlt in
+##   gegner.csv, count außerhalb 1 bis 8, abstand negativ, gerufener Gegner
+##   mit Rang boss oder mit eigener Summon-Fähigkeit (keine Helfer von Helfern)
 ## Warnungen (der Stand bleibt gültig):
 ## - selten_gegner ohne Chance und ohne Zeit (erscheint nie)
 ## - Stufe ohne Zeile in gegner_stufenwerte.csv (es gilt die höchste
@@ -83,6 +86,82 @@ static func check(data_set: DataSet) -> void:
 	_check_use(data_set)
 	_check_warnings(data_set)
 	_check_bosses(data_set)
+	_check_summons(data_set)
+
+
+## Helfer rufen (#95): Jede Fähigkeit mit SummonEffect in res://data/abilities/
+## prüfen (summon_errors). Gemeldet an ihrer Zeile in faehigkeitswerte.csv.
+static func _check_summons(data_set: DataSet) -> void:
+	if not data_set.tables.has("gegner") or not DirAccess.dir_exists_absolute(ABILITY_FOLDER):
+		return
+	var summoners := {}
+	var abilities: Array[AbilityData] = []
+	for name in ResourceLoader.list_directory(ABILITY_FOLDER):
+		if not name.ends_with(".tres"):
+			continue
+		var ability := load(ABILITY_FOLDER.path_join(name)) as AbilityData
+		if ability != null and not summon_effects(ability).is_empty():
+			summoners[String(ability.id)] = true
+			abilities.append(ability)
+	var enemies := {}
+	for row: TableRow in data_set.get_rows("gegner"):
+		enemies[row.id()] = row
+	var pools: Array = []
+	for row: TableRow in data_set.get_rows(POOL_TABLE):
+		pools.append([str(row.get_value("art", "")), str(row.get_value("schluessel", "")),
+				str(row.get_value("faehigkeit", ""))])
+	var file := "%s.csv" % ABILITY_TABLE
+	for ability in abilities:
+		var row := data_set.get_row(ABILITY_TABLE, String(ability.id))
+		for message in summon_errors(ability, enemies, pools, summoners):
+			data_set.add_error(file, row.line if row != null else 0, "werte", message)
+
+
+## Alle SummonEffect einer Fähigkeit (#95).
+static func summon_effects(ability: AbilityData) -> Array[SummonEffect]:
+	var result: Array[SummonEffect] = []
+	for effect in ability.effects:
+		if effect is SummonEffect:
+			result.append(effect)
+	return result
+
+
+## Fehler der SummonEffect einer Fähigkeit (#95): unbekannte enemy_id, count
+## außerhalb 1 bis 8, abstand negativ, gerufener Gegner mit Rang boss oder
+## mit eigener Summon-Fähigkeit (feste Fähigkeit oder aus einem Pool seiner
+## Familie, Klasse bzw. seines Rangs; keine Helfer von Helfern).
+## enemies: ID → TableRow aus gegner.csv; pools: [art, schluessel,
+## faehigkeit] aus faehigkeitspools.csv; summoners: IDs der Fähigkeiten mit
+## SummonEffect. Auch für Tests.
+static func summon_errors(ability: AbilityData, enemies: Dictionary, pools: Array,
+		summoners: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	for effect in summon_effects(ability):
+		var id := String(effect.enemy_id)
+		if effect.count < 1 or effect.count > SummonEffect.MAX_COUNT:
+			errors.append("%s: count %d liegt nicht zwischen 1 und %d." % [ability.id, effect.count, SummonEffect.MAX_COUNT])
+		if effect.abstand < 0.0:
+			errors.append("%s: abstand darf nicht negativ sein (%s)." % [ability.id, effect.abstand])
+		if not enemies.has(id):
+			errors.append("%s: Gegner ‚%s‘ gibt es nicht (gegner.csv)." % [ability.id, id])
+			continue
+		var row: TableRow = enemies[id]
+		if str(row.get_value("rang", "")) == "boss":
+			errors.append("%s: Gegner ‚%s‘ hat Rang boss und darf nicht gerufen werden." % [ability.id, id])
+		var own: Array[String] = []
+		for fixed: Variant in row.get_value("faehigkeiten", []):
+			own.append(str(fixed))
+		var keys := {"rasse": str(row.get_value("familie", "")), "klasse": str(row.get_value("klasse", "")),
+				"rang": str(row.get_value("rang", ""))}
+		for entry: Array in pools:
+			if keys.get(entry[0], null) == entry[1]:
+				own.append(entry[2])
+		for other in own:
+			if summoners.has(other):
+				errors.append("%s: Der gerufene Gegner ‚%s‘ ruft selbst Helfer (%s), keine Helfer von Helfern."
+						% [ability.id, id, other])
+				break
+	return errors
 
 
 ## Warnflächen (#81, #90): Jede Fähigkeit mit AbilityData.warning braucht
