@@ -13,7 +13,7 @@ Das Paket des Projektverantwortlichen beantwortet diese Liste (220 Dateien, Mani
 |---|---|---|---|
 | 1. Schriften | – (Paket enthält bewusst keine Schriften; Vorschlag in `game/assets/ui/fonts/README.txt`) | – | **OFFEN:** Schriften (SIL OFL 1.1) auswählen und mit Lizenz ablegen |
 | 2. Rahmen, Flächen, Knöpfe | alle Elemente inkl. Zustände, 9-Slice-Ränder im Manifest | ja, als `StyleBoxTexture` im Theme; Menüleiste 40 × 40 px mit `slot_40`-Rahmen ohne Hülle (Entscheidung bei der Designkontrolle; `menu_bar_shell` und `menu_button_20x40_*` ungenutzt) | `DimOverlay` und „nicht nutzbar“ bleiben Farben (keine Grafik nötig) |
-| 3. Balken | Leben, Ressource, Zweitressource, Zauber, Erfahrung, Boss | alle außer Boss-Leben (kommt mit #36/#37) | Endgültige Farben (Tokens) **OFFEN** |
+| 3. Balken | Leben, Ressource, Zweitressource, Zauber, Erfahrung, Boss | alle; Boss-Leben genutzt seit #75 (`BossHealthBar`) | Endgültige Farben (Tokens) **OFFEN** |
 | 4.1 Bediensymbole | alle + Menüsymbole für spätere Knöpfe (Taschen, Gruppe, Quests, Gilde, Post, Hilfe, Kampf) | Menüleiste, Rucksack, Schließen, Blättern, Werte, Kampf, Rang, Schild an der Zauberleiste, Münzen, Hinweis-Punkt, leere Taschenplätze | `lock`, `dialog_*` liegen bereit (kein Platz bzw. Ticket #28) |
 | 4.2 Leere Ausrüstungsplätze | alle (englische Dateinamen) | ja, über `ausruestungsplaetze.csv` | – |
 | 4.3 Gegenstände | alle 10 Testgegenstände | ja, Spalte `icon` in `gegenstaende.csv` | – |
@@ -93,7 +93,7 @@ Alle als **Hintergrund + Füllung**, waagerecht dehnbar (9-Slice oder kachelbar)
 | Zweitressource | Spielerrahmen | 8 px | ca. 240 px | – |
 | Zauberleiste (`CastBar*`) | eigene / Ziel / Plakette | 22 / 18 / 14 px | 360 / voll / 120 px | Zauberzeit, Kanalisieren, fertig, fehlgeschlagen (Farbe), Funken-/Kantenmarke optional |
 | Erfahrung (#27, **P2**) | über den Aktionsleisten, ganze Breite | ca. 8–10 px | ca. 640 px | normal, „ausgeruht“ optional |
-| Boss-Leben (#36/#37, **P2**) | oben am Bildschirm | ca. 24 px | ca. 600 px | – |
+| Boss-Leben (#75, **P2**, `BossHealthBar`) | oben mittig am Bildschirm, bis zu 3 untereinander | 24 px | 440 px (bei wenig Platz bis 280 px) | – |
 
 ---
 

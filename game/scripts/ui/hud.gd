@@ -51,6 +51,11 @@ extends Control
 ## roter Rand an Namensplaketten für Tanks (UnitNameplate), Fenster „Ihr seid
 ## gestorben“ oben mittig (DeathWindow, setup_death_window).
 ##
+## Boss-Lebensbalken (#75): Stapel „BossBars“ oben mittig (BossBarStack,
+## höchstens 3 BossBar). setup_local_player() gibt ihm die eigene Figur und
+## die Zielauswahl. Solange er sichtbar ist, rücken die Fehlermeldungen
+## darunter (_place_error_messages).
+##
 ## Talente (#20): Inhalt des Talentfensters setzt GameWorld (TalentPanel).
 ## set_window_hint() zeigt einen Hinweis-Punkt (MenuHintDot) am Menüleisten-
 ## Button eines Fensters, mit Text im Tooltip als zweitem Signal (z. B.
@@ -89,6 +94,10 @@ const MESSAGE_DIALOG_SCENE := preload("res://scenes/ui/message_dialog.tscn")
 ## Größe des Hinweis-Punkts am Menüleisten-Button (#20).
 const HINT_DOT_SIZE := 10.0
 const PLAYER_LIST_ACTION := &"player_list"
+## Fehlermeldungen (#33): Oberkante ohne Boss-Balken und Abstand unter dem
+## Boss-Stapel (#75).
+const ERROR_MESSAGES_TOP := 96.0
+const ERROR_MESSAGES_GAP := 8.0
 
 ## Tastenkürzel des HUD an- oder abschalten (z. B. später für den Chat).
 var hotkeys_enabled := true
@@ -128,6 +137,13 @@ func _ready() -> void:
 		slot.error.connect(show_error)
 	# Aufstiegsmeldung (#27): Klick auf einen Hinweis öffnet das Fenster.
 	(%LevelUpBanner as LevelUpBanner).window_requested.connect(open_window)
+	# Boss-Balken (#75): Platz zwischen Rahmen (links) und eigenen Auren
+	# (rechts); Fehlermeldungen rücken unter den Stapel.
+	var boss_bars: BossBarStack = %BossBars
+	boss_bars.left_neighbor = $SafeArea/Layout/UnitFrames
+	boss_bars.right_neighbor = %PlayerAuras
+	boss_bars.stack_changed.connect(_place_error_messages, CONNECT_DEFERRED)
+	boss_bars.visibility_changed.connect(_place_error_messages, CONNECT_DEFERRED)
 	_update_layout()
 
 
@@ -320,6 +336,7 @@ func setup_local_player(player: PlayerCharacter) -> void:
 	%DebuffBar.set_unit(player, player)
 	target_frame.set_viewer(player)
 	%NameplateLayer.setup(player)
+	(%BossBars as BossBarStack).setup(player, _targeting)
 	if _targeting == null:
 		return
 	_targeting.target_changed.connect(target_frame.set_unit)
@@ -362,6 +379,31 @@ func get_player_frame() -> UnitFrame:
 
 func get_target_frame() -> UnitFrame:
 	return %TargetFrame
+
+
+## Boss-Lebensbalken (#75), von oben nach unten.
+func get_boss_bars() -> Array[BossBar]:
+	return (%BossBars as BossBarStack).get_bars()
+
+
+func get_boss_bar_stack() -> BossBarStack:
+	return %BossBars
+
+
+func get_error_messages() -> ErrorMessages:
+	return %ErrorMessages
+
+
+## Fehlermeldungen (#33) unter den Boss-Stapel (#75), solange er sichtbar ist.
+func _place_error_messages() -> void:
+	var errors: Control = %ErrorMessages
+	var stack: Control = %BossBars
+	var top := ERROR_MESSAGES_TOP
+	if stack.visible:
+		var stack_bottom := stack.get_global_rect().end.y - get_global_rect().position.y
+		top = maxf(top, stack_bottom + ERROR_MESSAGES_GAP)
+	errors.offset_top = top
+	errors.offset_bottom = top
 
 
 ## Verbindet die Aktionsleisten mit Belegung und Fähigkeiten der eigenen

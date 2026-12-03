@@ -18,6 +18,7 @@
 [ext_resource type="Script" path="res://scripts/ui/bag_bar_slot.gd" id="16_bagslot"]
 [ext_resource type="Script" path="res://scripts/ui/experience_bar.gd" id="17_xpbar"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud/level_up_banner.tscn" id="18_levelup"]
+[ext_resource type="Script" path="res://scripts/ui/boss_bar_stack.gd" id="19_bossbars"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_character.png" id="30_mchar"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_spellbook.png" id="31_mbook"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_talents.png" id="32_mtal"]
@@ -116,6 +117,20 @@ theme_type_variation = &"AuraFlow"
 alignment = 2
 script = ExtResource("12_auras")
 filter = 1
+
+[node name="BossBars" type="VBoxContainer" parent="SafeArea/Layout"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -220.0
+offset_right = 220.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_type_variation = &"SlotColumn"
+script = ExtResource("19_bossbars")
 
 [node name="WindowRow" type="HBoxContainer" parent="SafeArea/Layout"]
 layout_mode = 1

@@ -165,6 +165,22 @@ extends Node
 ##                                        wann sie die Helfer sehen und wann sie
 ##                                        verschwinden (Host-Zeit, „Probe:“); der
 ##                                        Client fotografiert beides
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-bossbalken
+##                                        Boss-Lebensbalken (#75) auf der
+##                                        Wolfswiese: kein Balken vor dem Kampf,
+##                                        Balken mit Name und Prozent, Zauberleiste
+##                                        des Bosses, Wutanfall-Symbol, zwei Bosse
+##                                        mit Fehlermeldung darunter, Balken weg
+##                                        nach Wipe und nach Tod. Dateien
+##                                        bossbalken_<Breite>x<Höhe>_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-bossbalken-probe
+##   --join <IP> --class warrior --ui-screenshots=<Ordner> --ui-screenshots-bossbalken-probe
+##                                        Zwei-Instanzen-Probe (#75): Der Host
+##                                        erzeugt den Hauptmann und kämpft, beide
+##                                        geben Prozent und Sichtbarkeit des
+##                                        Balkens mit Host-Zeit aus („Probe:“);
+##                                        Wipe, neuer Kampf nur des Hosts, Tod.
+##                                        Der Client fotografiert seine Sicht
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -194,6 +210,8 @@ const ARG_BOSS := "--ui-screenshots-boss"
 const ARG_BOSS_PROBE := "--ui-screenshots-boss-probe"
 const ARG_HELPER := "--ui-screenshots-helfer"
 const ARG_HELPER_PROBE := "--ui-screenshots-helfer-probe"
+const ARG_BOSS_BAR := "--ui-screenshots-bossbalken"
+const ARG_BOSS_BAR_PROBE := "--ui-screenshots-bossbalken-probe"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
 const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
@@ -229,6 +247,8 @@ var _boss_tour := false
 var _boss_probe := false
 var _helper_tour := false
 var _helper_probe := false
+var _boss_bar_tour := false
+var _boss_bar_probe := false
 var _is_client := false
 
 
@@ -264,6 +284,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var boss_probe := false
 	var helper := false
 	var helper_probe := false
+	var boss_bar := false
+	var boss_bar_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -316,6 +338,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			helper = true
 		elif arg == ARG_HELPER_PROBE:
 			helper_probe = true
+		elif arg == ARG_BOSS_BAR:
+			boss_bar = true
+		elif arg == ARG_BOSS_BAR_PROBE:
+			boss_bar_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -348,6 +374,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._boss_probe = boss_probe and (hud or join)
 	node._helper_tour = hud and helper
 	node._helper_probe = helper_probe and (hud or join)
+	node._boss_bar_tour = hud and boss_bar
+	node._boss_bar_probe = boss_bar_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -355,7 +383,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _helper_probe:
+	if _boss_bar_probe:
+		if _is_client:
+			_run_boss_bar_probe_client()
+		else:
+			_run_boss_bar_probe_host()
+	elif _boss_bar_tour:
+		_run_boss_bar_tour()
+	elif _helper_probe:
 		if _is_client:
 			_run_helper_probe_client()
 		else:
@@ -3665,5 +3700,337 @@ func _run_helper_probe_client() -> void:
 	await _shot("helfer_client_wipe")
 	await _ai_wait_state([boss], EnemyAi.State.IDLE, 10.0)
 	_helper_log("Client zurückgesetzt", boss, center)
+	await _wait(1.0)
+	get_tree().quit()
+
+
+# --- Boss-Lebensbalken (#75) ----------------------------------------------------
+
+## Dateiname mit Fenstergröße: bossbalken_1280x720_<label>.
+func _bar_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bossbalken_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Maus mitten ins Bild unterhalb der Balken (kein Tooltip im Foto).
+func _bar_mouse() -> void:
+	var rect := get_viewport().get_visible_rect().size
+	get_viewport().warp_mouse(Vector2(rect.x * 0.5, rect.y * 0.62))
+
+
+## Stand der Boss-Balken im eigenen HUD („Probe:“, mit Host-Zeit).
+func _bar_log(label: String, hud: Hud) -> void:
+	var parts: PackedStringArray = []
+	for bar in hud.get_boss_bars():
+		var cast := bar.get_node(^"%CastBar") as CastBar
+		var auras := bar.get_node(^"%AuraBar") as AuraBar
+		parts.append("%s %s (Zauber %s, Auren %d)" % [bar.get_name_text(), bar.get_percent_text(),
+				"sichtbar" if cast.visible else "–", auras.get_child_count() if auras.visible else 0])
+	var stack := hud.get_boss_bar_stack()
+	print("Probe: %s – Host-Zeit=%.2f Balken=%s Anzahl=%d [%s] Breite=%.0f Fehlermeldungen-oben=%.0f" % [label,
+			Network.host_time(), "sichtbar" if stack.visible else "weg", parts.size(), ", ".join(parts),
+			stack.get_bar_width(), hud.get_error_messages().offset_top])
+
+
+## seconds warten; der Host hält die Spieler dabei am Leben (Testwerkzeug).
+## Prüft jedes Bild (feiner als _boss_wait_alive).
+func _bar_alive(players: Array, seconds: float) -> void:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < seconds * 1000.0:
+		_bar_refill(players)
+		await get_tree().process_frame
+
+
+func _bar_refill(players: Array) -> void:
+	if not Network.is_host():
+		return
+	for entry: Variant in players:
+		var unit := entry as Unit if is_instance_valid(entry) else null
+		if unit != null and not unit.is_dead():
+			unit.get_stats().refill()
+
+
+## Warten, bis das eigene HUD count Boss-Balken zeigt (true) oder limit um ist.
+func _bar_wait(hud: Hud, count: int, players: Array, limit: float) -> bool:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		if hud.get_boss_bars().size() == count:
+			return true
+		_bar_refill(players)
+		await get_tree().process_frame
+	return hud.get_boss_bars().size() == count
+
+
+## Host: Boss töten wie „Alle Gegner töten“ im Entwickler-Panel.
+func _bar_kill(enemy: Enemy, killer: Unit) -> void:
+	Combat.deal_damage(killer, enemy, enemy.get_stats().health, &"physisch")
+	if not enemy.is_dead():
+		enemy.get_stats().set_health(0.0)
+	enemy.get_combat().check_death()
+
+
+## Linksklick auf den ersten Boss-Balken (wie mit der Maus).
+func _bar_click(hud: Hud) -> void:
+	var bars := hud.get_boss_bars()
+	if bars.is_empty():
+		return
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	bars[0].gui_input.emit(click)
+
+
+## Bildschirmfoto-Tour (#75): Banditenhauptmann auf der Wolfswiese. Leben,
+## Kampfzeit (Wutanfall) und Tod setzt die Tour wie das Entwickler-Panel;
+## Zauber, Auren und Wipe kommen aus den Daten bzw. der KI.
+func _run_boss_bar_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	if manager == null:
+		push_error("UiScreenshots: Gegner fehlen")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 10)
+	await _wait(0.5)
+	hud.get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	# Weit genug weg, dass der Boss den Spieler noch nicht bemerkt.
+	_ai_place(world, center + Vector3(0, 0, -22), center)
+	await _wait(4.0)
+	_bar_mouse()
+	var boss := manager.spawn_free(&"banditenhauptmann", 10, Transform3D(Basis.IDENTITY, center))
+	if boss == null:
+		push_error("UiScreenshots: Hauptmann nicht erzeugt")
+		get_tree().quit(1)
+		return
+	var players: Array = [player]
+	await _bar_alive(players, 1.5)
+	# 1. Vor dem Kampf: kein Balken.
+	_bar_log("Tour vor dem Kampf (KI %s)" % boss.get_ai().get_state_name(), hud)
+	await _shot(_bar_name("1_kein_kampf"))
+	# 2. Kampfbeginn: Balken mit Name und Prozent (73 %).
+	_ai_place(world, center + Vector3(0, 0, -7), center)
+	await _bar_alive(players, 0.3)
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	await _bar_wait(hud, 1, players, 3.0)
+	boss.get_stats().set_health(boss.get_stats().max_health * 0.73 - 1.0)
+	await _bar_alive(players, 1.0)
+	_bar_log("Tour Balken", hud)
+	await _shot(_bar_name("2_balken"))
+	# 3. Klick auf den Balken wählt den Boss (Zielrahmen links daneben).
+	_bar_click(hud)
+	await _bar_alive(players, 0.5)
+	var target := player.get_targeting().target
+	print("Probe: Tour Klick – Ziel=%s" % (target.get_unit_name() if target != null else "–"))
+	await _shot(_bar_name("3_klick_ziel"))
+	# 4. Zauberleiste des Bosses (Wuchtiger Hieb) unter dem Balken.
+	var start := Time.get_ticks_msec()
+	while _spell_casting(boss) == &"" and Time.get_ticks_msec() - start < 20000:
+		await _bar_alive(players, 0.05)
+	await _bar_alive(players, 0.5)
+	_bar_log("Tour Zauberleiste (%s)" % _spell_casting(boss), hud)
+	await _shot(_bar_name("4_zauberleiste"))
+	# 5. Wutanfall: Kampfzeit auf über 240 s vorspulen.
+	for i in 4:
+		manager.request_dev("boss_time", 60.0)
+	start = Time.get_ticks_msec()
+	while boss.get_combat().get_stacks(&"boss_wutanfall") <= 0 and Time.get_ticks_msec() - start < 5000:
+		await _bar_alive(players, 0.1)
+	await _bar_alive(players, 0.6)
+	_bar_log("Tour Wutanfall", hud)
+	await _shot(_bar_name("5_wutanfall"))
+	# 6. Zweiter Boss: zwei Balken, Fehlermeldung rückt unter den Stapel.
+	var second := manager.spawn_free(&"banditenhauptmann", 10,
+			Transform3D(Basis.IDENTITY, center + Vector3(4, 0, 0)))
+	await _bar_alive(players, 0.5)
+	Combat.deal_damage(player, second, 1.0, &"physisch")
+	await _bar_wait(hud, 2, players, 3.0)
+	await _bar_alive(players, 0.5)
+	hud.show_error("Außer Reichweite")
+	await _bar_alive(players, 0.3)
+	_bar_log("Tour zwei Bosse", hud)
+	await _shot(_bar_name("6_zwei_bosse_fehlermeldung"))
+	# 7. Der zweite stirbt: sein Balken verschwindet sofort, der erste bleibt.
+	_bar_kill(second, player)
+	await _bar_wait(hud, 1, players, 2.0)
+	await _bar_alive(players, 0.3)
+	_bar_log("Tour zweiter Boss tot", hud)
+	await _shot(_bar_name("7_zweiter_tot"))
+	# 8. Wipe: an den Rand des Raums, dann hinaus. Der Boss läuft zurück.
+	var home := boss.get_ai().home
+	_ai_place(world, home + Vector3(0, 0, -26), home)
+	await _bar_alive(players, 5.0)
+	_bar_log("Tour am Rand", hud)
+	_ai_place(world, home + Vector3(0, 0, -38), home)
+	var gone := await _bar_wait(hud, 0, players, 6.0)
+	await _bar_alive(players, 0.3)
+	_bar_log("Tour Wipe (weg %s, KI %s)" % [gone, boss.get_ai().get_state_name()], hud)
+	await _shot(_bar_name("8_wipe"))
+	await _boss_wait_state(boss, players, EnemyAi.State.IDLE, 12.0)
+	# 9. Neuer Kampf, dann Tod: Balken weg.
+	_ai_place(world, home + Vector3(0, 0, -7), home)
+	await _bar_alive(players, 1.0)
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	await _bar_wait(hud, 1, players, 3.0)
+	await _bar_alive(players, 1.0)
+	_bar_log("Tour neuer Kampf", hud)
+	_bar_kill(boss, player)
+	gone = await _bar_wait(hud, 0, players, 2.0)
+	await _bar_alive(players, 0.5)
+	_bar_log("Tour Tod (weg %s)" % gone, hud)
+	await _shot(_bar_name("9_tod"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#75), Host: Sobald der Client da ist, erzeugt der
+## Host den Hauptmann, greift ihn an und setzt ihn auf 73 %. Dann Wutanfall,
+## Wipe (beide verlassen den Raum), neuer Kampf nur des Hosts (der Client
+## bleibt draußen) und Tod. Gibt den eigenen Balken mit Host-Zeit aus.
+func _run_boss_bar_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 10)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(0, 0, -7), center)
+	await _wait(6.0)
+	var boss := manager.spawn_free(&"banditenhauptmann", 10, Transform3D(Basis.IDENTITY, center))
+	await _wait(1.0)
+	var players: Array = world.get_all_players()
+	_bar_log("Host vor dem Kampf", hud)
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	await _bar_wait(hud, 1, players, 3.0)
+	_bar_log("Host Kampfbeginn", hud)
+	boss.get_stats().set_health(boss.get_stats().max_health * 0.73 - 1.0)
+	for i in 4:
+		await _bar_alive(players, 1.0)
+		_bar_log("Host 73 %% (%d)" % i, hud)
+	# Zauberleiste.
+	var start := Time.get_ticks_msec()
+	while _spell_casting(boss) == &"" and Time.get_ticks_msec() - start < 20000:
+		await _bar_alive(players, 0.05)
+	await _bar_alive(players, 0.5)
+	_bar_log("Host Zauber %s" % _spell_casting(boss), hud)
+	await _bar_alive(players, 3.0)
+	# Wutanfall.
+	for i in 4:
+		manager.request_dev("boss_time", 60.0)
+	start = Time.get_ticks_msec()
+	while boss.get_combat().get_stacks(&"boss_wutanfall") <= 0 and Time.get_ticks_msec() - start < 5000:
+		await _bar_alive(players, 0.1)
+	_bar_log("Host Wutanfall", hud)
+	await _bar_alive(players, 6.0)
+	# Wipe: Host an den Rand und hinaus (der Client geht von selbst).
+	var home := boss.get_ai().home
+	_ai_place(world, home + Vector3(-1, 0, -26), home)
+	await _bar_alive(players, 5.0)
+	_ai_place(world, home + Vector3(-4, 0, -38), home)
+	var gone := await _bar_wait(hud, 0, players, 10.0)
+	_bar_log("Host Wipe (weg %s, KI %s)" % [gone, boss.get_ai().get_state_name()], hud)
+	await _boss_wait_state(boss, players, EnemyAi.State.IDLE, 12.0)
+	await _bar_alive(players, 3.0)
+	# Neuer Kampf nur des Hosts; der Client steht draußen und sieht ihn trotzdem.
+	_ai_place(world, home + Vector3(-1, 0, -7), home)
+	await _bar_alive(players, 1.0)
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	await _bar_wait(hud, 1, players, 3.0)
+	_bar_log("Host neuer Kampf", hud)
+	await _bar_alive(players, 5.0)
+	_bar_kill(boss, player)
+	gone = await _bar_wait(hud, 0, players, 3.0)
+	_bar_log("Host Tod (weg %s)" % gone, hud)
+	await _wait(6.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#75), Client: steht neben dem Host, fotografiert und
+## protokolliert seinen eigenen Balken (Prozent, Zauber, Wutanfall), wählt
+## den Boss per Klick, verlässt für den Wipe den Raum und sieht von draußen,
+## wie der Balken beim neuen Kampf des Hosts kommt und beim Tod verschwindet.
+func _run_boss_bar_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 10)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(1.6, 0, -7.5), center)
+	await _wait(2.0)
+	_bar_mouse()
+	var players: Array = []
+	if not await _bar_wait(hud, 1, players, 120.0):
+		print("Probe: Client sieht keinen Balken")
+		get_tree().quit(1)
+		return
+	_bar_log("Client Balken erschienen", hud)
+	var boss := hud.get_boss_bars()[0].get_unit() as Enemy
+	# Gleicher Prozentwert wie beim Host (73 %, kommt über StatsSync).
+	var start := Time.get_ticks_msec()
+	while hud.get_boss_bars().size() == 1 and hud.get_boss_bars()[0].get_percent_text() != "73 %" \
+			and Time.get_ticks_msec() - start < 5000:
+		await get_tree().process_frame
+	_bar_log("Client 73 %", hud)
+	await _wait(0.5)
+	await _shot(_bar_name("client_1_balken"))
+	_bar_click(hud)
+	await _wait(0.3)
+	var target := player.get_targeting().target
+	print("Probe: Client Klick – Ziel=%s" % (target.get_unit_name() if target != null else "–"))
+	for i in 3:
+		await _wait(1.0)
+		_bar_log("Client 73 %% (%d)" % i, hud)
+	# Zauberleiste.
+	start = Time.get_ticks_msec()
+	while is_instance_valid(boss) and _spell_casting(boss) == &"" and Time.get_ticks_msec() - start < 25000:
+		await get_tree().process_frame
+	await _wait(0.5)
+	_bar_log("Client Zauber", hud)
+	await _shot(_bar_name("client_2_zauberleiste"))
+	# Wutanfall.
+	start = Time.get_ticks_msec()
+	while is_instance_valid(boss) and boss.get_combat().get_stacks(&"boss_wutanfall") <= 0 \
+			and Time.get_ticks_msec() - start < 30000:
+		await get_tree().process_frame
+	await _wait(0.6)
+	_bar_log("Client Wutanfall", hud)
+	await _shot(_bar_name("client_3_wutanfall"))
+	# Wipe: Raum verlassen; Zurücklaufen kommt vom Host.
+	var home := boss.get_ai().home
+	await _wait(2.0)
+	_ai_place(world, home + Vector3(1, 0, -26), home)
+	await _wait(5.0)
+	_ai_place(world, home + Vector3(4, 0, -38), home)
+	var gone := await _bar_wait(hud, 0, players, 12.0)
+	_bar_log("Client Wipe (weg %s)" % gone, hud)
+	await _wait(0.3)
+	await _shot(_bar_name("client_4_wipe"))
+	# Neuer Kampf des Hosts: Der Client steht draußen und sieht den Balken.
+	var again := await _bar_wait(hud, 1, players, 40.0)
+	_bar_log("Client neuer Kampf von draußen (%s)" % again, hud)
+	await _wait(0.5)
+	await _shot(_bar_name("client_5_neuer_kampf_von_draussen"))
+	gone = await _bar_wait(hud, 0, players, 15.0)
+	_bar_log("Client Tod (weg %s)" % gone, hud)
+	await _wait(0.5)
+	await _shot(_bar_name("client_6_tod"))
 	await _wait(1.0)
 	get_tree().quit()
