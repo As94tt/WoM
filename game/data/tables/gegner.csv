@@ -7,4 +7,4 @@ banditenschuetze;Banditenschütze;;humanoid;schuetze;normal;feindlich;fernkampf;
 banditenhexer;Banditenhexer;;humanoid;hexer;normal;feindlich;zauberwirker;2;schatten;0,8;1;0,5;1,5;0;0;0;;;zauberwirker;;;1;;Zauberwirker (#86): Schattenzauber, kein automatischer Schuss, hält Abstand
 grizzly_alt;Alter Grizzly;;tier;baer;elite;feindlich;nahkampf;2,5;physisch;1;1;1,2;1;0;0;0;;;;;;1,6;;Elite: dreifaches Leben aus dem Rang, +20 % Rüstung
 grauschnauze;Grauschnauze;<Rudelführer>;tier;wolf;selten;feindlich;nahkampf;1,8;physisch;1;1;1,5;1;10;0;0;betaeubung;;tier_wolf;wolf_jung;;1,2;;Selten: +50 % Rüstung, immun gegen Betäubung, Ausweichen 10 %
-banditenhauptmann;Banditenhauptmann;<Anführer der Banditen>;humanoid;anfuehrer;boss;feindlich;nahkampf;2;physisch;1;1;1,5;1;0;10;10;betaeubung;;humanoid_nahkampf;;;1,3;;Boss, Fähigkeiten kommen mit #82
+banditenhauptmann;Banditenhauptmann;<Anführer der Banditen>;humanoid;anfuehrer;boss;feindlich;nahkampf;2;physisch;1;1;1,5;1;0;10;10;betaeubung;gegner_wuchtiger_hieb|boss_wutanfall;boss_hauptmann;;;1,3;;Boss (#82): feste Fähigkeiten, Phasen, Prioritätenlisten und Raum im KI-Profil boss_hauptmann (Helfer und Rundumschlag kommen mit #95)

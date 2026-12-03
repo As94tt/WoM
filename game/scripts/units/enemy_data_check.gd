@@ -21,6 +21,14 @@ extends RefCounted
 ##   (AROUND_POINT nur mit TARGET_POINT, Kegel, Linie und AROUND_CASTER nur
 ##   mit CASTER); Kegel mit cone_angle außerhalb 1 bis 180, Linie ohne
 ##   line_width (Fehler in faehigkeitswerte.csv)
+## - Bosskampf (#82, KI-Profil mit phasen bzw. raum_radius): raum_radius
+##   negativ; erste Phase nicht leben_unter 100, leben_unter nicht streng
+##   absteigend, leere Phase oder Zeile; Bedingungen wie bei gegner_einsatz
+##   (auch phasenzeit_min, kampfzeit_min) mit Aura-Verweisen; Fähigkeit in
+##   einsatz oder beim_start fehlt in res://data/abilities/ oder in der Spalte
+##   faehigkeiten des Gegners; Phasen bei einem Gegner ohne Rang boss; feste
+##   Fähigkeit eines Bosses, die in keiner Phase vorkommt (die Liste der
+##   Phase ersetzt gegner_einsatz.csv)
 ## Warnungen (der Stand bleibt gültig):
 ## - selten_gegner ohne Chance und ohne Zeit (erscheint nie)
 ## - Stufe ohne Zeile in gegner_stufenwerte.csv (es gilt die höchste
@@ -32,6 +40,7 @@ const USE_TABLE := "gegner_einsatz"
 const AURA_FOLDER := "res://data/auras/"
 const ABILITY_FOLDER := "res://data/abilities/"
 const ABILITY_TABLE := "faehigkeitswerte"
+const PROFILE_FOLDER := "res://data/ai_profiles/"
 
 
 static func check(data_set: DataSet) -> void:
@@ -73,6 +82,7 @@ static func check(data_set: DataSet) -> void:
 	_check_pools(data_set)
 	_check_use(data_set)
 	_check_warnings(data_set)
+	_check_bosses(data_set)
 
 
 ## Warnflächen (#81, #90): Jede Fähigkeit mit AbilityData.warning braucht
@@ -118,6 +128,10 @@ static func _check_use(data_set: DataSet) -> void:
 	for row: TableRow in data_set.get_rows(POOL_TABLE):
 		needed[str(row.get_value("faehigkeit", ""))] = ["%s.csv" % POOL_TABLE, row.line]
 	for row: TableRow in data_set.get_rows("gegner"):
+		# Bosse mit Phasen (#82): Die Liste der Phase gilt, siehe _check_bosses.
+		var profile := _profile(str(row.get_value("ki_profil", "")))
+		if profile != null and profile.has_phases():
+			continue
 		for id: Variant in row.get_value("faehigkeiten", []):
 			if not needed.has(str(id)):
 				needed[str(id)] = ["gegner.csv", row.line]
@@ -127,6 +141,104 @@ static func _check_use(data_set: DataSet) -> void:
 		var where: Array = needed[id]
 		data_set.add_error(where[0], where[1], "faehigkeit",
 				"Fähigkeit ‚%s‘ hat keine Zeile in %s, die KI setzt sie nie ein." % [id, file])
+
+
+## Bosskampf (#82): Profile mit Phasen bzw. Boss-Raum und die Gegner, die
+## sie nutzen. Fehler am Profil stehen unter ai_profiles/<id>.tres (Zeile 0),
+## Fehler zum Gegner an seiner Zeile in gegner.csv.
+static func _check_bosses(data_set: DataSet) -> void:
+	if not DirAccess.dir_exists_absolute(PROFILE_FOLDER):
+		return
+	var abilities := data_set._get_folder_ids(ABILITY_FOLDER)
+	var auras := data_set._get_folder_ids(AURA_FOLDER)
+	for name in ResourceLoader.list_directory(PROFILE_FOLDER):
+		if not name.ends_with(".tres"):
+			continue
+		var profile := load(PROFILE_FOLDER.path_join(name)) as AiProfileData
+		if profile == null:
+			continue
+		for message in profile_errors(profile, abilities, auras):
+			data_set.add_error("ai_profiles/%s" % name, 0, "phasen", message)
+	for row: TableRow in data_set.get_rows("gegner"):
+		for message in enemy_boss_errors(row, _profile(str(row.get_value("ki_profil", "")))):
+			data_set.add_error("gegner.csv", row.line, "faehigkeiten", message)
+
+
+## Fehler eines Gegners zu seinem Boss-Profil (#82): Phasen nur bei Rang
+## boss, jede Fähigkeit der Phasen steht in faehigkeiten und jede feste
+## Fähigkeit in mindestens einer Phase. Auch für Tests.
+static func enemy_boss_errors(row: TableRow, profile: AiProfileData) -> PackedStringArray:
+	var errors := PackedStringArray()
+	if profile == null or not profile.has_phases():
+		return errors
+	if str(row.get_value("rang", "")) != "boss":
+		errors.append("KI-Profil ‚%s‘ hat Phasen, die nur Gegner mit Rang boss haben dürfen." % profile.id)
+	var fixed := {}
+	for id: Variant in row.get_value("faehigkeiten", []):
+		fixed[str(id)] = true
+	var used := {}
+	for phase in profile.phasen:
+		if phase == null:
+			continue
+		var ids: Array[String] = []
+		for use in phase.einsatz:
+			if use != null:
+				ids.append(String(use.faehigkeit))
+		for id in phase.beim_start:
+			ids.append(String(id))
+		for id in ids:
+			used[id] = true
+			if id != "" and not fixed.has(id):
+				errors.append("Fähigkeit ‚%s‘ aus Phase ‚%s‘ (KI-Profil %s) fehlt in faehigkeiten." % [id, phase.id, profile.id])
+	for id: String in fixed:
+		if not used.has(id):
+			errors.append("Fähigkeit ‚%s‘ steht in keiner Phase des KI-Profils %s, die KI setzt sie nie ein." % [id, profile.id])
+	return errors
+
+
+## Fehler eines KI-Profils (#82): raum_radius, Reihenfolge der Phasen,
+## Bedingungen und Verweise. abilities und auras: bekannte IDs (leer = nicht
+## prüfen). Auch für Tests.
+static func profile_errors(profile: AiProfileData, abilities: Dictionary, auras: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	if profile.raum_radius < 0.0:
+		errors.append("raum_radius darf nicht negativ sein (%s)." % profile.raum_radius)
+	var previous := INF
+	for i in profile.phasen.size():
+		var phase := profile.phasen[i]
+		if phase == null:
+			errors.append("Phase %d ist leer." % (i + 1))
+			continue
+		var label := "Phase %d (%s)" % [i + 1, phase.id]
+		if i == 0 and not is_equal_approx(phase.leben_unter, 100.0):
+			errors.append("%s: Die erste Phase braucht leben_unter 100 (ist %s)." % [label, phase.leben_unter])
+		elif i > 0 and phase.leben_unter >= previous:
+			errors.append("%s: leben_unter (%s) muss kleiner sein als in der Phase davor (%s)."
+					% [label, phase.leben_unter, previous])
+		previous = phase.leben_unter
+		for use in phase.einsatz:
+			if use == null:
+				errors.append("%s: leere Zeile in einsatz." % label)
+				continue
+			var id := String(use.faehigkeit)
+			if not abilities.is_empty() and not abilities.has(id):
+				errors.append("%s: Fähigkeit ‚%s‘ gibt es nicht (%s)." % [label, id, ABILITY_FOLDER])
+			for message in EnemyAbilityUse.validate(use.bedingungen):
+				errors.append("%s, %s: %s" % [label, id, message])
+			for aura in EnemyAbilityUse.aura_ids(use.bedingungen):
+				if TableReader.is_valid_id(aura) and not auras.is_empty() and not auras.has(aura):
+					errors.append("%s, %s: Aura ‚%s‘ gibt es nicht (%s)." % [label, id, aura, AURA_FOLDER])
+		for id in phase.beim_start:
+			if not abilities.is_empty() and not abilities.has(String(id)):
+				errors.append("%s: Fähigkeit ‚%s‘ in beim_start gibt es nicht (%s)." % [label, id, ABILITY_FOLDER])
+	return errors
+
+
+## KI-Profil aus der Spalte ki_profil (leer = standard) oder null, ohne
+## Warnung (fehlende Profile meldet die Spalte ki_profil selbst).
+static func _profile(profile_id: String) -> AiProfileData:
+	var path := PROFILE_FOLDER + (profile_id if profile_id != "" else String(AiProfileData.DEFAULT_ID)) + ".tres"
+	return load(path) as AiProfileData if ResourceLoader.exists(path) else null
 
 
 ## Fähigkeits-Pools (#79): Der Schlüssel muss zur Art passen (Familie aus

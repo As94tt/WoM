@@ -1,0 +1,60 @@
+[gd_resource type="Resource" script_class="AiProfileData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ai_profile_data.gd" id="1_profile"]
+[ext_resource type="Script" path="res://scripts/data/boss_phase_data.gd" id="2_phase"]
+[ext_resource type="Script" path="res://scripts/data/boss_use_data.gd" id="3_use"]
+
+[sub_resource type="Resource" id="P1_Wut"]
+script = ExtResource("3_use")
+faehigkeit = &"boss_wutanfall"
+prioritaet = 1
+bedingungen = "kampfzeit_min:240|selbst_ohne_aura:boss_wutanfall"
+
+[sub_resource type="Resource" id="P1_Hieb"]
+script = ExtResource("3_use")
+faehigkeit = &"gegner_wuchtiger_hieb"
+prioritaet = 10
+bedingungen = "phasenzeit_min:12"
+
+[sub_resource type="Resource" id="Phase1"]
+script = ExtResource("2_phase")
+id = &"phase_1"
+leben_unter = 100.0
+einsatz = Array[ExtResource("3_use")]([SubResource("P1_Wut"), SubResource("P1_Hieb")])
+spruch = "Ihr wagt es, mein Lager zu betreten?"
+
+[sub_resource type="Resource" id="P2_Wut"]
+script = ExtResource("3_use")
+faehigkeit = &"boss_wutanfall"
+prioritaet = 1
+bedingungen = "kampfzeit_min:240|selbst_ohne_aura:boss_wutanfall"
+
+[sub_resource type="Resource" id="P2_Hieb"]
+script = ExtResource("3_use")
+faehigkeit = &"gegner_wuchtiger_hieb"
+prioritaet = 10
+bedingungen = "phasenzeit_min:12"
+
+[sub_resource type="Resource" id="Phase2"]
+script = ExtResource("2_phase")
+id = &"phase_2"
+leben_unter = 50.0
+einsatz = Array[ExtResource("3_use")]([SubResource("P2_Wut"), SubResource("P2_Hieb")])
+spruch = "Genug gespielt!"
+
+[resource]
+script = ExtResource("1_profile")
+id = &"boss_hauptmann"
+display_name = "Boss: Banditenhauptmann"
+ruhe = 0
+wander_radius = 8.0
+wander_pause_min = 3.0
+wander_pause_max = 8.0
+leine = 40.0
+fernkampf_abstand = 25.0
+nahkampf_wechsel = true
+lauftempo_wandern = 2.5
+lauftempo_kampf = 6.0
+lauftempo_zurueck = 9.0
+raum_radius = 30.0
+phasen = Array[ExtResource("2_phase")]([SubResource("Phase1"), SubResource("Phase2")])

@@ -167,3 +167,6 @@ gegner_erschuetterung;;;1;0;keine;2;0;18;1;0;0;0,8;waffe;0;0;radius:6|verlangsam
 gegner_schwaechender_biss;;;1;0;keine;0;0;14;1;0;0;0,8;waffe;8;0;;Pool rang selten: Schlag, dann dauer der Aura (−20 % Rüstung)
 gegner_test_linie;;;1;0;keine;2;0;0;1;14;0;1;waffe;0;0;radius:14;Testfähigkeit (#90, dev_only, in keinem Pool): Linie (radius = Länge, Breite 3 in der .tres), Warnfläche über die zauberzeit
 gegner_test_zielpunkt;;;1;0;keine;2;0;0;1;30;0;1;waffe;0;0;radius:4;Testfähigkeit (#90, dev_only, in keinem Pool): Kreis um den Punkt, an dem das Ziel beim Start stand, Warnfläche über die zauberzeit
+# Boss-Fähigkeiten (#82): feste Fähigkeiten in gegner.csv, eingesetzt nach der Prioritätenliste der Phase (KI-Profil). Alle Zahlen sind Platzhalter.
+gegner_wuchtiger_hieb;;;1;0;keine;1,5;0;12;1;0;0;2,5;waffe;0;0;radius:6;Banditenhauptmann: Kegel (radius = Länge, 90 Grad in der .tres), Warnfläche über die zauberzeit. Takt = abklingzeit, erste Nutzung nach phasenzeit_min
+boss_wutanfall;;;1;0;keine;0;0;0;1;0;0;0;;0;0;;Bosse: dauerhafte Aura (+100 % Schaden in der .tres), eingesetzt nach kampfzeit_min, endet beim Zurücksetzen oder Tod
