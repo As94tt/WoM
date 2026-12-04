@@ -32,6 +32,13 @@ extends Node
 ## wählen. Taste F plündert die nächste solche Leiche in pluender_reichweite,
 ## wenn niemandem aufzuhelfen ist (Aufhelfen hat Vorrang). Über solchen
 ## Leichen zeigt der Mauszeiger „Plündern“ (MouseCursors, Theme).
+##
+## NPCs (#28): Rechtsklick (als Klick) auf einen NPC wählt ihn als Ziel und
+## spricht ihn an (PlayerInteraction.request_interact; zu weit weg: „Außer
+## Reichweite.“). Taste F: Aufhelfen, dann Plündern, dann der nächste NPC in
+## Reichweite vor der Figur. Über NPCs zeigt der Mauszeiger das Symbol ihrer
+## Hauptrolle (Npc.get_cursor, „Sprechen“ beim einfachen NPC), auch außer
+## Reichweite.
 
 ## Kamera der Figur.
 @export var camera: PlayerCamera
@@ -51,8 +58,8 @@ var _steer_held := false
 var _cursor_position := Vector2.ZERO
 ## Mausweg in Pixeln, seit die Taste gedrückt wurde (Klick oder Drehen?).
 var _drag_travel := 0.0
-## Mauszeiger „Plündern“ ist gesetzt (#38).
-var _loot_cursor := false
+## Gesetzter Mauszeiger in der Spielwelt (#38 „Plündern“, #28 Rolle des NPCs).
+var _world_cursor: StringName = &"standard"
 
 
 func _ready() -> void:
@@ -163,6 +170,9 @@ func _input(event: InputEvent) -> void:
 		# Plündern (#38): Rechtsklick auf eine Leiche mit eigener Beute.
 		if click and right and _try_loot_at(click_position):
 			return
+		# NPC ansprechen (#28): Rechtsklick wählt ihn und öffnet den Dialog.
+		if click and right and _try_talk_at(click_position):
+			return
 		if click and _player.get_targeting() != null:
 			_player.get_targeting().handle_world_click(click_position, right)
 
@@ -198,20 +208,24 @@ func _physics_process(_delta: float) -> void:
 	# W/S/Q/E. Solange nur die linke Maustaste gehalten wird, bleibt sie, wo
 	# der Spieler sie hingedreht hat.
 	camera.follow_behind = _steer_held or (keys_held and not _look_held)
-	_update_loot_cursor()
+	_update_world_cursor()
 
 
 # --- Plündern (#38) ----------------------------------------------------------
 
 ## Taste F: Aufhelfen hat Vorrang (toter Mitspieler in Reichweite), sonst die
-## nächste Leiche mit eigener Beute in Plünder-Reichweite; gibt es beides
-## nicht, bleibt es beim Aufhelfen (Meldung „niemand zum Aufhelfen“).
+## nächste Leiche mit eigener Beute in Plünder-Reichweite, dann (#28) der
+## nächste NPC in Reichweite vor der Figur; gibt es nichts davon, bleibt es
+## beim Aufhelfen (Meldung „niemand zum Aufhelfen“).
 func _interact() -> void:
 	var abilities := _player.get_abilities()
 	var loot := _player.get_loot()
+	var interaction := _player.get_interaction()
 	if abilities != null and abilities.has_help_target():
 		abilities.start_help_up()
 	elif loot != null and loot.take_all_nearest():
+		return
+	elif interaction != null and interaction.interact_nearest():
 		return
 	elif abilities != null:
 		abilities.start_help_up()
@@ -231,18 +245,48 @@ func _try_loot_at(screen_position: Vector2) -> bool:
 	return true
 
 
-## Mauszeiger „Plündern“ über einer Leiche mit eigener Beute (nur ohne
-## gehaltene Maustaste; sonst Standard).
-func _update_loot_cursor() -> void:
-	var over := false
+## Rechtsklick an screen_position (#28): Steht dort ein NPC, wird er Ziel
+## und angesprochen (außer Reichweite: Meldung). true = Klick verbraucht.
+func _try_talk_at(screen_position: Vector2) -> bool:
+	var targeting := _player.get_targeting()
+	var interaction := _player.get_interaction()
+	if targeting == null or interaction == null:
+		return false
+	var npc := targeting.unit_at_screen_position(screen_position) as Npc
+	if npc == null or not npc.is_visible_to(_player):
+		return false
+	targeting.select(npc)
+	interaction.request_interact(npc)
+	return true
+
+
+## Mauszeiger in der Spielwelt (nur ohne gehaltene Maustaste; sonst Standard):
+## „Plündern“ über einer Leiche mit eigener Beute (#38), über einem NPC das
+## Symbol seiner Hauptrolle (#28).
+func _update_world_cursor() -> void:
+	var shape := &"standard"
+	if not (_look_held or _steer_held) and _player.get_targeting() != null:
+		shape = cursor_for(_player.get_targeting().unit_at_screen_position(get_viewport().get_mouse_position()))
+	if shape != _world_cursor:
+		_world_cursor = shape
+		MouseCursors.set_world_cursor(get_tree(), shape)
+
+
+## Mauszeiger über unit: &"loot" (eigene Beute, #38), die Rolle eines NPCs
+## (#28) oder &"standard".
+func cursor_for(unit: Unit) -> StringName:
 	var loot := _player.get_loot()
-	if loot != null and loot.has_any_loot() and not (_look_held or _steer_held) \
-			and _player.get_targeting() != null:
-		var unit := _player.get_targeting().unit_at_screen_position(get_viewport().get_mouse_position())
-		over = loot.has_loot_on(unit)
-	if over != _loot_cursor:
-		_loot_cursor = over
-		MouseCursors.set_world_cursor(get_tree(), &"loot" if over else &"standard")
+	if loot != null and loot.has_any_loot() and loot.has_loot_on(unit):
+		return &"loot"
+	var npc := unit as Npc
+	if npc != null and not npc.is_dead() and npc.is_visible_to(_player):
+		return npc.get_cursor()
+	return &"standard"
+
+
+## Aktuell gesetzter Mauszeiger in der Spielwelt.
+func get_world_cursor() -> StringName:
+	return _world_cursor
 
 
 ## Blendet den Zeiger aus, solange eine Maustaste in der Spielwelt gehalten

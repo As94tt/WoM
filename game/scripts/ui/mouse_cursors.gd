@@ -7,9 +7,10 @@ extends RefCounted
 ## ab 1440 Zeilen 48 px. Rein lokal.
 ##
 ## Gesetzt werden der Standardzeiger und seit #38 „Plündern“ über Leichen mit
-## eigener Beute (PlayerInput); Angreifen, Sprechen, Händler,
-## Lehrer, Interagieren und „nicht möglich“ liegen bereit und
-## kommen mit den Tickets, die diese Ziele einführen (#28, #36).
+## eigener Beute (PlayerInput) und seit #28 „Sprechen“ (talk) über NPCs (das
+## Symbol der Hauptrolle, NpcRole.get_cursor); Angreifen, Händler, Lehrer,
+## Interagieren und „nicht möglich“ liegen bereit und kommen mit den
+## Tickets, die diese Ziele einführen (#36, #116, #117).
 
 const THEME_TYPE := &"MouseCursor"
 
@@ -32,7 +33,8 @@ static func _apply_standard(root: Window) -> void:
 
 
 ## Zeiger des Mauszeigers in der Spielwelt (#38): &"loot" über einer Leiche
-## mit eigener Beute, sonst &"standard". Ohne Fenster (headless) nichts.
+## mit eigener Beute, &"talk" über einem NPC (#28), sonst &"standard". Ohne
+## Fenster (headless) nichts.
 static func set_world_cursor(tree: SceneTree, shape: StringName) -> void:
 	if DisplayServer.get_name() == "headless" or tree == null:
 		return

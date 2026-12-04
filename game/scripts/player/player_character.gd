@@ -296,6 +296,11 @@ func get_loot() -> PlayerLoot:
 	return get_node_or_null(^"Loot") as PlayerLoot
 
 
+## Ansprechen von NPCs (#28): Dialog des Besitzers, Wünsche an den Host.
+func get_interaction() -> PlayerInteraction:
+	return get_node_or_null(^"Interaction") as PlayerInteraction
+
+
 ## Zielauswahl (#31); nur beim Besitzer, sonst null.
 func get_targeting() -> Targeting:
 	return get_node_or_null(^"Targeting") as Targeting
