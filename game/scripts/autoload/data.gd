@@ -16,6 +16,9 @@ extends Node
 ##   --daten-doku      schreibt die Spaltenübersicht in docs/DATENTABELLEN.md
 ##   --tests           startet die automatischen Tests (#34, scripts/tests/,
 ##                     TestRunner) und beendet das Programm (1 bei Fehlern)
+##   --beute-simulieren=<gegner_id|tabelle:<id>>[,stufe=N][,anzahl=N][,klasse=<id>][,seed=N]
+##                     würfelt Beute (#38, LootSimulator) und gibt die Verteilung
+##                     aus (Rückgabewert 1 bei falscher Angabe)
 ## Beispiel: godot --headless --path game -- --daten-pruefen
 ##
 ## Neu laden (nur Entwicklungsmodus): Taste F6 (Aktion „reload_tables“) oder
@@ -68,6 +71,9 @@ func _ready() -> void:
 	elif args.has(ARG_CHECK) or args.has(ARG_DOC):
 		command_line_mode = true
 		_run_command_line(args.has(ARG_CHECK), args.has(ARG_DOC))
+	elif _loot_spec(args) != "":
+		command_line_mode = true
+		_run_loot_simulation.call_deferred(_loot_spec(args))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -481,6 +487,22 @@ func _tests_filter(args: PackedStringArray) -> Variant:
 		if arg.begins_with(ARG_TESTS + "="):
 			return arg.substr(ARG_TESTS.length() + 1)
 	return null
+
+
+## Angabe zu --beute-simulieren=… (#38) oder leer.
+func _loot_spec(args: PackedStringArray) -> String:
+	for arg in args:
+		if arg.begins_with(LootSimulator.ARG + "="):
+			return arg.substr(LootSimulator.ARG.length() + 1)
+	return ""
+
+
+func _run_loot_simulation(spec: String) -> void:
+	if not _valid:
+		printerr("Beute-Simulation: Die Tabellen enthalten Fehler (siehe oben).")
+		get_tree().quit(1)
+		return
+	get_tree().quit(LootSimulator.run_command_line(spec))
 
 
 func _run_tests(filter: String) -> void:
