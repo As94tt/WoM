@@ -55,6 +55,7 @@ theme_type_variation = &"InlineRow"
 
 [node name="NameLabel" type="Label" parent="Column/Frame/Header"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(96, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"BodyText"
@@ -106,15 +107,6 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"SmallLabel"
 text = "1"
-
-[node name="ThreatLabel" type="Label" parent="Column/Frame/Header"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-size_flags_horizontal = 10
-mouse_filter = 1
-theme_type_variation = &"ThreatSafe"
-text = "Bedrohung 0 %"
 
 [node name="HealthBar" type="ProgressBar" parent="Column/Frame"]
 unique_name_in_owner = true
@@ -179,6 +171,16 @@ theme_type_variation = &"ChiSecondaryBar"
 max_value = 1.0
 value = 1.0
 show_percentage = false
+
+[node name="ThreatLabel" type="Label" parent="Column"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+mouse_filter = 1
+theme_type_variation = &"ThreatSafe"
+text = "Bedrohung 0 %"
+clip_text = true
+text_overrun_behavior = 3
 
 [node name="ClassResourceSlot" type="HBoxContainer" parent="Column"]
 visible = false

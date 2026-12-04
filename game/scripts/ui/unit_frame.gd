@@ -20,12 +20,17 @@ extends PanelContainer
 ##   Combopunkte ist angelegt, aber leer.
 ##
 ## - Bedrohung (#35, nur Zielrahmen): Steht man auf der Bedrohungsliste des
-##   Ziels, zeigt die Kopfzeile die eigene Bedrohung in Prozent der für den
-##   Zielwechsel nötigen (ThreatFormulas.display_percent; Schwelle 110 % in
-##   Nahkampfreichweite, sonst 130 %), grün (ThreatSafe), ab
+##   Ziels, zeigt eine eigene Zeile unter der Rahmengrafik (#100) die eigene
+##   Bedrohung in Prozent der für den Zielwechsel nötigen
+##   (ThreatFormulas.display_percent; Schwelle 110 % in Nahkampfreichweite,
+##   sonst 130 %), grün (ThreatSafe), ab
 ##   bedrohung_warnung_ab gelb (ThreatWarning, mit „!“), rot mit „greift
 ##   Euch an“, wenn man selbst die Aufmerksamkeit hat (ThreatAggro). Wird
-##   jedes Bild aus dem übertragenen threat_state gerechnet.
+##   jedes Bild aus dem übertragenen threat_state gerechnet. Die Zeile belegt
+##   im Zielrahmen immer ihre Höhe (Text leer ohne Bedrohung), damit Auren
+##   und Zauberleiste nicht springen; im Spielerrahmen ist sie ausgeblendet.
+##   Die Kopfzeile in der Grafik enthält nur Name (mindestens 96 px, sonst
+##   mit „…“ gekürzt), Rang-Abzeichen und Stufe.
 ##
 ## Alles aktualisiert sich sofort über die Signale der Einheit
 ## (unit_changed) und ihrer Werte (resources_changed, stats_changed,
@@ -78,6 +83,8 @@ func _ready() -> void:
 	if mode == Mode.TARGET:
 		_mirror_layout()
 	visible = mode == Mode.PLAYER and _unit != null
+	# Bedrohungszeile (#100) nur im Zielrahmen, dort immer mit fester Höhe.
+	%ThreatLabel.visible = mode == Mode.TARGET
 	set_process(mode == Mode.TARGET)
 
 
@@ -104,7 +111,9 @@ func _refresh_threat() -> void:
 	var combat := _unit.get_combat() if _unit != null and is_instance_valid(_unit) else null
 	if combat == null or _viewer == null or not is_instance_valid(_viewer) or not combat.holds_threat() \
 			or not combat.is_on_threat_list(_viewer):
-		label.visible = false
+		# Zeile bleibt stehen, nur der Text verschwindet (kein Springen, #100).
+		label.text = ""
+		label.tooltip_text = ""
 		return
 	var target := combat.get_threat_target()
 	var is_target := target == _viewer
@@ -126,7 +135,6 @@ func _refresh_threat() -> void:
 	var variation: StringName = THREAT_VARIATIONS[level]
 	if label.theme_type_variation != variation:
 		label.theme_type_variation = variation
-	label.visible = true
 
 
 func get_unit() -> Unit:
