@@ -1,5 +1,13 @@
-﻿# Eine Zeile pro Eintrag; gleiche Spalte „tabelle“ = eine Beutetabelle. tabelle:<id> verschachtelt Tabellen.
+﻿# Eine Zeile pro Eintrag; gleiche Spalte „tabelle“ = eine Beutetabelle. tabelle:<id> verschachtelt Tabellen. Jede Tabelle wird je Kill höchstens einmal gewürfelt (#38).
+# gruppe: Zeilen mit gleicher Gruppe = genau einer davon (chance ist das Gewicht, Summe 100 = garantiert einer). bedingung: stufe>=N, stufe<=N (Gegnerstufe), klasse=<id> (Klasse des Plündernden), quest=<id> (vorbereitet, gilt bis #103 als nicht erfüllt).
 tabelle;eintrag;chance;anzahl_min;anzahl_max;gruppe;bedingung;notiz
-wolf_jung;wolfsfell;60;1;2;;;Beispiel
-wolf_jung;tabelle:tier_plunder;100;1;1;;;Beispiel für eine verschachtelte Tabelle
-tier_plunder;schwert_rostig;5;1;1;;stufe>=2;bedingung wird ab #38 ausgewertet
+# Testbeute (#38). Weltbeute und Geld kommen automatisch dazu (weltbeute.csv, familien.csv gibt_geld).
+wolf_jung;wolfspelz_zerrissen;60;1;1;;;Plunder
+wolf_jung;wolfszahn;30;1;2;;;Material
+banditen;leinenstoff;40;1;2;;;Material, für Bandit, Banditenschütze und Banditenhexer
+banditen;brot_hart;15;1;1;;;Verbrauchsgut
+grizzly_alt;baerenfell_dick;100;1;1;;;Material, garantiert
+banditenhauptmann;hauptmann_klinge;34;1;1;hauptmann_selten;;garantiert einer der drei seltenen Gegenstände
+banditenhauptmann;hauptmann_stab;33;1;1;hauptmann_selten;;
+banditenhauptmann;hauptmann_umhang;33;1;1;hauptmann_selten;;
+banditenhauptmann;siegelring_hauptmann;5;1;1;;;Talisman mit Herkunftstext
