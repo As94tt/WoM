@@ -6,7 +6,7 @@ extends Node
 ## Questgeber (der kommt mit #120), sonst mit denselben Regeln (Stufe,
 ## Vorgänger, Questlog voll, Ziele erfüllt, Inventar voll).
 ##
-## - Regler „Quest“: wählt eine Quest aus quests.csv.
+## - Regler „Quest“: wählt eine Quest aus quests.csv; darunter die Infozeilen.
 ## - Annehmen, Abbrechen, Abgeben (mit der ersten Auswahlbelohnung).
 ## - Kill-Ziele erfüllen: setzt die Kill-Zähler der gewählten Quest voll.
 ## - Sammelgegenstände ins Inventar: legt die fehlenden Gegenstände der
@@ -14,7 +14,7 @@ extends Node
 ## - Ziel: Kill zählen: zählt den gewählten Gegner nur für die eigene Figur
 ##   (echte Kills zählen für alle Berechtigten, QuestService).
 ## - Alle Quests zurücksetzen: aktive und abgeschlossene vergessen.
-## - Infozeile: gewählte Quest mit Status, Zielen und Belohnung, darunter alle
+## - Infozeilen (unter dem Regler): gewählte Quest mit Status, Zielen und Belohnung, darunter alle
 ##   aktiven und abgeschlossenen Quests.
 
 const STATUS_TEXT := {
@@ -42,6 +42,7 @@ func setup(panel: DevPanel, world: GameWorld) -> void:
 		_index = int(value)
 		_update_info())
 	_slider.editable = count > 1
+	_info = panel.add_info(section)
 	panel.add_button(section, "Annehmen", _dev.bind("accept"))
 	panel.add_button(section, "Kill-Ziele erfüllen", _dev.bind("fill"))
 	panel.add_button(section, "Sammelgegenstände ins Inventar", _add_collect_items)
@@ -49,7 +50,6 @@ func setup(panel: DevPanel, world: GameWorld) -> void:
 	panel.add_button(section, "Abbrechen", _dev.bind("abandon"))
 	panel.add_button(section, "Ziel: Kill zählen (nur eigene Figur)", _kill_target)
 	panel.add_button(section, "Alle Quests zurücksetzen", func() -> void: _request("reset", ""))
-	_info = panel.add_info(section)
 	var timer := Timer.new()
 	timer.wait_time = 0.5
 	timer.autostart = true
@@ -138,13 +138,13 @@ func _update_info() -> void:
 	for item in QuestRules.reward_items(quest_id, &""):
 		var count := int(item["count"])
 		rewards.append(ItemInfo.display_name(item["id"]) + (" ×%d" % count if count > 1 else ""))
+	lines.append("Belohnung: " + (", ".join(rewards) if not rewards.is_empty() else "keine"))
 	var choices := QuestRules.reward_choices(quest_id)
 	if not choices.is_empty():
 		var names: PackedStringArray = []
 		for id in choices:
 			names.append(ItemInfo.display_name(id))
-		rewards.append("Auswahl: " + " / ".join(names))
-	lines.append("Belohnung: " + (", ".join(rewards) if not rewards.is_empty() else "keine"))
+		lines.append("Auswahl: " + " / ".join(names))
 	if row != null and int(row.get_value("mindeststufe", 1)) > 1:
 		lines.append("Mindeststufe %d" % int(row.get_value("mindeststufe", 1)))
 	var active: PackedStringArray = []

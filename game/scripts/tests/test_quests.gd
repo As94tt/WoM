@@ -489,7 +489,7 @@ func test_speichern_und_beitreten() -> void:
 	var info := NetPlayerInfo.from_character(5, copy)
 	check(info.to_dict().has("quests"), "Host behält die Quests")
 	check(not info.to_dict(false).has("quests"), "Spielerliste an alle ohne Quests")
-	check(NetPlayerInfo.from_dict(info.to_dict(false)).quests.get("aktiv", {}).is_empty(), "Mitspieler erfahren nichts")
+	check(NetPlayerInfo.from_dict(info.to_dict(false)).quests.is_empty(), "Mitspieler erfahren nichts")
 	# Speichern als Resource und wieder laden.
 	var path := "user://test_quests_character.tres"
 	check_equal(ResourceSaver.save(c, path), OK, "gespeichert")

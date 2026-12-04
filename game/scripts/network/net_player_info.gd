@@ -101,7 +101,8 @@ static func from_dict(data: Dictionary) -> NetPlayerInfo:
 	var talent_data: Variant = data.get("talents", {})
 	info.talents = talent_data.duplicate(true) if talent_data is Dictionary else {}
 	info.equipment = CharacterData.clean_equipment(data.get("equipment", {}))
-	info.quests = CharacterData.clean_quests(data.get("quests", {}))
+	# Quests nur, wenn sie mitgeschickt wurden (nie in der Spielerliste an alle).
+	info.quests = CharacterData.clean_quests(data["quests"]) if data.has("quests") else {}
 	info.in_world = bool(data.get("in_world", false))
 	info.ping_ms = int(data.get("ping_ms", 0))
 	return info

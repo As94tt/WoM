@@ -45,7 +45,8 @@ signal quest_progress(quest_id: StringName, goal_index: int, progress: int, need
 signal quest_completed(quest_id: StringName)
 ## Nur beim Besitzer: Quest abgebrochen.
 signal quest_abandoned(quest_id: StringName)
-## Nur beim Besitzer: Belohnung im Inventar ({"id", "count"}) und Geld.
+## Nur beim Besitzer: Belohnung im Inventar ({"id", "count"}) und Geld, gemeldet
+## direkt nach quest_completed.
 signal rewards_received(items: Array, money: int)
 ## Nur beim Besitzer: Wunsch abgelehnt, z. B. „Questlog ist voll.“
 signal request_failed(message: String)
@@ -65,7 +66,8 @@ var _confirmed := false
 var _inventory: Inventory = null
 ## Besitzer: zuletzt gemeldeter Stand der Sammelziele, "quest|index" → Anzahl.
 var _collect_seen: Dictionary = {}
-## Besitzer: Quests, deren Abgabe gerade im Inventar läuft (keine Meldungen).
+## Besitzer: Quests, deren Abgabe gerade im Inventar läuft (keine Meldungen),
+## mit der erhaltenen Belohnung [items, money] (gemeldet nach dem Abschluss).
 var _turning_in: Dictionary = {}
 
 # --- nur Host ---
@@ -480,8 +482,11 @@ func _receive(state: Dictionary, events: Array) -> void:
 				if index >= 0 and index < goals.size():
 					quest_progress.emit(quest_id, index, int(event[3]), int(goals[index].get_value("anzahl", 1)))
 			EVENT_COMPLETED:
+				var received: Variant = _turning_in.get(String(quest_id))
 				_turning_in.erase(String(quest_id))
 				quest_completed.emit(quest_id)
+				if received is Array and not (received as Array).is_empty():
+					rewards_received.emit(received[0], received[1])
 			EVENT_ABANDONED:
 				quest_abandoned.emit(quest_id)
 	_remember_collect()
@@ -495,14 +500,15 @@ func _apply_turn_in(quest_id: StringName, items: Array, money: int) -> void:
 	for entry: Variant in items:
 		if entry is Array and (entry as Array).size() >= 2:
 			rewards.append({"id": StringName(str(entry[0])), "count": int(entry[1])})
-	_turning_in[String(quest_id)] = true
+	_turning_in[String(quest_id)] = []
 	var reason := QuestRules.apply_turn_in(_inventory, quest_id, rewards, money)
 	if reason == "":
-		# Schon jetzt als abgeschlossen speichern (siehe oben).
+		# Schon jetzt als abgeschlossen speichern (siehe oben). Die Belohnung
+		# wird mit dem Abschluss gemeldet (Reihenfolge im Log).
 		var saved := _state.duplicate(true)
 		QuestRules.complete(saved, quest_id)
 		_save_to_character(saved)
-		rewards_received.emit(rewards, money)
+		_turning_in[String(quest_id)] = [rewards, money]
 	else:
 		_turning_in.erase(String(quest_id))
 		request_failed.emit(reason)
