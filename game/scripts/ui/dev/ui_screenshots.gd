@@ -181,6 +181,22 @@ extends Node
 ##                                        Balkens mit Host-Zeit aus („Probe:“);
 ##                                        Wipe, neuer Kampf nur des Hosts, Tod.
 ##                                        Der Client fotografiert seine Sicht
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-zielrahmen
+##                                        Zielrahmen (#100) auf der Wolfswiese:
+##                                        Boss mit „greift Euch an“ und
+##                                        Zauberleiste, Wutanfall, Elite und Selten
+##                                        mit Bedrohung, normaler Gegner ohne
+##                                        Bedrohung, Spieler (16 Zeichen) als Ziel.
+##                                        Dateien zielrahmen_<Breite>x<Höhe>_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-zielrahmen-probe
+##   --join <IP> --class warrior --ui-screenshots=<Ordner> --ui-screenshots-zielrahmen-probe
+##                                        Zwei-Instanzen-Probe (#100): Der Host
+##                                        erzeugt Hauptmann und Grizzly, beide
+##                                        stehen auf der Liste, der Client hat die
+##                                        Aufmerksamkeit („greift Euch an“), der
+##                                        Host sieht seine eigene (grün/gelb).
+##                                        Beide fotografieren ihren Zielrahmen und
+##                                        geben Texte und Maße aus („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -212,6 +228,10 @@ const ARG_HELPER := "--ui-screenshots-helfer"
 const ARG_HELPER_PROBE := "--ui-screenshots-helfer-probe"
 const ARG_BOSS_BAR := "--ui-screenshots-bossbalken"
 const ARG_BOSS_BAR_PROBE := "--ui-screenshots-bossbalken-probe"
+const ARG_FRAME := "--ui-screenshots-zielrahmen"
+const ARG_FRAME_PROBE := "--ui-screenshots-zielrahmen-probe"
+## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
+const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
 const AI_SPOT := Vector3(-25, 0, 25)
 ## Zwei-Instanzen-Probe (#36): So lange steht der Client bei den Wölfen, so
@@ -249,6 +269,8 @@ var _helper_tour := false
 var _helper_probe := false
 var _boss_bar_tour := false
 var _boss_bar_probe := false
+var _frame_tour := false
+var _frame_probe := false
 var _is_client := false
 
 
@@ -286,6 +308,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var helper_probe := false
 	var boss_bar := false
 	var boss_bar_probe := false
+	var frame := false
+	var frame_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -342,6 +366,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			boss_bar = true
 		elif arg == ARG_BOSS_BAR_PROBE:
 			boss_bar_probe = true
+		elif arg == ARG_FRAME:
+			frame = true
+		elif arg == ARG_FRAME_PROBE:
+			frame_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -376,6 +404,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._helper_probe = helper_probe and (hud or join)
 	node._boss_bar_tour = hud and boss_bar
 	node._boss_bar_probe = boss_bar_probe and (hud or join)
+	node._frame_tour = hud and frame
+	node._frame_probe = frame_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -383,7 +413,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _boss_bar_probe:
+	if _frame_probe:
+		if _is_client:
+			_run_frame_probe_client()
+		else:
+			_run_frame_probe_host()
+	elif _frame_tour:
+		_run_frame_tour()
+	elif _boss_bar_probe:
 		if _is_client:
 			_run_boss_bar_probe_client()
 		else:
@@ -4032,5 +4069,267 @@ func _run_boss_bar_probe_client() -> void:
 	_bar_log("Client Tod (weg %s)" % gone, hud)
 	await _wait(0.5)
 	await _shot(_bar_name("client_6_tod"))
+	await _wait(1.0)
+	get_tree().quit()
+
+
+# --- Zielrahmen (#100) ---------------------------------------------------------
+
+## Dateiname mit Fenstergröße: zielrahmen_1280x720_<label>.
+func _frame_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "zielrahmen_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Texte und Maße des eigenen Zielrahmens im Log („Probe:“): Name (Text,
+## Breite, gekürzt), Rang, Stufe, rechte Kante der Kopfzeile, Bedrohung,
+## Rahmen und Boss-Balken (Überlappung, Nebenbefund aus #100).
+func _frame_log(label: String, hud: Hud) -> void:
+	var frame := hud.get_target_frame()
+	var header := frame.get_node(^"%Header") as Control
+	var name_label := frame.get_node(^"%NameLabel") as Label
+	var threat := frame.get_node(^"%ThreatLabel") as Label
+	var right := 0.0
+	for child in header.get_children():
+		var part := child as Control
+		if part != null and part.visible:
+			right = maxf(right, part.position.x + part.size.x)
+	var name_width := name_label.get_theme_font(&"font").get_string_size(name_label.text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, name_label.get_theme_font_size(&"font_size")).x
+	var rank := frame.get_node(^"%RankLabel") as Label
+	var stack := hud.get_boss_bar_stack()
+	var frame_rect := frame.get_global_rect()
+	var bar_rect := stack.get_global_rect() if stack.visible else Rect2()
+	print(("Probe: %s – Ziel %s, Name „%s“ (%.0f px, braucht %.0f, gekürzt %s), Rang %s, Stufe %s, "
+			+ "Kopfzeile bis %.0f von %.0f · Bedrohung „%s“ (%s, Zeile %.0f × %.0f) · Rahmen %s · "
+			+ "Boss-Balken %s · Überlappung %s") % [label, "sichtbar" if frame.visible else "weg",
+			name_label.text, name_label.size.x, name_width, "ja" if name_width > name_label.size.x + 0.5 else "nein",
+			rank.text if (frame.get_node(^"%RankBadge") as Control).visible else "–",
+			(frame.get_node(^"%LevelLabel") as Label).text, right, header.size.x, threat.text,
+			threat.theme_type_variation, threat.size.x, threat.size.y, frame_rect,
+			str(bar_rect) if stack.visible else "–",
+			"JA" if stack.visible and frame.visible and bar_rect.intersects(frame_rect) else "nein"])
+
+
+## Lebender Gegner des Typs höchstens 8 m von near (Host und Client); die
+## Startzone hat eigene Grizzlys, die nicht gemeint sind.
+func _frame_find(enemy_id: StringName, near: Vector3) -> Enemy:
+	for node in get_tree().get_nodes_in_group(Unit.GROUP):
+		var enemy := node as Enemy
+		if enemy != null and enemy.enemy_id == enemy_id and not enemy.is_dead() \
+				and enemy.global_position.distance_to(near) <= 8.0:
+			return enemy
+	return null
+
+
+## Warten, bis die Bedrohungszeile des eigenen Zielrahmens text enthält.
+func _frame_wait_threat(hud: Hud, text: String, players: Array, limit: float) -> bool:
+	var label := hud.get_target_frame().get_node(^"%ThreatLabel") as Label
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		if label.text.contains(text):
+			return true
+		_bar_refill(players)
+		await get_tree().process_frame
+	return label.text.contains(text)
+
+
+## Spielername mit 16 Zeichen, nur lokal für das Bild: auch im eigenen
+## Eintrag der Spielerliste, sonst setzt setup_from_info ihn zurück.
+func _frame_rename(player: PlayerCharacter) -> void:
+	var info := Network.get_player(player.peer_id)
+	if info != null:
+		info.display_name = FRAME_LONG_NAME
+	player.display_name = FRAME_LONG_NAME
+
+
+## Host: Gegner erzeugen, angreifen (eigene Figur auf der Liste) und wählen.
+func _frame_engage(manager: EnemySpawnManager, player: PlayerCharacter, enemy_id: StringName,
+		at: Vector3) -> Enemy:
+	var enemy := manager.spawn_free(enemy_id, 10, Transform3D(Basis.IDENTITY, at))
+	if enemy == null:
+		return null
+	await _bar_alive([player], 0.3)
+	Combat.deal_damage(player, enemy, 1.0, &"physisch")
+	player.get_targeting().select(enemy)
+	return enemy
+
+
+## Bildschirmfoto-Tour (#100): Zielrahmen mit Boss, Elite, Selten, normalem
+## Gegner ohne Bedrohung und Spieler als Ziel. Kampfzeit und Tod setzt die
+## Tour wie das Entwickler-Panel.
+func _run_frame_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	if manager == null:
+		push_error("UiScreenshots: Gegner fehlen")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	player.get_experience().request_dev("set_level", 10)
+	await _wait(0.5)
+	hud.get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(0, 0, -7), center)
+	await _wait(4.0)
+	_bar_mouse()
+	# 1. Boss mit „greift Euch an“ und Zauberleiste (Wuchtiger Hieb).
+	var boss := await _frame_engage(manager, player, &"banditenhauptmann", center)
+	if boss == null:
+		push_error("UiScreenshots: Hauptmann nicht erzeugt")
+		get_tree().quit(1)
+		return
+	await _frame_wait_threat(hud, "greift Euch an", players, 5.0)
+	var start := Time.get_ticks_msec()
+	while _spell_casting(boss) == &"" and Time.get_ticks_msec() - start < 20000:
+		await _bar_alive(players, 0.05)
+	await _bar_alive(players, 0.4)
+	_frame_log("Tour Boss Zauber (%s)" % _spell_casting(boss), hud)
+	await _shot(_frame_name("1_boss_aggro"))
+	# 2. Wutanfall: Aura des Bosses unter der Bedrohungszeile.
+	for i in 4:
+		manager.request_dev("boss_time", 60.0)
+	start = Time.get_ticks_msec()
+	while boss.get_combat().get_stacks(&"boss_wutanfall") <= 0 and Time.get_ticks_msec() - start < 5000:
+		await _bar_alive(players, 0.1)
+	await _bar_alive(players, 0.6)
+	_frame_log("Tour Boss Wutanfall", hud)
+	await _shot(_frame_name("2_boss_wutanfall"))
+	_bar_kill(boss, player)
+	await _bar_alive(players, 1.0)
+	# 3. und 4. Elite und Selten mit Bedrohung.
+	for entry: Array in [[&"grizzly_alt", "3_elite"], [&"grauschnauze", "4_selten"]]:
+		var enemy := await _frame_engage(manager, player, entry[0], center + Vector3(2, 0, -2))
+		if enemy == null:
+			continue
+		await _frame_wait_threat(hud, "greift Euch an", players, 5.0)
+		await _bar_alive(players, 0.6)
+		_frame_log("Tour %s" % entry[1], hud)
+		await _shot(_frame_name(String(entry[1])))
+		_bar_kill(enemy, player)
+		await _bar_alive(players, 1.0)
+	# 5. Normaler Gegner ohne Bedrohung (weit weg, hat den Spieler nicht bemerkt).
+	var archer := manager.spawn_free(&"banditenschuetze", 10,
+			Transform3D(Basis.IDENTITY, center + Vector3(0, 0, 18)))
+	await _bar_alive(players, 0.5)
+	if archer != null:
+		player.get_targeting().select(archer)
+		await _bar_alive(players, 0.6)
+		_frame_log("Tour normal ohne Bedrohung", hud)
+		await _shot(_frame_name("5_normal_ohne_bedrohung"))
+	# 6. Spieler als Ziel: längster erlaubter Name (nur für das Bild, lokal).
+	_frame_rename(player)
+	player.get_targeting().select(player)
+	hud.get_target_frame().refresh()
+	await _bar_alive(players, 0.6)
+	_frame_log("Tour Spieler als Ziel", hud)
+	await _shot(_frame_name("6_spieler_ziel"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#100), Host: Sobald der Client da ist, erzeugt der
+## Host den Hauptmann, beide stehen auf der Liste, der Client bekommt mehr
+## Bedrohung (er hat die Aufmerksamkeit), der Host knapp darunter (gelb) und
+## fotografiert seine eigene Anzeige. Danach dasselbe mit dem Alten Grizzly.
+func _run_frame_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", 10)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(-1.5, 0, -4), center)
+	await _wait(6.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	var players: Array = world.get_all_players()
+	var client: PlayerCharacter = null
+	for other: PlayerCharacter in players:
+		if other != player:
+			client = other
+	for entry: Array in [[&"banditenhauptmann", "host_1_boss", center],
+			[&"grizzly_alt", "host_2_elite", center + Vector3(3, 0, -1)]]:
+		var enemy := await _frame_engage(manager, player, entry[0], entry[2])
+		if enemy == null:
+			continue
+		# Der Client hat die Aufmerksamkeit (viel Bedrohung), der Host knapp darunter.
+		if client != null:
+			enemy.get_combat().add_threat(client, 5000.0)
+		await _bar_alive(players, 0.5)
+		enemy.get_combat().add_threat(player, 4500.0)
+		await _bar_alive(players, 1.5)
+		_frame_log("Host %s" % entry[1], hud)
+		await _shot(_frame_name(String(entry[1])))
+		# Zeit für die Bilder des Clients.
+		await _bar_alive(players, 12.0)
+		_bar_kill(enemy, player)
+		await _bar_alive(players, 2.0)
+	await _bar_alive(players, 15.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#100), Client: wählt den Hauptmann bzw. den Grizzly,
+## wartet auf „greift Euch an“ (übertragener threat_state) und fotografiert,
+## dann den Host als Ziel (Name lokal auf 16 Zeichen, nur für das Bild).
+func _run_frame_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(1.5, 0, -4), center)
+	await _wait(2.0)
+	_bar_mouse()
+	var none: Array = []
+	for entry: Array in [[&"banditenhauptmann", "client_1_boss_aggro", center],
+			[&"grizzly_alt", "client_2_elite_aggro", center + Vector3(3, 0, -1)]]:
+		var enemy: Enemy = null
+		var start := Time.get_ticks_msec()
+		while enemy == null and Time.get_ticks_msec() - start < 120000:
+			enemy = _frame_find(entry[0], entry[2])
+			await get_tree().process_frame
+		if enemy == null:
+			print("Probe: Client sieht %s nicht" % entry[0])
+			continue
+		player.get_targeting().select(enemy)
+		var ok: bool = await _frame_wait_threat(hud, "greift Euch an", none, 10.0)
+		await _wait(0.5)
+		_frame_log("Client %s (rot %s)" % [entry[1], ok], hud)
+		if is_instance_valid(enemy):
+			print("Probe: Client %s – übertragene Liste %s, eigene Figur %s" % [entry[1],
+					enemy.get_combat().threat_state, player.get_path()])
+		await _shot(_frame_name(String(entry[1])))
+		# Warten, bis der Host ihn tötet.
+		start = Time.get_ticks_msec()
+		while is_instance_valid(enemy) and not enemy.is_dead() and Time.get_ticks_msec() - start < 30000:
+			await get_tree().process_frame
+	# Der Host als Ziel (Spielername mit 16 Zeichen, nur lokal für das Bild).
+	for other: PlayerCharacter in world.get_all_players():
+		if other != player:
+			_frame_rename(other)
+			player.get_targeting().select(other)
+			hud.get_target_frame().refresh()
+			await _wait(0.6)
+			_frame_log("Client Spieler als Ziel", hud)
+			await _shot(_frame_name("client_3_spieler_ziel"))
+			break
 	await _wait(1.0)
 	get_tree().quit()
