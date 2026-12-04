@@ -1,0 +1,127 @@
+[gd_resource type="Resource" script_class="TableSchema" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tables/column_schema.gd" id="1_col"]
+[ext_resource type="Script" path="res://scripts/data/tables/table_schema.gd" id="2_tab"]
+
+[sub_resource type="Resource" id="Resource_id"]
+script = ExtResource("1_col")
+name = "id"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "ID der Quest (z. B. „wolfsplage“). Gespeichert wird beim Charakter nur diese ID."
+
+[sub_resource type="Resource" id="Resource_name"]
+script = ExtResource("1_col")
+name = "name"
+required = true
+choices = PackedStringArray()
+description = "Titel der Quest (Dialog, Questlog, Meldungen wie „Quest abgeschlossen: Wolfsplage“)."
+
+[sub_resource type="Resource" id="Resource_text"]
+script = ExtResource("1_col")
+name = "text"
+required = true
+choices = PackedStringArray()
+description = "Annahmetext beim Questgeber. Platzhalter {name} und {klasse}."
+
+[sub_resource type="Resource" id="Resource_fortschritt"]
+script = ExtResource("1_col")
+name = "fortschritt_text"
+choices = PackedStringArray()
+description = "Text, solange die Quest angenommen, aber nicht erfüllt ist; leer = keiner. Platzhalter {name} und {klasse}."
+
+[sub_resource type="Resource" id="Resource_abschluss"]
+script = ExtResource("1_col")
+name = "abschluss_text"
+required = true
+choices = PackedStringArray()
+description = "Text bei der Abgabe. Platzhalter {name} und {klasse}."
+
+[sub_resource type="Resource" id="Resource_geber"]
+script = ExtResource("1_col")
+name = "geber"
+type = 6
+required = true
+choices = PackedStringArray()
+ref_table = "npcs"
+ref_label = "NPC"
+description = "NPC, der die Quest vergibt. Er braucht die Rolle „questgeber“ (npc_rollen.csv); geprüft wird das, sobald es die Rolle gibt (#120)."
+
+[sub_resource type="Resource" id="Resource_abgabe"]
+script = ExtResource("1_col")
+name = "abgabe"
+type = 6
+choices = PackedStringArray()
+ref_table = "npcs"
+ref_label = "NPC"
+description = "NPC, bei dem die Quest abgegeben wird; leer = der Questgeber. Braucht ebenfalls die Rolle „questgeber“."
+
+[sub_resource type="Resource" id="Resource_mindeststufe"]
+script = ExtResource("1_col")
+name = "mindeststufe"
+type = 2
+default_value = "1"
+has_min = true
+min_value = 1.0
+has_max = true
+max_value = 100.0
+choices = PackedStringArray()
+description = "Ab dieser Stufe wird die Quest angeboten und kann angenommen werden."
+
+[sub_resource type="Resource" id="Resource_vorgaenger"]
+script = ExtResource("1_col")
+name = "vorgaenger"
+type = 6
+choices = PackedStringArray()
+ref_table = "quests"
+ref_label = "Quest"
+description = "Quest, die vorher abgeschlossen sein muss; leer = keine. Schleifen meldet --daten-pruefen."
+
+[sub_resource type="Resource" id="Resource_erfahrung"]
+script = ExtResource("1_col")
+name = "erfahrung"
+type = 2
+has_min = true
+choices = PackedStringArray()
+description = "Feste Erfahrung bei der Abgabe (keine Stufenformel; Balancing später)."
+
+[sub_resource type="Resource" id="Resource_geld"]
+script = ExtResource("1_col")
+name = "geld"
+type = 2
+has_min = true
+choices = PackedStringArray()
+description = "Geld in Kupfer bei der Abgabe (100 Kupfer = 1 Silber)."
+
+[sub_resource type="Resource" id="Resource_belohnung"]
+script = ExtResource("1_col")
+name = "belohnung_gegenstaende"
+type = 8
+has_min = true
+min_value = 1.0
+choices = PackedStringArray()
+ref_table = "gegenstaende"
+ref_label = "Gegenstand"
+item_type = 2
+description = "Feste Belohnung als Gegenstand-ID:Anzahl, z. B. wolfsfell:2|heiltrank:1; leer = keine."
+
+[sub_resource type="Resource" id="Resource_auswahl"]
+script = ExtResource("1_col")
+name = "auswahl_gegenstaende"
+type = 7
+choices = PackedStringArray()
+ref_table = "gegenstaende"
+ref_label = "Gegenstand"
+item_type = 1
+description = "Auswahlbelohnung: Gegenstands-IDs, mit | getrennt; der Spieler wählt bei der Abgabe genau einen (je 1 Stück). Leer = keine Auswahl."
+
+[resource]
+script = ExtResource("2_tab")
+table = "quests"
+title = "Quests"
+group = "Quests"
+description = "Quests (#102), eine Zeile je Quest. Die Ziele stehen in quest_ziele.csv. Quests sind nicht wiederholbar. Geprüft werden Verweise, Vorgängerschleifen, mindestens ein Ziel und erlaubte Platzhalter; eine Quest ohne Belohnung ergibt eine Warnung."
+key_columns = PackedStringArray("id")
+order = 80
+columns = Array[ExtResource("1_col")]([SubResource("Resource_id"), SubResource("Resource_name"), SubResource("Resource_text"), SubResource("Resource_fortschritt"), SubResource("Resource_abschluss"), SubResource("Resource_geber"), SubResource("Resource_abgabe"), SubResource("Resource_mindeststufe"), SubResource("Resource_vorgaenger"), SubResource("Resource_erfahrung"), SubResource("Resource_geld"), SubResource("Resource_belohnung"), SubResource("Resource_auswahl")])

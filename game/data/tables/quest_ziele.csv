@@ -1,0 +1,5 @@
+﻿# Ziele der Quests (#102). art: toeten_gegner (gegner.csv), toeten_familie (familien.csv) oder sammeln (gegenstaende.csv).
+quest;art;ziel;anzahl;anzeige;reihenfolge;notiz
+wolfsplage;toeten_gegner;wolf_jung;6;Junge Wölfe;1;
+zaehne_fuers_dorf;sammeln;wolfszahn;4;;1;fällt mit 30 % aus wolf_jung
+spuren_im_gras;toeten_familie;tier;3;Tiere der Wolfswiese;1;

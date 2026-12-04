@@ -156,6 +156,14 @@ Testen: Im Spiel C drücken, im Charakterfenster „»“ klicken und im Entwick
 - **Puppen:** `uebungspuppen.csv`, eine Zeile pro Puppentyp (Name, Art `schaden`/`heilung`, Gesinnung, Stufe, Rang, Leben, bei der Heilpuppe Lebensverlust je Intervall). Wo welche Puppe steht, legen Aufstellpunkte (`UnitSpawnPoint`, Feld `unit_id`) in `game/scenes/world/zones/training.tscn` fest. Eine weitere Puppe: Zeile ergänzen und in der Szene einen Aufstellpunkt mit dieser `id` anlegen. Das Leben ersetzt die Formel des Wertesystems (feste Grundwerte).
 - **Konstanten:** `spielkonstanten.csv`, Abschnitte „Zielauswahl und Einheiten (#31)“, „Stufenunterschied (#31)“ und „Übungspuppen (#31)“: Tab-Reichweite (`zielwahl_reichweite`), Reichweite der Namensplaketten, Blickwinkel für „vor mir“ und „hinter dem Ziel“, die Mausbewegung, bis zu der ein Klick als Klick zählt (`klickweg_max`), die Schwellen für die Farbe der Stufe am Zielrahmen (`stufe_rot_ab`, `stufe_orange_ab`, `stufe_gruen_bis`, `stufe_grau_bis`; Unterschied = Stufe des Ziels − eigene Stufe) sowie Anzeigefenster und Rücksetzzeit der Puppen.
 
+### Eine Quest anlegen (#102)
+
+1. In `quests.csv` eine Zeile ergänzen: `id`, `name`, Texte (`text`, optional `fortschritt_text`, `abschluss_text`; Platzhalter `{name}` und `{klasse}`), Questgeber `geber` (ID aus `npcs.csv`), optional Abgabe-NPC `abgabe` (leer = beim Questgeber), `mindeststufe`, optional `vorgaenger` und die Belohnung: `erfahrung`, `geld` (Kupfer), feste Gegenstände `belohnung_gegenstaende` als `id:anzahl|…` und eine Auswahl `auswahl_gegenstaende` als `id|id|…` (der Spieler wählt einen).
+2. In `quest_ziele.csv` je Ziel eine Zeile: `quest`, `art` (`toeten_gegner` mit Gegner-ID, `toeten_familie` mit Familie aus `familien.csv`, `sammeln` mit Gegenstands-ID), `anzahl`, optional `anzeige` (z. B. „Junge Wölfe“) und `reihenfolge` (1, 2, …).
+3. `--daten-pruefen` ausführen. Fehler: Ziel passt nicht zur Art, Quest ohne Ziel, Vorgänger-Schleife, unbekannter Platzhalter, doppelte Auswahl und (sobald es die Rolle mit #120 gibt) Questgeber bzw. Abgabe-NPC ohne Rolle „questgeber“. Warnung: Quest ohne Belohnung.
+- **Konstante:** `quest_max_aktiv` in `spielkonstanten.csv` (Abschnitt „Quests (#102)“) begrenzt die gleichzeitig angenommenen Quests.
+- **Testen:** Entwickler-Panel (F10), Abschnitt „Quests“: Quest wählen, annehmen, Ziele erfüllen, abgeben. Die Reihenfolge der Ziele nicht nachträglich umstellen, sonst passt gespeicherter Fortschritt nicht mehr zu den Zielen.
+
 ## 4. Was tun bei Fehlermeldungen?
 
 Jede Meldung nennt Datei, Zeile, Spalte und Grund, z. B.:
@@ -845,6 +853,47 @@ Eindeutig: `schluessel`.
 | --- | --- | --- | --- | --- | --- |
 | `schluessel` | ID | ja |  |  | Name der Konstante. |
 | `wert` | Kommazahl | ja |  |  | Wert. |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
+### Quests
+
+#### quests.csv – Quests
+
+Quests (#102), eine Zeile je Quest. Die Ziele stehen in quest_ziele.csv. Quests sind nicht wiederholbar. Geprüft werden Verweise, Vorgängerschleifen, mindestens ein Ziel und erlaubte Platzhalter; eine Quest ohne Belohnung ergibt eine Warnung.
+
+Eindeutig: `id`.
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `id` | ID | ja |  |  | ID der Quest (z. B. „wolfsplage“). Gespeichert wird beim Charakter nur diese ID. |
+| `name` | Text | ja |  |  | Titel der Quest (Dialog, Questlog, Meldungen wie „Quest abgeschlossen: Wolfsplage“). |
+| `text` | Text | ja |  |  | Annahmetext beim Questgeber. Platzhalter {name} und {klasse}. |
+| `fortschritt_text` | Text |  |  |  | Text, solange die Quest angenommen, aber nicht erfüllt ist; leer = keiner. Platzhalter {name} und {klasse}. |
+| `abschluss_text` | Text | ja |  |  | Text bei der Abgabe. Platzhalter {name} und {klasse}. |
+| `geber` | Verweis | ja |  | NPC aus `npcs.csv` | NPC, der die Quest vergibt. Er braucht die Rolle „questgeber“ (npc_rollen.csv); geprüft wird das, sobald es die Rolle gibt (#120). |
+| `abgabe` | Verweis |  |  | NPC aus `npcs.csv` | NPC, bei dem die Quest abgegeben wird; leer = der Questgeber. Braucht ebenfalls die Rolle „questgeber“. |
+| `mindeststufe` | Ganzzahl |  | 1 | 1 bis 100 | Ab dieser Stufe wird die Quest angeboten und kann angenommen werden. |
+| `vorgaenger` | Verweis |  |  | Quest aus `quests.csv` | Quest, die vorher abgeschlossen sein muss; leer = keine. Schleifen meldet --daten-pruefen. |
+| `erfahrung` | Ganzzahl |  |  | ab 0 | Feste Erfahrung bei der Abgabe (keine Stufenformel; Balancing später). |
+| `geld` | Ganzzahl |  |  | ab 0 | Geld in Kupfer bei der Abgabe (100 Kupfer = 1 Silber). |
+| `belohnung_gegenstaende` | Werte-Paare (Wert: Ganzzahl) |  |  | ab 1; Schlüssel: Gegenstand aus `gegenstaende.csv` | Feste Belohnung als Gegenstand-ID:Anzahl, z. B. wolfsfell:2\|heiltrank:1; leer = keine. |
+| `auswahl_gegenstaende` | Liste (Verweis) |  |  | Gegenstand aus `gegenstaende.csv` | Auswahlbelohnung: Gegenstands-IDs, mit \| getrennt; der Spieler wählt bei der Abgabe genau einen (je 1 Stück). Leer = keine Auswahl. |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
+#### quest_ziele.csv – Quest-Ziele
+
+Ziele der Quests (#102), eine Zeile je Ziel. Kills zählen für alle Berechtigten wie bei Beute und Erfahrung (Töter und Gruppe im Umkreis), auch graue Gegner. Sammelziele zählen die Gegenstände im Inventar.
+
+Eindeutig: die Kombination `quest` + `reihenfolge`.
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `quest` | Verweis | ja |  | Quest aus `quests.csv` | Quest, zu der das Ziel gehört. |
+| `art` | Auswahl | ja |  | `toeten_gegner`, `toeten_familie`, `sammeln` | toeten_gegner = Gegner mit dieser ID töten, toeten_familie = Gegner dieser Familie töten, sammeln = Gegenstand im Inventar haben (wird bei der Abgabe entfernt). |
+| `ziel` | ID | ja |  |  | Je nach Art eine ID aus gegner.csv, familien.csv bzw. gegenstaende.csv (prüft --daten-pruefen). |
+| `anzahl` | Ganzzahl | ja |  | ab 1 | Wie viele Gegner bzw. Gegenstände nötig sind. |
+| `anzeige` | Text |  |  |  | Eigener Text für die Zielzeile, z. B. „Junge Wölfe“ (ergibt „Junge Wölfe: 3/6“); leer = Name aus den Daten („Junger Wolf: 3/6“). |
+| `reihenfolge` | Ganzzahl | ja |  | ab 1 | Reihenfolge der Ziele einer Quest (kleiner zuerst). Der Fortschritt wird in dieser Reihenfolge gespeichert. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
 <!-- SPALTEN-ENDE -->
