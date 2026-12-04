@@ -85,7 +85,14 @@ Nur eine Sammlung: `--tests=hit_formulas`. Die Tests liegen in `game/scripts/tes
    Rüstung und Waffenschaden dürfen leer bleiben. Sie werden dann aus Gegenstandsstufe, Slot und Rüstungsklasse bzw. Waffentyp berechnet (Gegenstands-Ticket).
 2. In `beutetabellen.csv` eine Zeile ergänzen:
    `wolf_jung;umhang_wolf;2;1;1;;;sehr selten`
-   Das heißt: Junge Wölfe lassen ihn mit 2 % Chance fallen. Alle Zeilen mit derselben Spalte `tabelle` bilden eine Beutetabelle. Mit `tabelle:<id>` als Eintrag nimmt man eine andere Beutetabelle auf. Einträge mit gleicher `gruppe` schließen sich aus: genau einer davon fällt.
+   Das heißt: Junge Wölfe lassen ihn mit 2 % Chance fallen. Alle Zeilen mit derselben Spalte `tabelle` bilden eine Beutetabelle. Mit `tabelle:<id>` als Eintrag nimmt man eine andere Beutetabelle auf. Einträge mit gleicher `gruppe` schließen sich aus: genau einer davon fällt (die Chance ist das Gewicht, Summe 100 = garantiert einer).
+3. Mit Gruppe und Bedingung (#38), z. B. ein Boss lässt garantiert eine von zwei Waffen fallen, dazu Magier mit 20 % einen Leuchtkristall:
+   `banditenhauptmann;hauptmann_klinge;50;1;1;waffe;;`
+   `banditenhauptmann;hauptmann_stab;50;1;1;waffe;;`
+   `banditenhauptmann;leuchtkristall;20;1;1;;klasse=mage;nur für Magier`
+   Bedingungen (höchstens eine je Zeile): `stufe>=N`, `stufe<=N` (Stufe des Gegners), `klasse=<id>` (Klasse des Plündernden), `quest=<id>` (vorbereitet, gilt bis zu den Quests als nicht erfüllt). Fällt eine Zeile der Gruppe wegen ihrer Bedingung weg, bleibt die Chance der übrigen gleich.
+4. Welche Tabellen ein Gegner würfelt: Spalte `beutetabelle` in `gegner.csv` (leer = Tabelle mit der Gegner-ID, falls es sie gibt), dazu `familienbeute.csv`, die `gebietsbeute` seines Gebiets (`gebiete.csv`) und die Weltbeute seines Rangs (`weltbeute.csv`); jede Tabelle höchstens einmal je Kill. Geld kommt aus `gegner_stufenwerte.csv` (`geld_min`/`geld_max`) × `geld_faktor` des Rangs, nur wenn die Familie `gibt_geld` hat. Jeder Berechtigte würfelt getrennt.
+5. Verteilung prüfen: `godot --headless --path game -- --beute-simulieren=wolf_jung,anzahl=10000` (weitere Angaben: `stufe=N`, `klasse=<id>`, `seed=N`; statt eines Gegners `tabelle:<id>`). Dasselbe im Entwickler-Panel, Abschnitt „Beute“.
 
 ### Einen Zauber schneller oder stärker machen
 
@@ -276,7 +283,7 @@ Eindeutig: `rang`.
 
 #### familien.csv – Gegnerfamilien
 
-Familien der Gegner (für spätere Talente, Fähigkeiten, Immunitäten und die Familienbeute) mit ihrer Platzhalterfarbe.
+Familien der Gegner (für spätere Talente, Fähigkeiten, Immunitäten und die Familienbeute) mit ihrer Platzhalterfarbe und ob sie Geld fallen lassen.
 
 Eindeutig: `familie`.
 
@@ -285,6 +292,7 @@ Eindeutig: `familie`.
 | `familie` | ID | ja |  |  | Feste ID der Familie (z. B. tier). Neue Familie = neue Zeile. |
 | `name` | Text | ja |  |  | Anzeigename. |
 | `farbe` | Farbe | ja |  |  | Platzhalterfarbe der Gegner-Kapsel als Hex-Code (Graubox); die Spalte „farbe“ in gegner.csv überschreibt sie. |
+| `gibt_geld` | Ja/Nein |  | ja |  | ja = Gegner der Familie lassen Geld fallen (#38; Menge aus gegner_stufenwerte.csv geld_min/geld_max × geld_faktor des Rangs). Tiere: nein. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
 #### gegnerklassen.csv – Gegnerklassen
@@ -397,7 +405,7 @@ Eindeutig: `id`.
 
 #### beutetabellen.csv – Beutetabellen
 
-Eine Zeile pro Eintrag; alle Zeilen mit gleicher Spalte tabelle bilden eine Beutetabelle. Ein Eintrag ist ein Gegenstand oder eine andere Beutetabelle (tabelle:<id>). Die Spalte bedingung wird gespeichert, aber erst mit dem Beute-Ticket (#38) ausgewertet.
+Eine Zeile pro Eintrag; alle Zeilen mit gleicher Spalte tabelle bilden eine Beutetabelle. Ein Eintrag ist ein Gegenstand oder eine andere Beutetabelle (tabelle:<id>). Ohne gruppe wird jeder Eintrag einzeln gegen chance gewürfelt; Einträge mit gleicher gruppe bilden „genau einer davon“ (chance ist das Gewicht, die Summe darf 100 nicht übersteigen; 100 = garantiert einer). Jede Beutetabelle wird je Kill und Plünderndem höchstens einmal gewürfelt, auch wenn sie mehrfach vorkommt.
 
 Eindeutig: keine Vorgabe (mehrere Zeilen mit gleichen Werten erlaubt).
 
@@ -408,8 +416,8 @@ Eindeutig: keine Vorgabe (mehrere Zeilen mit gleichen Werten erlaubt).
 | `chance` | Kommazahl |  | 100 | 0 bis 100 | Chance in Prozent. |
 | `anzahl_min` | Ganzzahl |  | 1 | ab 1 | Kleinste Anzahl. |
 | `anzahl_max` | Ganzzahl |  | 1 | ab 1 | Größte Anzahl. |
-| `gruppe` | ID |  |  |  | Einträge mit gleicher Gruppe: genau einer davon fällt. |
-| `bedingung` | Text |  |  |  | Bedingung, z. B. stufe>=5 (wird ab #38 ausgewertet). |
+| `gruppe` | ID |  |  |  | Einträge mit gleicher Gruppe: genau einer davon fällt (chance = Gewicht, Summe höchstens 100). |
+| `bedingung` | Text |  |  |  | Höchstens eine Bedingung (leer = immer): stufe>=N bzw. stufe<=N (Stufe des Gegners), klasse=<id> (Klasse des Plündernden, aus res://data/classes/), quest=<id> (vorbereitet für Quests, gilt bis dahin als nicht erfüllt). Andere Schreibweisen meldet die Datenprüfung als Fehler. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
 #### familienbeute.csv – Familienbeute
@@ -426,7 +434,7 @@ Eindeutig: `familie`.
 
 #### weltbeute.csv – Weltbeute
 
-Zufällige Gegenstände passender Stufe, je Rang und Seltenheit. Beim Tod eines Gegners werden eigene Beute, Familienbeute, Gebietsbeute und Weltbeute zusammengeführt.
+Zufällige Ausrüstung passender Stufe, je Rang und Seltenheit. Jede Zeile ist ein eigener Wurf; ein Treffer wählt zufällig eine Ausrüstung dieser Seltenheit mit Gegenstandsstufe = Gegnerstufe ± weltbeute_stufen_toleranz (spielkonstanten.csv), die die Klasse des Plündernden tragen kann, ohne Talismane. Fehlende Zeile = nie, 100 = garantiert. Beim Tod eines Gegners werden eigene Beute, Familienbeute, Gebietsbeute und Weltbeute zusammengeführt (gilt für alle Gegner).
 
 Eindeutig: die Kombination `rang` + `seltenheit`.
 

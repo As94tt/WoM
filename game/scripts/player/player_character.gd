@@ -291,6 +291,11 @@ func get_experience() -> PlayerExperience:
 	return get_node_or_null(^"Experience") as PlayerExperience
 
 
+## Beute der Figur (#38): Glitzern, Plündern, Gutschreiben beim Besitzer.
+func get_loot() -> PlayerLoot:
+	return get_node_or_null(^"Loot") as PlayerLoot
+
+
 ## Zielauswahl (#31); nur beim Besitzer, sonst null.
 func get_targeting() -> Targeting:
 	return get_node_or_null(^"Targeting") as Targeting

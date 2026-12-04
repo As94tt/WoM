@@ -440,6 +440,10 @@ func _try_spawn(slot: Slot, check_players: bool) -> Enemy:
 		slot.delays += 1
 		return null
 	var enemy := _create(enemy_id, int(choice[1]), at)
+	# Gebietsbeute (#38): Gebiet der Spawngruppe.
+	var group_row := slot.area.get_group_row()
+	if group_row != null:
+		enemy.zone_id = StringName(str(group_row.get_value("gebiet", "")))
 	_setup_ai(enemy, at, slot.area)
 	slot.enemy = enemy
 	slot.rare = bool(choice[2])

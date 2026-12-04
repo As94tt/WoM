@@ -1,3 +1,14 @@
-﻿# Weltbeute je Rang und Seltenheit (Seltenheitsstufen legt der Projektverantwortliche fest).
+﻿# Weltbeute je Rang und Seltenheit (Platzhalter aus #38). Je Zeile ein eigener Wurf; ein Treffer wählt zufällig eine Ausrüstung dieser Seltenheit mit Gegenstandsstufe = Gegnerstufe ± weltbeute_stufen_toleranz, die die Klasse des Plündernden tragen kann (keine Talismane). Fehlende Zeile = nie, 100 = garantiert.
 rang;seltenheit;chance;notiz
-normal;gewoehnlich;10;Beispiel
+normal;gewoehnlich;4;
+normal;ungewoehnlich;1,5;
+normal;selten;0,2;
+elite;gewoehnlich;10;
+elite;ungewoehnlich;15;
+elite;selten;2;
+elite;episch;0,1;
+selten;ungewoehnlich;60;
+selten;selten;40;
+selten;episch;1;
+boss;selten;100;garantiert einer
+boss;episch;10;

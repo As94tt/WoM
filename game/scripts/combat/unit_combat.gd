@@ -106,6 +106,8 @@ var _threat_dirty := false
 var _listed_by: Dictionary = {}
 ## Wer zuletzt Schaden gemacht hat (für Unit.died).
 var _last_attacker: Unit = null
+## Host: Zeitgeber bis zum Entfernen der Leiche (#38 verkürzbar).
+var _corpse_timer: SceneTreeTimer = null
 
 # --- überall ---
 ## Tod (#35): zuletzt bemerkter Zustand; _death_known erst nach dem ersten
@@ -867,11 +869,25 @@ func _host_on_death() -> void:
 	_dirty = true
 	_unit.died.emit(killer)
 	if _unit.removes_corpse():
-		get_tree().create_timer(Data.konstante(&"leiche_dauer", 30.0)).timeout.connect(_remove_corpse)
+		_corpse_timer = get_tree().create_timer(Data.konstante(&"leiche_dauer", 30.0))
+		_corpse_timer.timeout.connect(_remove_corpse)
+
+
+## Host (#38): Restzeit der Leiche auf höchstens seconds kürzen (alle Beute
+## genommen: leiche_dauer_nach_beute). Verlängert nie.
+func shorten_corpse_time(seconds: float) -> void:
+	if _corpse_timer != null and _corpse_timer.time_left > seconds:
+		_corpse_timer.time_left = maxf(0.0, seconds)
+
+
+## Host: Sekunden, bis die Leiche verschwindet (-1 = kein Zeitgeber).
+func get_corpse_time_left() -> float:
+	return _corpse_timer.time_left if _corpse_timer != null else -1.0
 
 
 ## Host: Leiche eines Gegners entfernen (der Spawner entfernt sie bei allen).
 func _remove_corpse() -> void:
+	_corpse_timer = null
 	if is_instance_valid(_unit) and _unit.is_dead() and not _unit.is_queued_for_deletion():
 		_unit.queue_free()
 

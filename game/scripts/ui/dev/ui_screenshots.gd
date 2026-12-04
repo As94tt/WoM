@@ -197,6 +197,21 @@ extends Node
 ##                                        Host sieht seine eigene (grün/gelb).
 ##                                        Beide fotografieren ihren Zielrahmen und
 ##                                        geben Texte und Maße aus („Probe:“)
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-beute
+##                                        Beute (#38) auf der Wolfswiese: Bandit
+##                                        getötet, Leiche glitzert, Rechtsklick
+##                                        plündert (Log), Wolf mit vollem Inventar
+##                                        (Meldung, glitzert weiter), Boss-Beute.
+##                                        Dateien beute_<Breite>x<Höhe>_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-beute-probe
+##   --join <IP> --class mage --ui-screenshots=<Ordner> --ui-screenshots-beute-probe
+##                                        Zwei-Instanzen-Probe (#38): Der Host
+##                                        tötet einen Banditen, beide haben
+##                                        getrennt gewürfelte Beute und sehen nur
+##                                        ihr eigenes Glitzern; erst plündert der
+##                                        Client, dann der Host (Leichenzeit
+##                                        danach höchstens 30 s). Beide geben
+##                                        Beute, Glitzern und Inventar aus („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -230,6 +245,8 @@ const ARG_BOSS_BAR := "--ui-screenshots-bossbalken"
 const ARG_BOSS_BAR_PROBE := "--ui-screenshots-bossbalken-probe"
 const ARG_FRAME := "--ui-screenshots-zielrahmen"
 const ARG_FRAME_PROBE := "--ui-screenshots-zielrahmen-probe"
+const ARG_LOOT := "--ui-screenshots-beute"
+const ARG_LOOT_PROBE := "--ui-screenshots-beute-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -271,6 +288,8 @@ var _boss_bar_tour := false
 var _boss_bar_probe := false
 var _frame_tour := false
 var _frame_probe := false
+var _loot_tour := false
+var _loot_probe := false
 var _is_client := false
 
 
@@ -310,6 +329,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var boss_bar_probe := false
 	var frame := false
 	var frame_probe := false
+	var loot := false
+	var loot_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -370,6 +391,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			frame = true
 		elif arg == ARG_FRAME_PROBE:
 			frame_probe = true
+		elif arg == ARG_LOOT:
+			loot = true
+		elif arg == ARG_LOOT_PROBE:
+			loot_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -406,6 +431,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._boss_bar_probe = boss_bar_probe and (hud or join)
 	node._frame_tour = hud and frame
 	node._frame_probe = frame_probe and (hud or join)
+	node._loot_tour = hud and loot
+	node._loot_probe = loot_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -413,7 +440,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _frame_probe:
+	if _loot_probe:
+		if _is_client:
+			_run_loot_probe_client()
+		else:
+			_run_loot_probe_host()
+	elif _loot_tour:
+		_run_loot_tour()
+	elif _frame_probe:
 		if _is_client:
 			_run_frame_probe_client()
 		else:
@@ -4332,4 +4366,246 @@ func _run_frame_probe_client() -> void:
 			await _shot(_frame_name("client_3_spieler_ziel"))
 			break
 	await _wait(1.0)
+	get_tree().quit()
+
+
+# --- Beute (#38) -----------------------------------------------------------------
+
+## Dateiname mit Fenstergröße: beute_1280x720_<label>.
+func _loot_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "beute_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand der eigenen Beute im Log („Probe:“): Leichen mit eigener Beute,
+## Glitzern in der Szene (nur eigenes), Geld und Gegenstände im Inventar,
+## auf dem Host zusätzlich die Beute je Peer und die Restzeit der Leiche.
+func _loot_log(label: String, world: Node, corpse: Unit = null) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	var loot := player.get_loot()
+	var sparkles := 0
+	for node in get_tree().get_nodes_in_group(Unit.GROUP):
+		if (node as Node).get_node_or_null(^"LootSparkle") != null:
+			sparkles += 1
+	var inventory: Inventory = world.get_local_inventory()
+	var items: PackedStringArray = []
+	for container in inventory.get_container_count():
+		for index in inventory.get_container_size(container):
+			var slot := inventory.get_slot(container, index)
+			if not slot.is_empty() and slot["id"] != &"zahn_zerbrochen":
+				items.append("%s ×%d" % [slot["id"], slot["count"]])
+	var host_side := ""
+	if Network.is_host() and corpse != null and is_instance_valid(corpse):
+		var service: LootService = world.get_loot_service()
+		var corpse_loot := service.get_corpse_loot(corpse.get_path())
+		var peers: PackedStringArray = []
+		if corpse_loot != null:
+			for peer in corpse_loot.get_peers():
+				var entries: PackedStringArray = []
+				for entry in corpse_loot.get_items(peer):
+					entries.append("%s ×%d" % [entry["id"], entry["count"]])
+				peers.append("Peer %d: %d Kupfer [%s]" % [peer, corpse_loot.get_money(peer), ", ".join(entries)])
+		host_side = " · Host: Leiche %s, Restzeit %.0f s" % ["; ".join(peers) if not peers.is_empty() else "leer",
+				corpse.get_combat().get_corpse_time_left()]
+	print("Probe: %s – Leichen mit eigener Beute %d, Glitzern in der Szene %d, Geld %s, Taschen [%s]%s" % [label,
+			loot.get_lootable_corpses().size(), sparkles, ItemInfo.money_text(inventory.money),
+			", ".join(items), host_side])
+
+
+## Eigene Meldungen der Beute auch in der Konsole ausgeben.
+func _loot_watch(player: PlayerCharacter) -> void:
+	var loot := player.get_loot()
+	loot.loot_received.connect(func(items: Array, money: int) -> void:
+		for line in GameWorld.loot_messages(items, money):
+			print("Probe: Log „%s“" % line))
+	loot.loot_failed.connect(func(message: String) -> void: print("Probe: Meldung „%s“" % message))
+	loot.loot_state_changed.connect(func(path: NodePath, has_loot: bool) -> void:
+		print("Probe: Glitzern %s für %s" % ["an" if has_loot else "aus", path]))
+
+
+## Wie ein Rechtsklick auf die Leiche: Position auf dem Bildschirm über PlayerInput.
+func _loot_right_click(player: PlayerCharacter, corpse: Unit) -> bool:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or corpse == null or not is_instance_valid(corpse):
+		return false
+	var at := camera.unproject_position(corpse.global_position + Vector3.UP * 0.9)
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	var used: bool = input._try_loot_at(at)
+	print("Probe: Rechtsklick auf %s bei %s – %s" % [corpse.get_unit_name(), at,
+			"geplündert" if used else "nicht getroffen"])
+	return used
+
+
+## Host: Gegner erzeugen und durch den Spieler töten (Beute wie bei einem Kill).
+func _loot_kill(manager: EnemySpawnManager, player: PlayerCharacter, enemy_id: StringName, level: int,
+		at: Vector3) -> Enemy:
+	var enemy := manager.spawn_free(enemy_id, level, Transform3D(Basis.IDENTITY, at))
+	if enemy == null:
+		return null
+	await _bar_alive([player], 0.4)
+	_bar_kill(enemy, player)
+	await _bar_alive([player], 0.6)
+	return enemy
+
+
+## Inventar mit vollen Stapeln Plunder füllen (wie im Entwickler-Panel).
+func _loot_fill(inventory: Inventory) -> void:
+	var stack := ItemInfo.stack_size(&"zahn_zerbrochen")
+	while inventory.get_free_slots() > 0 \
+			and inventory.add_item(&"zahn_zerbrochen", stack) == Inventory.AddResult.ADDED:
+		pass
+
+
+## Bildschirmfoto-Tour (#38): Glitzern, Plündern mit Log, volles Inventar,
+## Boss-Beute.
+func _run_loot_tour() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	_loot_watch(player)
+	player.get_experience().request_dev("set_level", 3)
+	await _wait(0.5)
+	hud.get_level_up_banner().visible = false
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	await _bar_alive(players, 3.0)
+	_bar_mouse()
+	# 1. Bandit getötet: Leiche glitzert (Beute für die eigene Figur).
+	var bandit := await _loot_kill(manager, player, &"bandit", 3, center)
+	await _bar_alive(players, 1.0)
+	_loot_log("Tour Bandit tot", world, bandit)
+	await _shot(_loot_name("1_glitzern"))
+	# 2. Rechtsklick plündert alles: Log mit Beute und Geld, Glitzern weg.
+	_loot_right_click(player, bandit)
+	await _bar_alive(players, 1.0)
+	_loot_log("Tour Bandit geplündert", world, bandit)
+	await _shot(_loot_name("2_gepluendert_log"))
+	# 3. Volles Inventar: Wolf mit Beute, Taste F, Meldung, glitzert weiter.
+	var inventory: Inventory = world.get_local_inventory()
+	_loot_fill(inventory)
+	var wolf: Enemy = null
+	for i in 10:
+		wolf = await _loot_kill(manager, player, &"wolf_jung", 3, center + Vector3(-0.6, 0, 0.8))
+		if wolf != null and player.get_loot().has_loot_on(wolf):
+			break
+	input._interact()
+	await _bar_alive(players, 0.4)
+	_loot_log("Tour Wolf, Inventar voll", world, wolf)
+	await _shot(_loot_name("3_inventar_voll"))
+	inventory.clear()
+	input._interact()
+	await _bar_alive(players, 1.0)
+	_loot_log("Tour Wolf nach Platz", world, wolf)
+	# 4. Boss: garantiert seltene Beute, Geld, mehrere Zeilen im Log.
+	player.get_experience().request_dev("set_level", 10)
+	await _bar_alive(players, 0.5)
+	hud.get_level_up_banner().visible = false
+	var boss := await _loot_kill(manager, player, &"banditenhauptmann", 10, center + Vector3(-1.0, 0, 0.5))
+	await _bar_alive(players, 0.8)
+	_loot_log("Tour Boss tot", world, boss)
+	await _shot(_loot_name("4_boss_glitzern"))
+	_loot_right_click(player, boss)
+	hud.open_window(&"bags")
+	await _bar_alive(players, 1.0)
+	_loot_log("Tour Boss geplündert", world, boss)
+	await _shot(_loot_name("5_boss_beute_taschen"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#38), Host: tötet einen Banditen, sobald der Client
+## da ist; beide haben getrennte Beute. Wartet, bis der Client geplündert hat,
+## plündert dann selbst und gibt die Leichenzeit aus.
+func _run_loot_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	_loot_watch(player)
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	await _wait(6.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	var players: Array = world.get_all_players()
+	var client: PlayerCharacter = null
+	for other: PlayerCharacter in players:
+		if other != player:
+			client = other
+	var bandit := await _loot_kill(manager, player, &"bandit", 3, center)
+	var service: LootService = world.get_loot_service()
+	var corpse_loot := service.get_corpse_loot(bandit.get_path()) if bandit != null else null
+	print("Probe: Host – Bandit tot, Peers mit Beute %s, Client-Abstand %.1f m" % [
+			corpse_loot.get_peers() if corpse_loot != null else [],
+			client.global_position.distance_to(bandit.global_position) if client != null else -1.0])
+	await _bar_alive(players, 1.0)
+	_loot_log("Host Bandit tot", world, bandit)
+	await _shot(_loot_name("host_1_glitzern"))
+	# Warten, bis der Client seine Beute genommen hat.
+	var start := Time.get_ticks_msec()
+	while corpse_loot != null and client != null and corpse_loot.has_loot_for(client.peer_id) \
+			and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	_loot_log("Host nach dem Plündern des Clients", world, bandit)
+	await _shot(_loot_name("host_2_client_hat_gepluendert"))
+	_loot_right_click(player, bandit)
+	await _bar_alive(players, 1.0)
+	_loot_log("Host selbst geplündert", world, bandit)
+	await _shot(_loot_name("host_3_gepluendert_log"))
+	# Zeit für die letzten Bilder des Clients.
+	await _bar_alive(players, 8.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#38), Client: stellt sich neben den Host, wartet auf
+## eigene Beute (Glitzern), plündert per Rechtsklick und fotografiert.
+func _run_loot_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	_loot_watch(player)
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(-1.6, 0, -3.4), center + Vector3(-1.6, 0, 4))
+	await _wait(2.0)
+	_bar_mouse()
+	var loot := player.get_loot()
+	var start := Time.get_ticks_msec()
+	while is_instance_valid(loot) and loot.get_lootable_corpses().is_empty() \
+			and Time.get_ticks_msec() - start < 120000:
+		await get_tree().process_frame
+	if not is_instance_valid(loot) or loot.get_lootable_corpses().is_empty():
+		print("Probe: Client hat keine Beute bekommen")
+		await _shot(_loot_name("client_1_ohne_beute"))
+		get_tree().quit()
+		return
+	var corpse := loot.get_lootable_corpses()[0]
+	await _wait(1.0)
+	_loot_log("Client Leiche mit eigener Beute", world, corpse)
+	await _shot(_loot_name("client_1_glitzern"))
+	_loot_right_click(player, corpse)
+	await _wait(1.2)
+	_loot_log("Client geplündert", world, corpse)
+	await _shot(_loot_name("client_2_gepluendert_log"))
+	# Der Host plündert danach; das ändert beim Client nichts mehr.
+	await _wait(6.0)
+	_loot_log("Client nach dem Host", world, corpse if is_instance_valid(corpse) else null)
+	await _shot(_loot_name("client_3_nach_host"))
 	get_tree().quit()

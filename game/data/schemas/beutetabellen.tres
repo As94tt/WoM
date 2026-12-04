@@ -60,20 +60,20 @@ script = ExtResource("1_yrf8l")
 name = "gruppe"
 type = 1
 choices = PackedStringArray()
-description = "Einträge mit gleicher Gruppe: genau einer davon fällt."
+description = "Einträge mit gleicher Gruppe: genau einer davon fällt (chance = Gewicht, Summe höchstens 100)."
 
 [sub_resource type="Resource" id="Resource_xaac8"]
 script = ExtResource("1_yrf8l")
 name = "bedingung"
 choices = PackedStringArray()
-description = "Bedingung, z. B. stufe>=5 (wird ab #38 ausgewertet)."
+description = "Höchstens eine Bedingung (leer = immer): stufe>=N bzw. stufe<=N (Stufe des Gegners), klasse=<id> (Klasse des Plündernden, aus res://data/classes/), quest=<id> (vorbereitet für Quests, gilt bis dahin als nicht erfüllt). Andere Schreibweisen meldet die Datenprüfung als Fehler."
 
 [resource]
 script = ExtResource("2_ot4o2")
 table = "beutetabellen"
 title = "Beutetabellen"
 group = "Beute"
-description = "Eine Zeile pro Eintrag; alle Zeilen mit gleicher Spalte tabelle bilden eine Beutetabelle. Ein Eintrag ist ein Gegenstand oder eine andere Beutetabelle (tabelle:<id>). Die Spalte bedingung wird gespeichert, aber erst mit dem Beute-Ticket (#38) ausgewertet."
+description = "Eine Zeile pro Eintrag; alle Zeilen mit gleicher Spalte tabelle bilden eine Beutetabelle. Ein Eintrag ist ein Gegenstand oder eine andere Beutetabelle (tabelle:<id>). Ohne gruppe wird jeder Eintrag einzeln gegen chance gewürfelt; Einträge mit gleicher gruppe bilden „genau einer davon“ (chance ist das Gewicht, die Summe darf 100 nicht übersteigen; 100 = garantiert einer). Jede Beutetabelle wird je Kill und Plünderndem höchstens einmal gewürfelt, auch wenn sie mehrfach vorkommt."
 key_columns = PackedStringArray()
 order = 30
 columns = Array[ExtResource("1_yrf8l")]([SubResource("Resource_by12k"), SubResource("Resource_ta5na"), SubResource("Resource_e443g"), SubResource("Resource_1paa2"), SubResource("Resource_colkl"), SubResource("Resource_hl66g"), SubResource("Resource_xaac8")])

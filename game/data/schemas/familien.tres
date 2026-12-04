@@ -26,12 +26,20 @@ required = true
 choices = PackedStringArray()
 description = "Platzhalterfarbe der Gegner-Kapsel als Hex-Code (Graubox); die Spalte „farbe“ in gegner.csv überschreibt sie."
 
+[sub_resource type="Resource" id="Resource_fam_money"]
+script = ExtResource("1_fam01")
+name = "gibt_geld"
+type = 4
+default_value = "ja"
+choices = PackedStringArray()
+description = "ja = Gegner der Familie lassen Geld fallen (#38; Menge aus gegner_stufenwerte.csv geld_min/geld_max × geld_faktor des Rangs). Tiere: nein."
+
 [resource]
 script = ExtResource("2_fam02")
 table = "familien"
 title = "Gegnerfamilien"
 group = "Gegner"
-description = "Familien der Gegner (für spätere Talente, Fähigkeiten, Immunitäten und die Familienbeute) mit ihrer Platzhalterfarbe."
+description = "Familien der Gegner (für spätere Talente, Fähigkeiten, Immunitäten und die Familienbeute) mit ihrer Platzhalterfarbe und ob sie Geld fallen lassen."
 key_columns = PackedStringArray("familie")
 order = 13
-columns = Array[ExtResource("1_fam01")]([SubResource("Resource_fam_id"), SubResource("Resource_fam_name"), SubResource("Resource_fam_color")])
+columns = Array[ExtResource("1_fam01")]([SubResource("Resource_fam_id"), SubResource("Resource_fam_name"), SubResource("Resource_fam_color"), SubResource("Resource_fam_money")])

@@ -311,6 +311,16 @@ func start_help_up() -> void:
 	caster.request_use(ability, target)
 
 
+## Gibt es einen toten Mitspieler in Reichweite zum Aufhelfen? (#38: Taste F
+## plündert nur, wenn niemandem aufzuhelfen ist.)
+func has_help_target() -> bool:
+	var caster := get_caster()
+	var ability := GameData.get_ability(HELP_ABILITY)
+	if caster == null or ability == null or _player == null:
+		return false
+	return _find_help_target(caster, ability) != null
+
+
 ## Taste F losgelassen: laufendes Aufhelfen abbrechen.
 func stop_help_up() -> void:
 	var caster := get_caster()

@@ -78,6 +78,12 @@ extends Node3D
 ##   Zusammenfassung (LevelUpSummary); Aufstiege von Mitspielern im Log.
 ##   Abschnitt „Stufe und Erfahrung“ im Entwickler-Panel (LevelDevSection).
 ##
+## - Beute (#38): Kindknoten „Loot“ (LootService) würfelt auf dem Host die
+##   persönliche Beute je Berechtigtem (unit_died). Für die eigene Figur
+##   verbindet _setup_loot PlayerLoot mit dem Inventar und den Meldungen
+##   (Log bzw. oben in der Mitte). Abschnitt „Beute“ im Entwickler-Panel
+##   (LootDevSection).
+##
 ## - Gegner (#36): Kindknoten „EnemySpawns“ (EnemySpawnManager) füllt auf dem
 ##   Host die Spawnbereiche (EnemySpawnArea) der Gebiete, sobald das NavMesh
 ##   gebacken ist, und lässt tote Gegner nach ihren Regeln neu erscheinen. Die
@@ -147,6 +153,8 @@ var _unit_dev_dot_timer: Timer = null
 var _revival: RevivalService = null
 ## Erfahrung für Kills (#27).
 var _experience_service: ExperienceService = null
+## Beute getöteter Gegner (#38).
+var _loot_service: LootService = null
 ## Gegner der Spawnbereiche (#36).
 var _enemy_spawns: EnemySpawnManager = null
 ## Inventar des eigenen Charakters (#18).
@@ -187,6 +195,10 @@ func _ready() -> void:
 	_experience_service = ExperienceService.new()
 	add_child(_experience_service)
 	_experience_service.setup(self)
+	# Beute getöteter Gegner (#38), entscheidet der Host.
+	_loot_service = LootService.new()
+	add_child(_loot_service)
+	_loot_service.setup(self)
 	# Gegner der Spawnbereiche (#36): startet auf dem Host nach dem NavMesh.
 	_enemy_spawns = EnemySpawnManager.new()
 	add_child(_enemy_spawns)
@@ -251,6 +263,11 @@ func get_revival() -> RevivalService:
 ## Erfahrung für Kills (#27).
 func get_experience_service() -> ExperienceService:
 	return _experience_service
+
+
+## Beute getöteter Gegner (#38).
+func get_loot_service() -> LootService:
+	return _loot_service
 
 
 ## Ort für die Rückkehr am nächsten Wiedereinstiegspunkt (#35); ohne Punkte
@@ -433,6 +450,7 @@ func _on_player_ready(player: PlayerCharacter) -> void:
 		_setup_experience(player)
 		_setup_inventory()
 		_setup_equipment(player)
+		_setup_loot(player)
 		# Spieler- und Zielrahmen, Namensplaketten, Esc hebt das Ziel auf (#31).
 		_hud.setup_local_player(player)
 		_connect_unit_dev(player)
@@ -690,6 +708,35 @@ func _setup_equipment(player: PlayerCharacter) -> void:
 		_inventory_panel.setup_equipment(equipment)
 
 
+## Eigene Figur ist da (#38): Beute kommt ins eigene Inventar, Meldungen im
+## Log („Ihr erhaltet Beute: …“, Geld) bzw. oben in der Mitte (voll,
+## einzigartig, zu weit).
+func _setup_loot(player: PlayerCharacter) -> void:
+	var loot := player.get_loot()
+	if loot == null or _inventory == null:
+		return
+	loot.attach_inventory(_inventory)
+	loot.loot_received.connect(_on_local_loot_received)
+	loot.loot_failed.connect(_hud.show_error)
+
+
+func _on_local_loot_received(items: Array, money: int) -> void:
+	for line in loot_messages(items, money):
+		_hud.add_log_message(line)
+
+
+## Log-Zeilen für erhaltene Beute (#38, Klartext; Item-Links folgen mit #114).
+static func loot_messages(items: Array, money: int) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	for item: Dictionary in items:
+		var count := int(item["count"])
+		lines.append("Ihr erhaltet Beute: %s%s" % [ItemInfo.display_name(StringName(item["id"])),
+				" ×%d" % count if count > 1 else ""])
+	if money > 0:
+		lines.append("Ihr erhaltet %s" % ItemInfo.money_text(money))
+	return lines
+
+
 ## Inventar des eigenen Charakters oder null (vor der eigenen Figur).
 func get_local_inventory() -> Inventory:
 	return _inventory
@@ -910,6 +957,12 @@ func _setup_dev_panel() -> void:
 	inventory_dev.name = "InventoryDev"
 	add_child(inventory_dev)
 	inventory_dev.setup(panel, self)
+
+	# Beute (#38): Verteilung simulieren, Inventar füllen.
+	var loot_dev := LootDevSection.new()
+	loot_dev.name = "LootDev"
+	add_child(loot_dev)
+	loot_dev.setup(panel, self)
 
 	var display := panel.add_section("Anzeige")
 	panel.add_toggle(display, "Platzhalter anzeigen", true, _set_placeholders_visible)

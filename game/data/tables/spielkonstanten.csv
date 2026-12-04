@@ -12,7 +12,7 @@ wiedereinstieg_leben;50;Leben in Prozent nach „Am Wiedereinstiegspunkt erschei
 wiedereinstieg_ressourcen;50;Mana und Energie in Prozent nach „Am Wiedereinstiegspunkt erscheinen“ (Wut und Chi 0)
 alle_tot_wartezeit;5;Sekunden, nach denen alle am Wiedereinstiegspunkt erscheinen, wenn alle Spieler einer Sitzung tot sind
 leiche_dauer;120;Sekunden, nach denen ein gestorbener Gegner verschwindet (#36: 2 min)
-leiche_dauer_nach_beute;30;Sekunden, nach denen die Leiche verschwindet, sobald ihre Beute genommen wurde (#36 angelegt, genutzt ab #38)
+leiche_dauer_nach_beute;30;Sekunden, nach denen die Leiche höchstens noch liegt, sobald alle Berechtigten ihre Beute vollständig genommen haben (#38)
 # Gegner erscheinen (#36)
 respawn_naehe_radius;15;Steht eine lebende Spielfigur näher als so viele Meter an der Stelle, verschiebt sich das Wiedererscheinen eines Gegners
 respawn_verschiebung_s;10;Sekunden, um die sich das Wiedererscheinen dann verschiebt (danach wird erneut geprüft)
@@ -127,3 +127,6 @@ ki_ziel_takt;0,2;Sekunden zwischen zwei Zielwahlen und Wegsuchen eines Gegners
 zuruecklaufen_kein_weg_s;10;Kann ein Gegner sein Ziel so viele Sekunden weder erreichen noch angreifen, läuft er zurück
 # Bosskampf (#82, #95)
 boss_beim_start_wiederholung_s;5;Schlägt eine Fähigkeit aus beim_start beim Phasenwechsel fehl (z. B. Wurzeln, Furcht), versucht der Boss sie so viele Sekunden lang in jedem Takt erneut, danach wird sie verworfen (Platzhalter)
+# Beute (#38)
+pluender_reichweite;5;Plündern (Rechtsklick, Taste F) geht bis zu dieser Entfernung in Metern zur Leiche (von Rand zu Rand)
+weltbeute_stufen_toleranz;2;Weltbeute wählt Ausrüstung mit Gegenstandsstufe = Gegnerstufe ± so viele Stufen

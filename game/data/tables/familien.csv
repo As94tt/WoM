@@ -1,8 +1,8 @@
-﻿# Gegnerfamilien (#36): für Talente, Fähigkeiten, Immunitäten und Familienbeute. Farbe = Graubox-Platzhalter der Kapsel (gegner.csv „farbe“ überschreibt sie).
-familie;name;farbe;notiz
-tier;Tier;#8a6d4b;Platzhalterfarbe
-humanoid;Humanoid;#7d8494;Platzhalterfarbe
-untoter;Untoter;#9aa391;Platzhalterfarbe
-elementar;Elementar;#6b8fa3;Platzhalterfarbe
-daemon;Dämon;#8f6273;Platzhalterfarbe
-riese;Riese;#8c8272;Platzhalterfarbe
+﻿# Gegnerfamilien (#36): für Talente, Fähigkeiten, Immunitäten und Familienbeute. Farbe = Graubox-Platzhalter der Kapsel (gegner.csv „farbe“ überschreibt sie). gibt_geld (#38): Gegner der Familie lassen Geld fallen.
+familie;name;farbe;gibt_geld;notiz
+tier;Tier;#8a6d4b;nein;Platzhalterfarbe
+humanoid;Humanoid;#7d8494;ja;Platzhalterfarbe
+untoter;Untoter;#9aa391;ja;Platzhalterfarbe
+elementar;Elementar;#6b8fa3;ja;Platzhalterfarbe
+daemon;Dämon;#8f6273;ja;Platzhalterfarbe
+riese;Riese;#8c8272;ja;Platzhalterfarbe
