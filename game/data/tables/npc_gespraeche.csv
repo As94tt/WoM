@@ -1,0 +1,8 @@
+﻿# Gesprächsbäume (#28): je Seite eine Zeile mit text, je Option eine Zeile mit option und ziel_seite (leer = zurück zur Startseite).
+npc;seite;text;option;ziel_seite;notiz
+dorfbewohnerin;start;;Was gibt es Neues im Dorf?;neuigkeiten;
+dorfbewohnerin;start;;Erzählt mir von Eurem Dorf.;dorf;
+dorfbewohnerin;neuigkeiten;Die Wölfe auf der Wiese werden immer frecher, {name}. Gestern haben sie wieder ein Schaf gerissen.;Und die Banditen?;banditen;
+dorfbewohnerin;neuigkeiten;;Danke für die Warnung.;;
+dorfbewohnerin;banditen;Sie lauern an der alten Straße hinter dem Wald. Ein {klasse} wie Ihr wird mit ihnen fertig, aber seht Euch trotzdem vor.;Ich werde aufpassen.;;
+dorfbewohnerin;dorf;Unser Dorf ist klein, aber der Brunnen gibt das beste Wasser im ganzen Tal. Und die Wachen passen gut auf uns auf.;Zurück.;;

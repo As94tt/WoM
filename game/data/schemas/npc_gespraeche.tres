@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="TableSchema" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tables/column_schema.gd" id="1_col"]
+[ext_resource type="Script" path="res://scripts/data/tables/table_schema.gd" id="2_tab"]
+
+[sub_resource type="Resource" id="Resource_npc"]
+script = ExtResource("1_col")
+name = "npc"
+type = 6
+required = true
+choices = PackedStringArray()
+ref_table = "npcs"
+ref_label = "NPC"
+description = "NPC, zu dessen Gespräch die Zeile gehört."
+
+[sub_resource type="Resource" id="Resource_seite"]
+script = ExtResource("1_col")
+name = "seite"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "Seite, zu der die Zeile gehört; „start“ = Begrüßungsseite (ihr Text kommt aus den Begrüßungen in npcs.csv)."
+
+[sub_resource type="Resource" id="Resource_text"]
+script = ExtResource("1_col")
+name = "text"
+choices = PackedStringArray()
+description = "Text der Seite; genau eine Zeile je Seite hat ihn (bei „start“ nur, wenn der NPC keine Begrüßungen hat). Platzhalter {name} und {klasse}."
+
+[sub_resource type="Resource" id="Resource_option"]
+script = ExtResource("1_col")
+name = "option"
+choices = PackedStringArray()
+description = "Klickbare Gesprächsoption auf dieser Seite; leer = die Zeile legt nur den Text fest. Platzhalter {name} und {klasse}."
+
+[sub_resource type="Resource" id="Resource_ziel"]
+script = ExtResource("1_col")
+name = "ziel_seite"
+type = 1
+choices = PackedStringArray()
+description = "Seite desselben NPCs, zu der die Option führt; leer = zurück zur Startseite."
+
+[resource]
+script = ExtResource("2_tab")
+table = "npc_gespraeche"
+title = "NPC-Gespräche"
+group = "NPCs"
+description = "Gesprächsbäume der NPCs mit der Rolle „einfach“ (#28): Seiten mit Text und Optionen, die zu weiteren Seiten führen, eine Zeile je Option. Geprüft wird, dass jede Seite genau einen Text hat, jedes Ziel existiert und jede Seite von „start“ aus erreichbar ist."
+order = 47
+columns = Array[ExtResource("1_col")]([SubResource("Resource_npc"), SubResource("Resource_seite"), SubResource("Resource_text"), SubResource("Resource_option"), SubResource("Resource_ziel")])

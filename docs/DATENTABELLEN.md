@@ -553,6 +553,29 @@ Eindeutig: `id`.
 | `im_kampf_wechselbar` | Ja/Nein |  | nein |  | Waffenplatz (#29): darf im Kampf gewechselt werden (ohne laufenden globalen Cooldown oder Zauber; startet den globalen Cooldown). Alle anderen Plätze sind im Kampf gesperrt. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
+### NPCs
+
+#### npcs.csv – NPCs
+
+Freundliche NPCs (#28), ein NPC pro Zeile. Rollen stehen in npc_rollen.csv, Gesprächsseiten in npc_gespraeche.csv. Platziert werden NPCs mit einem NpcSpawnPoint (npc_id) in der Gebietsszene.
+
+Eindeutig: `id`.
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `id` | ID | ja |  |  | ID des NPCs (z. B. „dorfbewohnerin“). Ein NpcSpawnPoint in der Gebietsszene setzt den NPC über diese ID. |
+| `name` | Text | ja |  |  | Anzeigename (Namensplakette, Zielrahmen, Dialog). |
+| `titel` | Text |  |  |  | Titel ohne spitze Klammern, z. B. „Dorfbewohnerin“; erscheint als „<Dorfbewohnerin>“ unter dem Namen. Leer = keiner. |
+| `gesinnung` | Auswahl |  | freundlich | `freundlich` | Gesinnung gegenüber Spielern. Vorerst nur „freundlich“ (nicht angreifbar, kein Tab-Ziel). |
+| `modell` | Text |  |  |  | Pfad zum 3D-Modell; leer = Platzhalter-Kapsel (vorerst immer Kapsel). |
+| `farbe` | Farbe | ja |  |  | Platzhalterfarbe der Kapsel als Hex-Code (anders als Spieler und Gegner). |
+| `groesse` | Kommazahl |  | 1 | 0,1 bis 10 | Größenfaktor des Modells. |
+| `begruessungen` | Liste (Text) |  |  |  | Begrüßungstexte, mit \| getrennt; beim Ansprechen wird einer zufällig gewählt. Platzhalter {name} und {klasse}. Leer = Text der Seite „start“ aus npc_gespraeche.csv. |
+| `reichweite` | Kommazahl |  |  | 0,5 bis 40 | Ansprechreichweite in Metern (Rand zu Rand); leer = Spielkonstante npc_reichweite. |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
+### Gegenstände
+
 #### ruestungsklassen.csv – Rüstungsklassen
 
 Rüstungsklassen der Ausrüstung (#29) in der Reihenfolge Stoff, Leder, Kette, Platte.
@@ -565,6 +588,25 @@ Eindeutig: `id`.
 | `name` | Text | ja |  |  | Anzeigename (Tooltip rechts neben dem Platz, z. B. „Platte“). |
 | `rang` | Ganzzahl | ja |  | ab 1 | Reihenfolge von leicht nach schwer. Wer eine Rüstungsklasse tragen darf, darf alle mit kleinerem Rang tragen. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
+### NPCs
+
+#### npc_rollen.csv – NPC-Rollen
+
+Rollen der NPCs (#28), eine Zeile pro NPC und Rolle. Ein NPC kann mehrere Rollen haben (z. B. Händler und Lehrer).
+
+Eindeutig: die Kombination `npc` + `rolle`.
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `npc` | Verweis | ja |  | NPC aus `npcs.csv` | NPC, der die Rolle hat. |
+| `rolle` | ID | ja |  |  | Rolle: „einfach“ (Gespräch); später „haendler“, „lehrer“, „questgeber“. Jede Rolle ist ein Skript, registriert in scripts/npc/npc_roles.gd (unbekannte Rollen meldet --daten-pruefen). |
+| `parameter` | ID |  |  |  | Verweis für die Rolle, z. B. Händler-ID (haendler.csv) oder Klassen-ID beim Lehrer; leer = keiner. |
+| `text` | Text |  |  |  | Rollenspezifischer Text, z. B. die Ablehnung eines Lehrers. Platzhalter {name} und {klasse}. |
+| `reihenfolge` | Ganzzahl |  | 1 |  | Reihenfolge der Rollen eines NPCs (kleiner zuerst): Die erste ist die Hauptrolle (Mauszeiger), der Dialog zeigt die Optionen in dieser Reihenfolge. |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
+### Gegenstände
 
 #### waffentypen.csv – Waffentypen
 
@@ -597,6 +639,25 @@ Zu jeder Ressource in `res://data/classes/` muss es eine Zeile geben (sobald dor
 | `beidhaendig` | Ja/Nein |  | nein |  | Darf zwei Einhandwaffen führen (Einhandwaffe in der Nebenhand). |
 | `zwei_zweihand` | Ja/Nein |  | nein |  | Vorgesehen für zwei Zweihandwaffen (Berserker); es gibt noch keine Regel dafür. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
+### NPCs
+
+#### npc_gespraeche.csv – NPC-Gespräche
+
+Gesprächsbäume der NPCs mit der Rolle „einfach“ (#28): Seiten mit Text und Optionen, die zu weiteren Seiten führen, eine Zeile je Option. Geprüft wird, dass jede Seite genau einen Text hat, jedes Ziel existiert und jede Seite von „start“ aus erreichbar ist.
+
+Eindeutig: keine Vorgabe (mehrere Zeilen mit gleichen Werten erlaubt).
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `npc` | Verweis | ja |  | NPC aus `npcs.csv` | NPC, zu dessen Gespräch die Zeile gehört. |
+| `seite` | ID | ja |  |  | Seite, zu der die Zeile gehört; „start“ = Begrüßungsseite (ihr Text kommt aus den Begrüßungen in npcs.csv). |
+| `text` | Text |  |  |  | Text der Seite; genau eine Zeile je Seite hat ihn (bei „start“ nur, wenn der NPC keine Begrüßungen hat). Platzhalter {name} und {klasse}. |
+| `option` | Text |  |  |  | Klickbare Gesprächsoption auf dieser Seite; leer = die Zeile legt nur den Text fest. Platzhalter {name} und {klasse}. |
+| `ziel_seite` | ID |  |  |  | Seite desselben NPCs, zu der die Option führt; leer = zurück zur Startseite. |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
+### Gegenstände
 
 #### slotzuordnung.csv – Slotzuordnung
 
