@@ -65,17 +65,20 @@ func has_loot_on(unit: Unit) -> bool:
 			and _lootable.has(unit.get_path())
 
 
-## Leichen mit eigener Beute, die es noch gibt.
+## Leichen mit eigener Beute, die es noch gibt. Einträge, deren Einheit
+## verschwunden ist, werden entfernt. Ist die Einheit auf einem Client noch
+## nicht als tot synchronisiert (die Nachricht des Hosts kann vor dem
+## Lebenspunkte-Abgleich ankommen), bleibt der Eintrag stehen.
 func get_lootable_corpses() -> Array[Unit]:
 	var result: Array[Unit] = []
 	if not is_inside_tree():
 		return result
 	for path: NodePath in _lootable.keys():
 		var unit := Unit.from_path(get_tree(), path)
-		if has_loot_on(unit):
-			result.append(unit)
-		else:
+		if unit == null or not is_instance_valid(unit):
 			_lootable.erase(path)
+		elif has_loot_on(unit):
+			result.append(unit)
 	return result
 
 

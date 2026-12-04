@@ -521,6 +521,24 @@ func test_glitzern_nur_bei_eigener_beute() -> void:
 	host.free()
 
 
+## Auf dem Client kann die Beute-Nachricht des Hosts vor dem Abgleich der
+## Lebenspunkte ankommen: der Eintrag darf dann nicht verloren gehen.
+func test_beute_vor_dem_tod_bleibt_erhalten() -> void:
+	var host := _player("1", &"warrior", Vector3(0, 0, 0))
+	var parts := _world([host] as Array[PlayerCharacter])
+	var world: FakeWorld = parts[0]
+	var manager: EnemySpawnManager = parts[2]
+	var wolf := _spawn(manager, world, &"wolf_jung", 2, Vector3(1, 0, 1))
+	var loot := host.get_loot()
+	loot._set_state(wolf.get_path(), true)
+	check(loot.get_lootable_corpses().is_empty(), "lebender Gegner ist noch keine Leiche")
+	check(loot.has_any_loot(), "Eintrag bleibt bis zum Tod erhalten")
+	_kill(wolf, null)
+	check_equal(loot.get_lootable_corpses().size(), 1, "nach dem Tod plünderbar")
+	world.free()
+	host.free()
+
+
 # --- Erfahrung -----------------------------------------------------------------
 
 func test_kill_erfahrung_nur_fuer_berechtigte() -> void:
