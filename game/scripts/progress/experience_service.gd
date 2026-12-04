@@ -57,10 +57,7 @@ func host_award_kill(victim: Unit, killer: Unit, force := false) -> Dictionary:
 	var result := {}
 	if not Network.is_host() or victim == null or (not force and not victim.gives_experience()):
 		return result
-	var player := killer as PlayerCharacter
-	if player == null:
-		return result
-	var members := members_near(victim, get_group_members(player))
+	var members := get_eligible(victim, killer)
 	if members.is_empty():
 		return result
 	var levels: Array[int] = []
@@ -75,6 +72,18 @@ func host_award_kill(victim: Unit, killer: Unit, force := false) -> Dictionary:
 		if added > 0:
 			result[members[i]] = added
 	return result
+
+
+## Berechtigte für den Tod von victim (Erfahrung und seit #38 Beute,
+## LootService): Der Töter muss eine Spielfigur sein; dann alle lebenden
+## Mitglieder seiner Gruppe im Umkreis gruppe_erfahrung_radius. Markieren
+## (#74) und Gruppen (#104) ersetzen nur diese Funktion.
+func get_eligible(victim: Unit, killer: Unit) -> Array[PlayerCharacter]:
+	var player := killer as PlayerCharacter
+	if player == null or victim == null:
+		var none: Array[PlayerCharacter] = []
+		return none
+	return members_near(victim, get_group_members(player))
 
 
 ## Gruppe des Spielers: vorerst alle Spielfiguren der Sitzung (siehe oben).

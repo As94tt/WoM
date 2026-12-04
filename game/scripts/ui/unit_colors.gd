@@ -77,6 +77,11 @@ static func difficulty_color(value: Difficulty) -> Color:
 	return _color(DIFFICULTY_KEYS.get(value, &"level_even"))
 
 
+## Glitzern einer Leiche mit eigener Beute (#38, LootSparkle), Platzhalter.
+static func loot_sparkle_color() -> Color:
+	return _color(&"loot_sparkle")
+
+
 static func _color(key: StringName) -> Color:
 	var theme := ThemeDB.get_project_theme()
 	if theme != null and theme.has_color(key, THEME_TYPE):

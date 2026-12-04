@@ -95,6 +95,10 @@ var net_motion: Array = []:
 ## #85 setzt niemand sie ein.
 var ability_ids := PackedStringArray()
 
+## Host (#38): Gebiet, in dem der Gegner erschienen ist (Spalte gebiet der
+## Spawngruppe), für die Gebietsbeute. Leer bei frei erzeugten Gegnern.
+var zone_id: StringName = &""
+
 var _row: TableRow = null
 ## Host: Zufall für das Ziehen der Fähigkeiten (#79).
 var _ability_rng := RandomNumberGenerator.new()

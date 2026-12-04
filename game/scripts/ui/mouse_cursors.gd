@@ -6,9 +6,10 @@ extends RefCounted
 ## werden nicht mit der UI skaliert: unter 1440 Bildschirmzeilen 32 px,
 ## ab 1440 Zeilen 48 px. Rein lokal.
 ##
-## Vorerst wird nur der Standardzeiger gesetzt; Angreifen, Sprechen, Händler,
-## Lehrer, Plündern, Interagieren und „nicht möglich“ liegen bereit und
-## kommen mit den Tickets, die diese Ziele einführen (#28, #36, #38).
+## Gesetzt werden der Standardzeiger und seit #38 „Plündern“ über Leichen mit
+## eigener Beute (PlayerInput); Angreifen, Sprechen, Händler,
+## Lehrer, Interagieren und „nicht möglich“ liegen bereit und
+## kommen mit den Tickets, die diese Ziele einführen (#28, #36).
 
 const THEME_TYPE := &"MouseCursor"
 
@@ -28,6 +29,14 @@ static func install(tree: SceneTree) -> void:
 
 static func _apply_standard(root: Window) -> void:
 	apply(&"standard", Input.CURSOR_ARROW, root)
+
+
+## Zeiger des Mauszeigers in der Spielwelt (#38): &"loot" über einer Leiche
+## mit eigener Beute, sonst &"standard". Ohne Fenster (headless) nichts.
+static func set_world_cursor(tree: SceneTree, shape: StringName) -> void:
+	if DisplayServer.get_name() == "headless" or tree == null:
+		return
+	apply(shape, Input.CURSOR_ARROW, tree.root)
 
 
 ## Zeiger shape (z. B. &"attack") für die Godot-Form cursor_shape setzen.
