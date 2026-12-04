@@ -6,7 +6,8 @@ extends VBoxContainer
 ## - Feindliche und neutrale Einheiten: Name (Farbe der Gesinnung), darunter
 ##   Stufe (Farbe des Stufenunterschieds) und Lebensbalken.
 ## - Freundliche Einheiten und Mitspieler: nur der Name (Mitspieler in
-##   Klassenfarbe, andere in der Farbe der Gesinnung).
+##   Klassenfarbe, andere in der Farbe der Gesinnung). Freundliche NPCs (#28)
+##   haben darunter ihren Titel („<Dorfbewohnerin>“) in derselben Farbe.
 ## - Das aktuelle Ziel bekommt einen hervorgehobenen Rahmen
 ##   (NameplateTargetPanel) und wird etwas größer gezeichnet.
 ## - Tank-Hinweis (#35): Ist die eigene Figur ein Tank (dreifache Bedrohung),
@@ -49,6 +50,12 @@ func update_from(p_unit: Unit, viewer: Unit, is_target: bool, show_plate: bool) 
 	var name_color := class_data.color if unit.is_player_unit() and class_data != null \
 			else UnitColors.reaction_color(reaction)
 	%NameLabel.add_theme_color_override("font_color", name_color)
+	# Titel freundlicher NPCs (#28) als zweite Zeile, z. B. „<Dorfbewohnerin>“.
+	var title := unit.get_unit_title() if unit is Npc and not hostile else ""
+	%TitleLabel.visible = title != ""
+	if title != "":
+		%TitleLabel.text = title
+		%TitleLabel.add_theme_color_override("font_color", name_color)
 	%HealthRow.visible = hostile
 	# Eigene Debuffs auf Feinden als kleine Symbole darüber (#32).
 	%Auras.set_unit(unit, viewer)

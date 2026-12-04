@@ -45,6 +45,14 @@ theme_type_variation = &"NameplateText"
 text = "Name"
 horizontal_alignment = 1
 
+[node name="TitleLabel" type="Label" parent="Plate/Column"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"NameplateText"
+text = "<Titel>"
+horizontal_alignment = 1
+
 [node name="HealthRow" type="HBoxContainer" parent="Plate/Column"]
 unique_name_in_owner = true
 layout_mode = 2
