@@ -130,3 +130,8 @@ boss_beim_start_wiederholung_s;5;Schlägt eine Fähigkeit aus beim_start beim Ph
 # Beute (#38)
 pluender_reichweite;5;Plündern (Rechtsklick, Taste F) geht bis zu dieser Entfernung in Metern zur Leiche (von Rand zu Rand)
 weltbeute_stufen_toleranz;2;Weltbeute wählt Ausrüstung mit Gegenstandsstufe = Gegnerstufe ± so viele Stufen
+# NPCs (#28)
+npc_reichweite;5;Ansprechen eines NPCs (Rechtsklick, Taste F) geht bis zu dieser Entfernung in Metern (von Rand zu Rand), je NPC überschreibbar (npcs.csv, Spalte reichweite)
+npc_schliessen_zusatz;3;Der NPC-Dialog schließt sich erst, wenn man so viele Meter weiter als die Ansprechreichweite entfernt ist (damit Wackeln ihn nicht schließt)
+npc_blickwinkel;120;Taste F spricht den nächsten NPC in Reichweite an, der in diesem Winkel in Grad vor der Figur steht (120 = ±60°)
+npc_leben;100;Leben freundlicher NPCs (Platzhalter, sie sind nicht angreifbar)

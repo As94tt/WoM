@@ -1,0 +1,87 @@
+[gd_resource type="Resource" script_class="TableSchema" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tables/column_schema.gd" id="1_col"]
+[ext_resource type="Script" path="res://scripts/data/tables/table_schema.gd" id="2_tab"]
+
+[sub_resource type="Resource" id="Resource_id"]
+script = ExtResource("1_col")
+name = "id"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "ID des NPCs (z. B. „dorfbewohnerin“). Ein NpcSpawnPoint in der Gebietsszene setzt den NPC über diese ID."
+
+[sub_resource type="Resource" id="Resource_name"]
+script = ExtResource("1_col")
+name = "name"
+required = true
+choices = PackedStringArray()
+description = "Anzeigename (Namensplakette, Zielrahmen, Dialog)."
+
+[sub_resource type="Resource" id="Resource_titel"]
+script = ExtResource("1_col")
+name = "titel"
+choices = PackedStringArray()
+description = "Titel ohne spitze Klammern, z. B. „Dorfbewohnerin“; erscheint als „<Dorfbewohnerin>“ unter dem Namen. Leer = keiner."
+
+[sub_resource type="Resource" id="Resource_gesinnung"]
+script = ExtResource("1_col")
+name = "gesinnung"
+type = 5
+default_value = "freundlich"
+choices = PackedStringArray("freundlich")
+description = "Gesinnung gegenüber Spielern. Vorerst nur „freundlich“ (nicht angreifbar, kein Tab-Ziel)."
+
+[sub_resource type="Resource" id="Resource_modell"]
+script = ExtResource("1_col")
+name = "modell"
+choices = PackedStringArray()
+description = "Pfad zum 3D-Modell; leer = Platzhalter-Kapsel (vorerst immer Kapsel)."
+
+[sub_resource type="Resource" id="Resource_farbe"]
+script = ExtResource("1_col")
+name = "farbe"
+type = 9
+required = true
+choices = PackedStringArray()
+description = "Platzhalterfarbe der Kapsel als Hex-Code (anders als Spieler und Gegner)."
+
+[sub_resource type="Resource" id="Resource_groesse"]
+script = ExtResource("1_col")
+name = "groesse"
+type = 3
+default_value = "1"
+has_min = true
+min_value = 0.1
+has_max = true
+max_value = 10.0
+choices = PackedStringArray()
+description = "Größenfaktor des Modells."
+
+[sub_resource type="Resource" id="Resource_begruessungen"]
+script = ExtResource("1_col")
+name = "begruessungen"
+type = 7
+choices = PackedStringArray()
+description = "Begrüßungstexte, mit | getrennt; beim Ansprechen wird einer zufällig gewählt. Platzhalter {name} und {klasse}. Leer = Text der Seite „start“ aus npc_gespraeche.csv."
+
+[sub_resource type="Resource" id="Resource_reichweite"]
+script = ExtResource("1_col")
+name = "reichweite"
+type = 3
+has_min = true
+min_value = 0.5
+has_max = true
+max_value = 40.0
+choices = PackedStringArray()
+description = "Ansprechreichweite in Metern (Rand zu Rand); leer = Spielkonstante npc_reichweite."
+
+[resource]
+script = ExtResource("2_tab")
+table = "npcs"
+title = "NPCs"
+group = "NPCs"
+description = "Freundliche NPCs (#28), ein NPC pro Zeile. Rollen stehen in npc_rollen.csv, Gesprächsseiten in npc_gespraeche.csv. Platziert werden NPCs mit einem NpcSpawnPoint (npc_id) in der Gebietsszene."
+key_columns = PackedStringArray("id")
+order = 45
+columns = Array[ExtResource("1_col")]([SubResource("Resource_id"), SubResource("Resource_name"), SubResource("Resource_titel"), SubResource("Resource_gesinnung"), SubResource("Resource_modell"), SubResource("Resource_farbe"), SubResource("Resource_groesse"), SubResource("Resource_begruessungen"), SubResource("Resource_reichweite")])

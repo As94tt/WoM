@@ -9,6 +9,7 @@ extends Node
 ##   Data.konstante("gcd")                – Zahl aus spielkonstanten.csv
 ##   Data.faehigkeitswert("feuerball", "werte.radius")
 ##   Data.voelker() / Data.volk(&"human") – Völker als RaceData
+##   Data.npc(&"dorfbewohnerin"), Data.npc_rollen(id), Data.npc_seiten(id) – NPCs (#28)
 ##
 ## Startparameter (ohne Spielstart, z. B. für Agenten und automatische Prüfungen):
 ##   --daten-pruefen   lädt und prüft alle Tabellen, gibt die Fehler aus und
@@ -340,6 +341,38 @@ func gegenstandstyp(id: StringName) -> TableRow:
 ## Alle Waren eines Händlers.
 func haendler(id: StringName) -> Array[TableRow]:
 	return rows_where("haendler", "haendler", id)
+
+
+## NPC (#28) aus npcs.csv oder null.
+func npc(id: StringName) -> TableRow:
+	return row("npcs", id)
+
+
+## Alle NPCs in Tabellenreihenfolge (#28).
+func npcs() -> Array[TableRow]:
+	var result: Array[TableRow] = []
+	result.assign(rows("npcs"))
+	return result
+
+
+## Rollen eines NPCs (#28) aus npc_rollen.csv, sortiert nach reihenfolge
+## (bei Gleichstand in Tabellenreihenfolge). Die erste ist die Hauptrolle.
+func npc_rollen(id: StringName) -> Array[TableRow]:
+	var found := rows_where("npc_rollen", "npc", id)
+	var indexed: Array = []
+	for i in found.size():
+		indexed.append([int(found[i].get_value("reihenfolge", 1)), i, found[i]])
+	indexed.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	var result: Array[TableRow] = []
+	for entry: Array in indexed:
+		result.append(entry[2])
+	return result
+
+
+## Gesprächszeilen eines NPCs (#28) aus npc_gespraeche.csv in
+## Tabellenreihenfolge (NpcConversation baut daraus die Seiten).
+func npc_seiten(id: StringName) -> Array[TableRow]:
+	return rows_where("npc_gespraeche", "npc", id)
 
 
 func klassenwachstum(klasse: StringName, stufe: int) -> TableRow:

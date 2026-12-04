@@ -73,6 +73,11 @@ extends Control
 ## (LevelUpBanner, show_level_up; Klick auf einen Hinweis öffnet Zauberbuch
 ## bzw. Talente) und „+120 EP“ über der eigenen Figur (show_floating_text).
 ##
+## NPC-Dialog (#28): Fenster „npc_dialog“ ganz links in LeftWindows (ohne
+## Menüleisten-Button und Taste) mit NpcDialog als Inhalt; setup_interaction()
+## verbindet es mit PlayerInteraction der eigenen Figur. Esc schließt es wie
+## alle Fenster und beendet damit das Gespräch.
+##
 ## Eingabe: Tastenkürzel laufen über _unhandled_input, damit ein Textfeld mit
 ## Fokus (später der Chat) sie zuerst bekommt; zusätzlich sind sie gesperrt,
 ## solange ein Textfeld den Fokus hat oder hotkeys_enabled false ist. Solange
@@ -98,6 +103,9 @@ const PLAYER_LIST_ACTION := &"player_list"
 ## Boss-Stapel (#75).
 const ERROR_MESSAGES_TOP := 96.0
 const ERROR_MESSAGES_GAP := 8.0
+## NPC-Dialog (#28): Fenster und Inhalt.
+const NPC_DIALOG_WINDOW := &"npc_dialog"
+const NPC_DIALOG_SCENE := preload("res://scenes/ui/hud/npc_dialog.tscn")
 
 ## Tastenkürzel des HUD an- oder abschalten (z. B. später für den Chat).
 var hotkeys_enabled := true
@@ -109,6 +117,9 @@ var _targeting: Targeting = null
 var _player: PlayerCharacter = null
 ## Inventar des eigenen Charakters (#18), null bis setup_inventory.
 var _inventory: Inventory = null
+## NPC-Dialog (#28) und Ansprechen der eigenen Figur.
+var _npc_dialog: NpcDialog = null
+var _interaction: PlayerInteraction = null
 
 @onready var _game_menu: GameMenu = %GameMenu
 @onready var _action_bar_1: ActionBar = %ActionBar1
@@ -117,7 +128,7 @@ var _inventory: Inventory = null
 
 
 func _ready() -> void:
-	for window: HudWindow in [%CharacterWindow, %SpellbookWindow, %TalentWindow,
+	for window: HudWindow in [%NpcDialogWindow, %CharacterWindow, %SpellbookWindow, %TalentWindow,
 			%MapWindow, %BagWindow]:
 		_windows[window.window_id] = window
 		window.visible = false
@@ -144,7 +155,38 @@ func _ready() -> void:
 	boss_bars.right_neighbor = %PlayerAuras
 	boss_bars.stack_changed.connect(_place_error_messages, CONNECT_DEFERRED)
 	boss_bars.visibility_changed.connect(_place_error_messages, CONNECT_DEFERRED)
+	# NPC-Dialog (#28): Inhalt einsetzen; geöffnet wird er nur über setup_interaction.
+	_npc_dialog = NPC_DIALOG_SCENE.instantiate()
+	%NpcDialogWindow.set_content(_npc_dialog)
+	_npc_dialog.close_requested.connect(close_window.bind(NPC_DIALOG_WINDOW))
+	window_toggled.connect(_on_window_toggled)
 	_update_layout()
+
+
+## Eigene Figur ist da (#28): NPC-Dialog mit dem Ansprechen (PlayerInteraction)
+## verbinden. Die Zusage des Hosts öffnet das Fenster (Titel = Name des NPCs),
+## Schließen des Fensters (X, Esc, „Auf Wiedersehen.“, Karte) beendet das
+## Gespräch; „Außer Reichweite.“ erscheint oben in der Mitte.
+func setup_interaction(interaction: PlayerInteraction, player: PlayerCharacter) -> void:
+	_interaction = interaction
+	interaction.interact_failed.connect(show_error)
+	interaction.dialog_opened.connect(func(npc: Npc) -> void:
+		var window := get_hud_window(NPC_DIALOG_WINDOW)
+		window.title = npc.get_unit_name()
+		_npc_dialog.show_npc(npc, player)
+		open_window(NPC_DIALOG_WINDOW))
+	interaction.dialog_closed.connect(func(_npc: Npc) -> void: close_window(NPC_DIALOG_WINDOW))
+
+
+## Inhalt des NPC-Dialogs (#28).
+func get_npc_dialog() -> NpcDialog:
+	return _npc_dialog
+
+
+func _on_window_toggled(window_id: StringName, is_open: bool) -> void:
+	if window_id == NPC_DIALOG_WINDOW and not is_open and _interaction != null \
+			and is_instance_valid(_interaction) and _interaction.is_talking():
+		_interaction.close_dialog()
 
 
 ## Taschenplätze der Taschenleiste (#18), Reihenfolge wie in der Leiste.

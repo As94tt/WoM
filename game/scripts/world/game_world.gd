@@ -90,6 +90,11 @@ extends Node3D
 ##   Gegner (enemy.tscn) liegen unter %Units, der UnitSpawner überträgt sie.
 ##   Abschnitt „Gegner“ im Entwickler-Panel (EnemyDevSection).
 ##
+## - NPCs (#28): Kindknoten „NpcSpawns“ (NpcSpawnManager) erzeugt auf dem Host
+##   die freundlichen NPCs an den NpcSpawnPoints der Gebiete (npc.tscn unter
+##   %Units, UnitSpawner). Für die eigene Figur verbindet Hud.setup_interaction
+##   das Ansprechen (PlayerInteraction) mit dem NPC-Dialog.
+##
 ## Multiplayer (#30): Alle Spieler laden dieselbe Szene; Gelände, Wald und
 ## Berge entstehen auf jeder Instanz gleich aus denselben Daten. Die
 ## Verbindung baut vorher der Autoload „Network“ auf. Ist die Welt geladen,
@@ -157,6 +162,8 @@ var _experience_service: ExperienceService = null
 var _loot_service: LootService = null
 ## Gegner der Spawnbereiche (#36).
 var _enemy_spawns: EnemySpawnManager = null
+## Freundliche NPCs der Gebiete (#28).
+var _npc_spawns: NpcSpawnManager = null
 ## Inventar des eigenen Charakters (#18).
 var _inventory: Inventory = null
 var _inventory_saver: InventorySaver = null
@@ -183,6 +190,7 @@ func _ready() -> void:
 	_spawner.add_spawnable_scene(PLAYER_SCENE.resource_path)
 	_unit_spawner.add_spawnable_scene(DUMMY_SCENE.resource_path)
 	_unit_spawner.add_spawnable_scene(ENEMY_SCENE.resource_path)
+	_unit_spawner.add_spawnable_scene(NpcSpawnManager.NPC_SCENE.resource_path)
 	for scene_path in EFFECT_SCENES:
 		_effect_spawner.add_spawnable_scene(scene_path)
 	_players.child_entered_tree.connect(_on_player_node_added)
@@ -203,6 +211,10 @@ func _ready() -> void:
 	_enemy_spawns = EnemySpawnManager.new()
 	add_child(_enemy_spawns)
 	_enemy_spawns.setup(_units)
+	# Freundliche NPCs (#28): erzeugt der Host an den NpcSpawnPoints.
+	_npc_spawns = NpcSpawnManager.new()
+	add_child(_npc_spawns)
+	_npc_spawns.setup(_units)
 	Network.player_entered_world.connect(_on_player_entered_world)
 	Network.player_left_world.connect(_on_player_left_world)
 	Network.players_changed.connect(_on_players_changed)
@@ -218,6 +230,7 @@ func _ready() -> void:
 	_bake_navigation.call_deferred()
 	if multiplayer.is_server():
 		_spawn_units()
+		_npc_spawns.spawn_all()
 	# Host bzw. offline: eigene Figur entsteht sofort; Client: Host erzeugt sie.
 	Network.notify_world_ready()
 
@@ -453,6 +466,9 @@ func _on_player_ready(player: PlayerCharacter) -> void:
 		_setup_loot(player)
 		# Spieler- und Zielrahmen, Namensplaketten, Esc hebt das Ziel auf (#31).
 		_hud.setup_local_player(player)
+		# NPCs ansprechen (#28): Dialog und Meldungen im HUD.
+		if player.get_interaction() != null:
+			_hud.setup_interaction(player.get_interaction(), player)
 		_connect_unit_dev(player)
 	elif player.get_experience() != null:
 		# Aufstieg eines Mitspielers (#27) im Log; den Effekt spielt die Figur selbst.

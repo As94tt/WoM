@@ -14,6 +14,7 @@
 [ext_resource type="Script" path="res://scripts/progress/player_experience.gd" id="exp_experience"]
 [ext_resource type="Script" path="res://scripts/items/player_equipment.gd" id="eqp_equipment"]
 [ext_resource type="Script" path="res://scripts/loot/player_loot.gd" id="lot_loot"]
+[ext_resource type="Script" path="res://scripts/npc/player_interaction.gd" id="npc_interaction"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.4
@@ -236,3 +237,6 @@ script = ExtResource("eqp_equipment")
 
 [node name="Loot" type="Node" parent="."]
 script = ExtResource("lot_loot")
+
+[node name="Interaction" type="Node" parent="."]
+script = ExtResource("npc_interaction")

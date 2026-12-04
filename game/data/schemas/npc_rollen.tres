@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="TableSchema" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tables/column_schema.gd" id="1_col"]
+[ext_resource type="Script" path="res://scripts/data/tables/table_schema.gd" id="2_tab"]
+
+[sub_resource type="Resource" id="Resource_npc"]
+script = ExtResource("1_col")
+name = "npc"
+type = 6
+required = true
+choices = PackedStringArray()
+ref_table = "npcs"
+ref_label = "NPC"
+description = "NPC, der die Rolle hat."
+
+[sub_resource type="Resource" id="Resource_rolle"]
+script = ExtResource("1_col")
+name = "rolle"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "Rolle: „einfach“ (Gespräch); später „haendler“, „lehrer“, „questgeber“. Jede Rolle ist ein Skript, registriert in scripts/npc/npc_roles.gd (unbekannte Rollen meldet --daten-pruefen)."
+
+[sub_resource type="Resource" id="Resource_parameter"]
+script = ExtResource("1_col")
+name = "parameter"
+type = 1
+choices = PackedStringArray()
+description = "Verweis für die Rolle, z. B. Händler-ID (haendler.csv) oder Klassen-ID beim Lehrer; leer = keiner."
+
+[sub_resource type="Resource" id="Resource_text"]
+script = ExtResource("1_col")
+name = "text"
+choices = PackedStringArray()
+description = "Rollenspezifischer Text, z. B. die Ablehnung eines Lehrers. Platzhalter {name} und {klasse}."
+
+[sub_resource type="Resource" id="Resource_reihenfolge"]
+script = ExtResource("1_col")
+name = "reihenfolge"
+type = 2
+default_value = "1"
+choices = PackedStringArray()
+description = "Reihenfolge der Rollen eines NPCs (kleiner zuerst): Die erste ist die Hauptrolle (Mauszeiger), der Dialog zeigt die Optionen in dieser Reihenfolge."
+
+[resource]
+script = ExtResource("2_tab")
+table = "npc_rollen"
+title = "NPC-Rollen"
+group = "NPCs"
+description = "Rollen der NPCs (#28), eine Zeile pro NPC und Rolle. Ein NPC kann mehrere Rollen haben (z. B. Händler und Lehrer)."
+key_columns = PackedStringArray("npc", "rolle")
+order = 46
+columns = Array[ExtResource("1_col")]([SubResource("Resource_npc"), SubResource("Resource_rolle"), SubResource("Resource_parameter"), SubResource("Resource_text"), SubResource("Resource_reihenfolge")])
