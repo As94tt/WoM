@@ -212,6 +212,23 @@ extends Node
 ##                                        Client, dann der Host (Leichenzeit
 ##                                        danach höchstens 30 s). Beide geben
 ##                                        Beute, Glitzern und Inventar aus („Probe:“)
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-npc
+##                                        NPCs (#28) im Startdorf: Dorfbewohnerin
+##                                        mit Titel auf der Plakette und Mauszeiger
+##                                        „Sprechen“ (als Bild eingeblendet, der
+##                                        echte Zeiger fehlt im Foto), „Außer
+##                                        Reichweite.“, Dialog mit Antworten, zweite
+##                                        Seite mit {name}, dritte mit {klasse}.
+##                                        Dateien npc_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-npc-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-npc-probe
+##                                        Zwei-Instanzen-Probe (#28): Beide stehen
+##                                        bei der Dorfbewohnerin; erst spricht der
+##                                        Host, dann der Client sie an (sie dreht
+##                                        sich zu ihm), der Client geht außer
+##                                        Reichweite (Dialog schließt, Meldung beim
+##                                        erneuten Ansprechen). Beide geben Dialog,
+##                                        Blickrichtung und Gesprächsliste aus („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -247,6 +264,8 @@ const ARG_FRAME := "--ui-screenshots-zielrahmen"
 const ARG_FRAME_PROBE := "--ui-screenshots-zielrahmen-probe"
 const ARG_LOOT := "--ui-screenshots-beute"
 const ARG_LOOT_PROBE := "--ui-screenshots-beute-probe"
+const ARG_NPC := "--ui-screenshots-npc"
+const ARG_NPC_PROBE := "--ui-screenshots-npc-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -290,6 +309,8 @@ var _frame_tour := false
 var _frame_probe := false
 var _loot_tour := false
 var _loot_probe := false
+var _npc_tour := false
+var _npc_probe := false
 var _is_client := false
 
 
@@ -331,6 +352,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var frame_probe := false
 	var loot := false
 	var loot_probe := false
+	var npc := false
+	var npc_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -395,6 +418,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			loot = true
 		elif arg == ARG_LOOT_PROBE:
 			loot_probe = true
+		elif arg == ARG_NPC:
+			npc = true
+		elif arg == ARG_NPC_PROBE:
+			npc_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -433,6 +460,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._frame_probe = frame_probe and (hud or join)
 	node._loot_tour = hud and loot
 	node._loot_probe = loot_probe and (hud or join)
+	node._npc_tour = hud and npc
+	node._npc_probe = npc_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -440,7 +469,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _loot_probe:
+	if _npc_probe:
+		if _is_client:
+			_run_npc_probe_client()
+		else:
+			_run_npc_probe_host()
+	elif _npc_tour:
+		_run_npc_tour()
+	elif _loot_probe:
 		if _is_client:
 			_run_loot_probe_client()
 		else:
@@ -4608,4 +4644,298 @@ func _run_loot_probe_client() -> void:
 	await _wait(6.0)
 	_loot_log("Client nach dem Host", world, corpse if is_instance_valid(corpse) else null)
 	await _shot(_loot_name("client_3_nach_host"))
+	get_tree().quit()
+
+
+# --- NPCs (#28) --------------------------------------------------------------------
+
+## Dateiname mit Fenstergröße: npc_1280x720_<label>.
+func _npc_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "npc_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Den NPC npc_id suchen; wartet bis zu limit Sekunden (Clients bekommen ihn
+## vom Host über den UnitSpawner).
+func _npc_find(npc_id: StringName, limit := 20.0) -> Npc:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		for node in get_tree().get_nodes_in_group(Unit.GROUP):
+			var npc := node as Npc
+			if npc != null and npc.npc_id == npc_id and npc.is_inside_tree():
+				return npc
+		await _wait(0.2)
+	return null
+
+
+## Waagerechte Blickrichtung des NPCs (Modelle blicken nach -Z).
+func _npc_forward(npc: Npc) -> Vector3:
+	var forward := -npc.global_basis.z
+	forward.y = 0.0
+	return forward.normalized() if forward.length() > 0.01 else Vector3.FORWARD
+
+
+## Eigene Figur vor den NPC stellen (side: 1 rechts, -1 links, 0 genau davor),
+## mit Blick auf ihn. look_shift > 0 blickt etwas links am NPC vorbei, damit
+## die eigene Figur ihn im Bild nicht verdeckt.
+func _npc_place(world: Node, npc: Npc, distance: float, side: float, look_shift := 0.0) -> void:
+	var forward := _npc_forward(npc)
+	var right := forward.cross(Vector3.UP)
+	var offset := (forward * (1.0 - absf(side)) + right * side).normalized() * distance
+	var at := npc.global_position + offset
+	at.y = npc.global_position.y
+	var view := (npc.global_position - at).normalized()
+	_ai_place(world, at, npc.global_position - view.cross(Vector3.UP) * look_shift)
+
+
+## Bildschirmposition des NPCs (Brusthöhe).
+func _npc_screen(npc: Npc) -> Vector2:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return Vector2.ZERO
+	return camera.unproject_position(npc.global_position + Vector3.UP * 1.0)
+
+
+## Maus auf den NPC. Der echte Mauszeiger fehlt im Viewport-Bild; deshalb
+## zeigt ein Bild aus dem Theme (MouseCursor/<form>_32 bzw. _48) an der
+## Mausposition, welcher Zeiger gerade gesetzt ist. Nur dieses Werkzeug.
+func _npc_mouse_on(npc: Npc, input: PlayerInput) -> void:
+	var at := _npc_screen(npc)
+	get_viewport().warp_mouse(at)
+	for i in 4:
+		await get_tree().process_frame
+	# Ohne Fokus (zweites Fenster) kommt die Mausbewegung nicht immer an; dann
+	# zeigt das Bild den Zeiger, den PlayerInput für den NPC setzen würde.
+	var shape := input.get_world_cursor()
+	if shape == &"standard":
+		shape = input.cursor_for(npc)
+		print("Probe: Zeiger aus cursor_for (Fenster ohne Fokus): %s" % shape)
+	_npc_cursor_overlay(shape, at)
+
+
+func _npc_cursor_overlay(shape: StringName, at: Vector2) -> void:
+	var layer := get_tree().root.get_node_or_null(^"NpcZeigerFoto") as CanvasLayer
+	if layer == null:
+		layer = CanvasLayer.new()
+		layer.name = "NpcZeigerFoto"
+		layer.layer = 128
+		get_tree().root.add_child(layer)
+		var new_rect := TextureRect.new()
+		new_rect.name = "Zeiger"
+		new_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(new_rect)
+	var rect := layer.get_node(^"Zeiger") as TextureRect
+	var theme := ThemeDB.get_project_theme()
+	var large := get_tree().root.size.y >= theme.get_constant(&"large_from_height", MouseCursors.THEME_TYPE)
+	var suffix := "_48" if large else "_32"
+	var icon_name := StringName(String(shape) + suffix)
+	if not theme.has_icon(icon_name, MouseCursors.THEME_TYPE):
+		layer.visible = false
+		return
+	var hotspot := float(theme.get_constant(StringName("hotspot" + suffix), MouseCursors.THEME_TYPE))
+	rect.texture = theme.get_icon(icon_name, MouseCursors.THEME_TYPE)
+	rect.position = at - Vector2(hotspot, hotspot)
+	layer.visible = true
+
+
+func _npc_cursor_hide() -> void:
+	var layer := get_tree().root.get_node_or_null(^"NpcZeigerFoto") as CanvasLayer
+	if layer != null:
+		layer.visible = false
+
+
+## Stand von NPC und eigenem Dialog im Log („Probe:“).
+func _npc_log(label: String, world: Node, npc: Npc) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	var interaction := player.get_interaction()
+	var hud: Hud = world.get_hud()
+	var dialog := hud.get_npc_dialog()
+	var dialog_text := ""
+	if interaction.is_talking():
+		dialog_text = " · Dialog „%s“ Seite %s, Antworten [%s]" % [dialog.get_title_text(), dialog.get_page(),
+				" | ".join(dialog.get_button_texts())]
+	var host_side := ""
+	if Network.is_host():
+		host_side = " · Host: Gesprächspartner %s, Blick zu Peer %d, beschäftigt %s" % [npc.get_talker_peers(),
+				npc.get_face_peer(), npc.busy]
+	print("Probe: %s – Peer %d, Abstand %.1f m, NPC-Drehung %.0f°, Dialog %s%s%s" % [label,
+			Network.get_local_peer_id(), player.global_position.distance_to(npc.global_position),
+			rad_to_deg(npc.rotation.y), "offen" if interaction.is_talking() else "zu", dialog_text, host_side])
+
+
+## Eigene Meldungen der Interaktion auch in der Konsole ausgeben.
+func _npc_watch(player: PlayerCharacter) -> void:
+	var interaction := player.get_interaction()
+	interaction.interact_failed.connect(func(message: String) -> void:
+		print("Probe: Meldung „%s“" % message))
+	interaction.dialog_opened.connect(func(npc: Npc) -> void:
+		print("Probe: Dialog geöffnet mit %s" % npc.get_unit_name()))
+	interaction.dialog_closed.connect(func(_npc: Npc) -> void:
+		print("Probe: Dialog geschlossen"))
+
+
+## Wie ein Rechtsklick auf den NPC (über PlayerInput).
+func _npc_right_click(player: PlayerCharacter, npc: Npc) -> bool:
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	var at := _npc_screen(npc)
+	var hit: bool = input._try_talk_at(at)
+	print("Probe: Rechtsklick auf %s bei %s – %s" % [npc.get_unit_name(), at,
+			"getroffen" if hit else "nicht getroffen"])
+	return hit
+
+
+## Bildschirmfoto-Tour (#28): Plakette mit Titel und Zeiger „Sprechen“,
+## „Außer Reichweite.“, Dialog mit Antworten und Platzhaltern, Verabschieden.
+func _run_npc_tour() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var npc := await _npc_find(&"dorfbewohnerin")
+	if npc == null:
+		push_error("UiScreenshots: NPC dorfbewohnerin nicht gefunden")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	_npc_watch(player)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 28
+	hud.get_npc_dialog().set_rng(rng)
+	# 1. Aus 9 m: Plakette mit Name und Titel, Zeiger „Sprechen“ über dem NPC.
+	_npc_place(world, npc, 9.0, 0.0)
+	await _bar_alive(players, 3.0)
+	hud.get_level_up_banner().visible = false
+	await _npc_mouse_on(npc, input)
+	print("Probe: Zeiger über dem NPC: %s" % input.get_world_cursor())
+	_npc_log("Tour 9 m vor dem NPC", world, npc)
+	await _shot(_npc_name("1_plakette_titel_zeiger"))
+	# 2. Rechtsklick aus 9 m: „Außer Reichweite.“
+	_npc_right_click(player, npc)
+	await _bar_alive(players, 0.3)
+	_npc_log("Tour Rechtsklick aus 9 m", world, npc)
+	await _shot(_npc_name("2_ausser_reichweite"))
+	# 3. Von der Seite nah heran: Dialog auf der Startseite, NPC dreht sich.
+	_npc_cursor_hide()
+	_npc_place(world, npc, 4.0, 0.8, 1.6)
+	await _bar_alive(players, 2.5)
+	_npc_right_click(player, npc)
+	await _bar_alive(players, 1.0)
+	_bar_mouse()
+	_npc_log("Tour Dialog Startseite", world, npc)
+	await _shot(_npc_name("3_dialog_start"))
+	# 4. Antwort mit {name} im Text.
+	hud.get_npc_dialog().choose_text("Was gibt es Neues im Dorf?")
+	await _bar_alive(players, 0.3)
+	_npc_log("Tour Seite Neuigkeiten", world, npc)
+	await _shot(_npc_name("4_neuigkeiten"))
+	# 5. Antwort mit {klasse} im Text.
+	hud.get_npc_dialog().choose_text("Und die Banditen?")
+	await _bar_alive(players, 0.3)
+	_npc_log("Tour Seite Banditen", world, npc)
+	await _shot(_npc_name("5_banditen"))
+	# 6. „Auf Wiedersehen.“ schließt; der NPC dreht sich zurück.
+	hud.get_npc_dialog().choose_text(NpcDialog.GOODBYE_TEXT)
+	await _bar_alive(players, 1.5)
+	_npc_log("Tour verabschiedet", world, npc)
+	await _shot(_npc_name("6_verabschiedet"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#28), Host: spricht die Dorfbewohnerin an, sobald der
+## Client da ist; danach spricht der Client sie an und sie dreht sich zu ihm.
+## Gibt den Stand aus, bis der Client außer Reichweite ist.
+func _run_npc_probe_host() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var npc := await _npc_find(&"dorfbewohnerin")
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = world.get_all_players()
+	_npc_watch(player)
+	_npc_place(world, npc, 4.0, 0.8, 1.6)
+	await _bar_alive(players, 3.0)
+	hud.get_level_up_banner().visible = false
+	_npc_right_click(player, npc)
+	await _bar_alive(players, 1.0)
+	_bar_mouse()
+	_npc_log("Host spricht", world, npc)
+	await _shot(_npc_name("host_1_dialog"))
+	# Warten, bis der Client ebenfalls spricht (zwei Gesprächspartner).
+	var start := Time.get_ticks_msec()
+	while npc.get_talker_peers().size() < 2 and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 1.0)
+	_npc_log("Host, Client spricht auch", world, npc)
+	await _shot(_npc_name("host_2_npc_dreht_zum_client"))
+	# Warten, bis der Client gegangen ist (nur noch der Host im Gespräch).
+	start = Time.get_ticks_msec()
+	while npc.get_talker_peers().size() > 1 and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 1.0)
+	_npc_log("Host, Client außer Reichweite", world, npc)
+	await _shot(_npc_name("host_3_client_gegangen"))
+	await _bar_alive(players, 8.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#28), Client: wartet auf den NPC, spricht ihn nach
+## dem Host an, geht dann weg (Dialog schließt) und erhält beim erneuten
+## Rechtsklick „Außer Reichweite.“.
+func _run_npc_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var npc := await _npc_find(&"dorfbewohnerin")
+	if npc == null:
+		print("Probe: Client sieht keinen NPC")
+		await _shot(_npc_name("client_0_ohne_npc"))
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	_npc_watch(player)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 28
+	hud.get_npc_dialog().set_rng(rng)
+	_npc_place(world, npc, 4.0, -0.8, 1.6)
+	await _wait(6.0)
+	hud.get_level_up_banner().visible = false
+	await _npc_mouse_on(npc, input)
+	print("Probe: Client-Zeiger über dem NPC: %s" % input.get_world_cursor())
+	_npc_log("Client vor dem NPC (Host spricht)", world, npc)
+	await _shot(_npc_name("client_1_npc_zum_host"))
+	_npc_cursor_hide()
+	_npc_right_click(player, npc)
+	await _wait(1.5)
+	_bar_mouse()
+	_npc_log("Client spricht", world, npc)
+	await _shot(_npc_name("client_2_dialog_npc_dreht"))
+	hud.get_npc_dialog().choose_text("Erzählt mir von Eurem Dorf.")
+	await _wait(0.5)
+	await _shot(_npc_name("client_3_seite_dorf"))
+	# Weggehen: ab 8 m schließt der Dialog von selbst.
+	_npc_place(world, npc, 10.0, -0.3)
+	await _wait(1.5)
+	_npc_log("Client 10 m entfernt", world, npc)
+	await _shot(_npc_name("client_4_weg_dialog_zu"))
+	_npc_right_click(player, npc)
+	await _wait(0.3)
+	_npc_log("Client Rechtsklick aus 10 m", world, npc)
+	await _shot(_npc_name("client_5_ausser_reichweite"))
+	await _wait(3.0)
 	get_tree().quit()
