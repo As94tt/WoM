@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/quest_tracker.gd" id="1_tracker"]
+
+[node name="QuestTracker" type="VBoxContainer"]
+visible = false
+custom_minimum_size = Vector2(300, 0)
+size_flags_horizontal = 8
+mouse_filter = 2
+theme_type_variation = &"ButtonList"
+script = ExtResource("1_tracker")

@@ -19,10 +19,12 @@
 [ext_resource type="Script" path="res://scripts/ui/experience_bar.gd" id="17_xpbar"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud/level_up_banner.tscn" id="18_levelup"]
 [ext_resource type="Script" path="res://scripts/ui/boss_bar_stack.gd" id="19_bossbars"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud/quest_tracker.tscn" id="20_tracker"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_character.png" id="30_mchar"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_spellbook.png" id="31_mbook"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_talents.png" id="32_mtal"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_map.png" id="33_mmap"]
+[ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_quests.png" id="36_mquest"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_game.png" id="34_mgame"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/bag_backpack.png" id="35_pack"]
 
@@ -118,6 +120,10 @@ alignment = 2
 script = ExtResource("12_auras")
 filter = 1
 
+[node name="QuestTracker" parent="SafeArea/Layout/PlayerAuras" instance=ExtResource("20_tracker")]
+unique_name_in_owner = true
+layout_mode = 2
+
 [node name="BossBars" type="VBoxContainer" parent="SafeArea/Layout"]
 unique_name_in_owner = true
 visible = false
@@ -183,6 +189,16 @@ custom_minimum_size = Vector2(760, 560)
 window_id = &"talents"
 title = "Talente"
 toggle_action = &"toggle_talents"
+shared_place = &"center"
+
+[node name="QuestLogWindow" parent="SafeArea/Layout/WindowRow/CenterArea" instance=ExtResource("3_window")]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(640, 520)
+window_id = &"questlog"
+title = "Questlog"
+toggle_action = &"toggle_quest_log"
+shared_place = &"center"
 
 [node name="MapWindow" parent="SafeArea/Layout" instance=ExtResource("3_window")]
 unique_name_in_owner = true
@@ -310,6 +326,15 @@ layout_mode = 2
 focus_mode = 0
 theme_type_variation = &"MenuBarButton"
 icon = ExtResource("32_mtal")
+icon_alignment = 1
+expand_icon = true
+
+[node name="QuestLogButton" type="Button" parent="SafeArea/Layout/BottomRight/MicroMenu"]
+custom_minimum_size = Vector2(40, 40)
+layout_mode = 2
+focus_mode = 0
+theme_type_variation = &"MenuBarButton"
+icon = ExtResource("36_mquest")
 icon_alignment = 1
 expand_icon = true
 

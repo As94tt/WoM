@@ -42,10 +42,6 @@ const TEXT_ACCEPT := "Annehmen"
 const TEXT_COMPLETE := "Quest abschließen"
 const TEXT_CHOOSE := "Wählen: %s"
 const TEXT_BACK := "Zurück"
-const TEXT_GOALS := "Ziele:"
-const TEXT_REWARDS := "Belohnung:"
-const TEXT_EXPERIENCE := "%d Erfahrung"
-const TEXT_CHOICE := "Eine Belohnung zur Wahl: %s"
 
 
 func get_cursor() -> StringName:
@@ -80,16 +76,16 @@ func get_page_text(player: Unit, page: StringName) -> String:
 	match parts[0]:
 		PAGE_OFFER:
 			blocks.append(str(row.get_value("text", "")))
-			blocks.append(_goals_text(quests, quest_id))
-			blocks.append(_rewards_text(quest_id))
+			blocks.append(QuestRules.goals_text(quests.get_goal_lines(quest_id)))
+			blocks.append(QuestRules.rewards_text(quest_id))
 		PAGE_PROGRESS:
 			var progress_text := str(row.get_value("fortschritt_text", ""))
 			if progress_text != "":
 				blocks.append(progress_text)
-			blocks.append(_goals_text(quests, quest_id))
+			blocks.append(QuestRules.goals_text(quests.get_goal_lines(quest_id)))
 		PAGE_TURN_IN:
 			blocks.append(str(row.get_value("abschluss_text", "")))
-			blocks.append(_rewards_text(quest_id))
+			blocks.append(QuestRules.rewards_text(quest_id))
 	var result: PackedStringArray = []
 	for block in blocks:
 		if block.strip_edges() != "":
@@ -222,33 +218,3 @@ static func _key(action: String, quest_id: StringName, item_id: StringName = &""
 		key += "|" + String(item_id)
 	return StringName(key)
 
-
-## „Ziele:“ und je Ziel eine Zeile mit dem eigenen Fortschritt.
-func _goals_text(quests: PlayerQuests, quest_id: StringName) -> String:
-	var lines: PackedStringArray = [TEXT_GOALS]
-	var goals := Data.quest_ziele(quest_id)
-	for i in goals.size():
-		lines.append("– " + QuestRules.goal_text(goals[i], quests.get_progress(quest_id, i)))
-	return "\n".join(lines) if lines.size() > 1 else ""
-
-
-## „Belohnung:“ mit Erfahrung, Geld, festen Gegenständen und der Auswahl.
-func _rewards_text(quest_id: StringName) -> String:
-	var lines: PackedStringArray = [TEXT_REWARDS]
-	var experience := QuestRules.reward_experience(quest_id)
-	if experience > 0:
-		lines.append("– " + TEXT_EXPERIENCE % experience)
-	var money := QuestRules.reward_money(quest_id)
-	if money > 0:
-		lines.append("– " + ItemInfo.money_text(money))
-	for item: Dictionary in QuestRules.reward_items(quest_id, &""):
-		var count := int(item["count"])
-		var item_name := ItemInfo.display_name(item["id"])
-		lines.append("– " + (item_name if count <= 1 else "%s ×%d" % [item_name, count]))
-	var choices := QuestRules.reward_choices(quest_id)
-	if not choices.is_empty():
-		var names: PackedStringArray = []
-		for item_id in choices:
-			names.append(ItemInfo.display_name(item_id))
-		lines.append(TEXT_CHOICE % ", ".join(names))
-	return "\n".join(lines) if lines.size() > 1 else ""

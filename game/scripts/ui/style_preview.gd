@@ -73,6 +73,16 @@ func _add_level_samples() -> void:
 	var summary := LevelUpSummary.build(&"warrior", 9, 12)
 	summary.abilities = [GameData.get_ability(&"spott")]
 	banner.show_summary(summary, false)
+	_add_row(grid, "Zielverfolgung (#121): TrackerTitle, darunter TrackerText je Ziel")
+	var tracker := VBoxContainer.new()
+	tracker.theme_type_variation = &"SlotColumn"
+	grid.add_child(tracker)
+	for entry: Array in [["Wolfsplage", &"TrackerTitle"], ["Junge Wölfe: 3/6", &"TrackerText"],
+			["Wolfszahn: 4/4 (erfüllt)", &"TrackerText"]]:
+		var line := Label.new()
+		line.theme_type_variation = entry[1]
+		line.text = entry[0]
+		tracker.add_child(line)
 	_add_row(grid, "Stufe am Ziel (#27): Zahl bzw. Totenkopf ab 10 Stufen höher (UnitColors level_impossible)")
 	var levels := HBoxContainer.new()
 	levels.theme_type_variation = &"InlineRow"

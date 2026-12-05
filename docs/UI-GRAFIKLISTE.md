@@ -106,6 +106,7 @@ Alle als **Hintergrund + Füllung**, waagerecht dehnbar (9-Slice oder kachelbar)
 | `menu_character` | Charakter (C) | 40 px |
 | `menu_spellbook` | Zauberbuch | 40 px |
 | `menu_talents` | Talente | 40 px |
+| `menu_quests` | Questlog (L), seit #121 in der Menüleiste | 40 px |
 | `menu_map` | Karte | 40 px |
 | `menu_game` | Spielmenü (S) | 40 px |
 | `bag_backpack` | Rucksack in der Taschenleiste (Zahl freier Plätze unten rechts!) | 48 px |
