@@ -23,6 +23,21 @@ var text := ""
 ## Spalte „reihenfolge“.
 var order := 1
 
+## Zeichen über dem Kopf (get_marker), z. B. für Questgeber (#120). Npc.get_marker
+## fasst die Zeichen aller Rollen nach MARKER_PRIORITY zusammen.
+const MARKER_NONE := &""
+const MARKER_AVAILABLE := &"verfuegbar"
+const MARKER_COMPLETE := &"abgebbar"
+const MARKER_PROGRESS := &"in_arbeit"
+## Vorrang der Zeichen (größer gewinnt).
+const MARKER_PRIORITY := {
+	MARKER_PROGRESS: 1,
+	MARKER_AVAILABLE: 2,
+	MARKER_COMPLETE: 3,
+}
+
+var _npc_ref: WeakRef = null
+
 
 ## Werte aus der Zeile von npc_rollen.csv übernehmen.
 func setup(row: TableRow) -> void:
@@ -35,6 +50,16 @@ func setup(row: TableRow) -> void:
 	order = int(row.get_value("reihenfolge", 1))
 
 
+## NPC, zu dem die Rolle gehört (Npc.get_roles); null, wenn es ihn nicht mehr gibt.
+func get_npc() -> Npc:
+	var node: Variant = _npc_ref.get_ref() if _npc_ref != null else null
+	return node as Npc if node != null and is_instance_valid(node) else null
+
+
+func set_npc(npc: Npc) -> void:
+	_npc_ref = weakref(npc) if npc != null else null
+
+
 # --- Für Unterklassen ----------------------------------------------------------
 
 ## Mauszeiger, wenn dies die Hauptrolle ist (Theme-Typ „MouseCursor“).
@@ -42,14 +67,22 @@ func get_cursor() -> StringName:
 	return &"talk"
 
 
-## Symbol über dem Kopf des NPCs (für Questgeber, #102: „!“ bzw. „?“);
-## &"" = keins. Der Anker dafür ist Npc.get_marker_anchor().
+## Symbol über dem Kopf des NPCs für player (MARKER_*, Questgeber #120: „!“
+## bzw. „?“); MARKER_NONE = keins. Angezeigt von NpcMarker am Anker
+## Npc.get_marker_anchor().
 func get_marker(_player: Unit) -> StringName:
-	return &""
+	return MARKER_NONE
 
 
-## Optionen dieser Rolle auf der Seite page des Dialogs (meist nur auf
-## NpcConversation.START).
+## Text einer eigenen Seite dieser Rolle (z. B. Questseiten, #120); "" = die
+## Seite gehört nicht zu dieser Rolle (dann fragt der Dialog die nächste Rolle
+## bzw. den Gesprächsbaum). Platzhalter ersetzt der Dialog (NpcText).
+func get_page_text(_player: Unit, _page: StringName) -> String:
+	return ""
+
+
+## Optionen dieser Rolle auf der Seite page des Dialogs (Startseite
+## NpcConversation.START oder eigene Seiten, siehe get_page_text).
 func get_options(_player: Unit, _page: StringName) -> Array[NpcOption]:
 	var none: Array[NpcOption] = []
 	return none
