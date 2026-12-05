@@ -11,6 +11,7 @@ extends Node
 ##   Data.voelker() / Data.volk(&"human") – Völker als RaceData
 ##   Data.npc(&"dorfbewohnerin"), Data.npc_rollen(id), Data.npc_seiten(id) – NPCs (#28)
 ##   Data.quest(&"wolfsplage"), Data.quest_ziele(id), Data.quests_von_geber(npc) – Quests (#102)
+##   Data.sammelobjekt(&"wiesenkraut_busch")  – Sammelobjekte (#125)
 ##
 ## Startparameter (ohne Spielstart, z. B. für Agenten und automatische Prüfungen):
 ##   --daten-pruefen   lädt und prüft alle Tabellen, gibt die Fehler aus und
@@ -418,6 +419,18 @@ func quests_zu_abgabe(npc_id: StringName) -> Array[TableRow]:
 			target = str(r.get_value("geber", ""))
 		if StringName(target) == npc_id:
 			result.append(r)
+	return result
+
+
+## Sammelobjekt (#125) aus sammelobjekte.csv oder null.
+func sammelobjekt(id: StringName) -> TableRow:
+	return row("sammelobjekte", id)
+
+
+## Alle Sammelobjekte in Tabellenreihenfolge (#125).
+func sammelobjekte() -> Array[TableRow]:
+	var result: Array[TableRow] = []
+	result.assign(rows("sammelobjekte"))
 	return result
 
 

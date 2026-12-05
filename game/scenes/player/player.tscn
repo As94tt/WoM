@@ -17,6 +17,7 @@
 [ext_resource type="Script" path="res://scripts/npc/player_interaction.gd" id="npc_interaction"]
 [ext_resource type="Script" path="res://scripts/quests/player_quests.gd" id="qst_quests"]
 [ext_resource type="Script" path="res://scripts/merchant/player_merchant.gd" id="mer_merchant"]
+[ext_resource type="Script" path="res://scripts/player/player_gather.gd" id="gth_gather"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.4
@@ -248,3 +249,6 @@ script = ExtResource("qst_quests")
 
 [node name="Merchant" type="Node" parent="."]
 script = ExtResource("mer_merchant")
+
+[node name="Gather" type="Node" parent="."]
+script = ExtResource("gth_gather")

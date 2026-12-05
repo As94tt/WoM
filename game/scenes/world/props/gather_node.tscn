@@ -1,0 +1,28 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/gather_node.gd" id="1_gather"]
+
+[sub_resource type="SphereMesh" id="Mesh_bush"]
+radius = 0.45
+height = 0.7
+radial_segments = 12
+rings = 6
+
+[sub_resource type="SphereShape3D" id="Shape_pick"]
+radius = 0.6
+
+[node name="GatherNode" type="Node3D"]
+script = ExtResource("1_gather")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.3, 0)
+mesh = SubResource("Mesh_bush")
+
+[node name="PickBody" type="StaticBody3D" parent="."]
+collision_layer = 8
+collision_mask = 0
+
+[node name="Shape" type="CollisionShape3D" parent="PickBody"]
+position = Vector3(0, 0.35, 0)
+shape = SubResource("Shape_pick")
+disabled = true

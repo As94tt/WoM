@@ -337,6 +337,26 @@ extends Node
 ##                                        will fern vom Lehrer wechseln
 ##                                        (abgelehnt); der Host gibt den
 ##                                        übertragenen Stand aus („Probe:“)
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-sammeln
+##                                        Sammelobjekte (#125) auf der Wolfswiese:
+##                                        Kräuterbusch ohne Quest (kein Glitzern,
+##                                        Zeiger Standard), mit Quest (Glitzern,
+##                                        Zeiger „Plündern“), „Inventar ist voll.“,
+##                                        Rechtsklick mit Log „Ihr sammelt: …“ und
+##                                        ausgeblendetem Busch, Wiedererscheinen
+##                                        nach respawn_s (Uhr vorgestellt), Ziel
+##                                        erfüllt ohne Glitzern. Dateien
+##                                        sammeln_<Breite>x<Höhe>_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-sammeln-probe
+##   --join <IP> --class mage --ui-screenshots=<Ordner> --ui-screenshots-sammeln-probe
+##                                        Zwei-Instanzen-Probe (#125): Nur der
+##                                        Client nimmt Kräuter für Alma an und
+##                                        sammelt einen Busch (bei ihm weg, beim
+##                                        Host sichtbar), der Host kann ihn ohne
+##                                        Quest nicht sammeln, nimmt die Quest an
+##                                        und sammelt denselben Busch; nach 120 s
+##                                        sammelt der Client ihn erneut und
+##                                        verlässt die Sitzung („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -387,6 +407,8 @@ const ARG_MERCHANT := "--ui-screenshots-haendler"
 const ARG_MERCHANT_PROBE := "--ui-screenshots-haendler-probe"
 const ARG_TRAINER := "--ui-screenshots-lehrer"
 const ARG_TRAINER_PROBE := "--ui-screenshots-lehrer-probe"
+const ARG_GATHER := "--ui-screenshots-sammeln"
+const ARG_GATHER_PROBE := "--ui-screenshots-sammeln-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -445,6 +467,8 @@ var _merchant_tour := false
 var _merchant_probe := false
 var _trainer_tour := false
 var _trainer_probe := false
+var _gather_tour := false
+var _gather_probe := false
 var _is_client := false
 
 
@@ -501,6 +525,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var merchant_probe := false
 	var trainer := false
 	var trainer_probe := false
+	var gather := false
+	var gather_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -595,6 +621,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			trainer = true
 		elif arg == ARG_TRAINER_PROBE:
 			trainer_probe = true
+		elif arg == ARG_GATHER:
+			gather = true
+		elif arg == ARG_GATHER_PROBE:
+			gather_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -648,6 +678,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._merchant_probe = merchant_probe and (hud or join)
 	node._trainer_tour = trainer and hud
 	node._trainer_probe = trainer_probe and (hud or join)
+	node._gather_tour = gather and hud
+	node._gather_probe = gather_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -655,7 +687,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _trainer_probe:
+	if _gather_probe:
+		if _is_client:
+			_run_gather_probe_client()
+		else:
+			_run_gather_probe_host()
+	elif _gather_tour:
+		_run_gather_tour()
+	elif _trainer_probe:
 		if _is_client:
 			_run_trainer_probe_client()
 		else:
@@ -7335,6 +7374,334 @@ func _run_trainer_probe_client() -> void:
 	talents.request_clear_spec()
 	await _wait(1.0)
 	_trainer_log("Client aufgeräumt", world)
+	Network.leave_session()
+	await _wait(0.5)
+	get_tree().quit()
+
+
+# --- Sammelobjekte (#125) ----------------------------------------------------------
+
+const GATHER_QUEST := &"kraeuter_fuer_alma"
+const GATHER_ITEM := &"wiesenkraut"
+
+
+## Dateiname mit Fenstergröße: sammeln_1280x720_<label>.
+func _gather_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "sammeln_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Die Kräuterbüsche der Wolfswiese, nach Namen sortiert.
+func _gather_bushes() -> Array[GatherNode]:
+	var result: Array[GatherNode] = []
+	for node in get_tree().get_nodes_in_group(GatherNode.GROUP):
+		if node is GatherNode:
+			result.append(node)
+	result.sort_custom(func(a: GatherNode, b: GatherNode) -> bool: return String(a.name) < String(b.name))
+	return result
+
+
+## Eigene Figur 2,2 m hinter und side × 1,3 m neben den Busch stellen, Blick
+## nach Norden (-Z): Der Busch steht dann neben der eigenen Figur im Bild
+## statt hinter ihr (in Sammelreichweite, rund 2,6 m).
+func _gather_place(world: Node, bush: GatherNode, side: float) -> void:
+	var at := bush.global_position + Vector3(side * 1.3, 0, 2.2)
+	_ai_place(world, at, at + Vector3(0, 0, -6.0))
+
+
+## Bildschirmposition des Buschs (Mitte der Kugel).
+func _gather_screen(bush: GatherNode) -> Vector2:
+	var camera := get_viewport().get_camera_3d()
+	return camera.unproject_position(bush.global_position + Vector3.UP * 0.35) if camera != null else Vector2.ZERO
+
+
+## Maus auf den Busch und den Zeiger, den PlayerInput dort setzt, ins Bild
+## legen (der echte Zeiger fehlt im Viewport-Bild).
+func _gather_mouse_on(bush: GatherNode, input: PlayerInput) -> StringName:
+	var at := _gather_screen(bush)
+	get_viewport().warp_mouse(at)
+	for i in 3:
+		await get_tree().physics_frame
+	var shape := input.cursor_at(at)
+	_npc_cursor_overlay(shape, at)
+	print("Probe: Zeiger über %s: %s" % [bush.name, shape])
+	return shape
+
+
+## Rechtsklick auf den Busch (wie mit der Maus über PlayerInput).
+func _gather_right_click(player: PlayerCharacter, bush: GatherNode) -> bool:
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	var used: bool = input._try_gather_at(_gather_screen(bush))
+	print("Probe: Rechtsklick auf %s – %s" % [bush.name, "gesammelt" if used else "nicht getroffen"])
+	return used
+
+
+## Eigene Meldungen des Sammelns auch in der Konsole ausgeben.
+func _gather_watch(player: PlayerCharacter) -> void:
+	var gather := player.get_gather()
+	gather.gather_received.connect(func(items: Array) -> void:
+		for line in GameWorld.gather_messages(items):
+			print("Probe: Log „%s“" % line))
+	gather.gather_failed.connect(func(message: String) -> void: print("Probe: Meldung „%s“" % message))
+
+
+## Stand im Log („Probe:“): Kräuter im Inventar, Questfortschritt, Zustand
+## jedes Buschs für die eigene Figur; auf dem Host zusätzlich die Sperren je
+## Peer und ob der Host dem Peer das Sammeln laut Quest erlauben würde.
+func _gather_log(label: String, world: Node) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	var gather := player.get_gather()
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	var bushes: PackedStringArray = []
+	for bush in _gather_bushes():
+		bushes.append("%s %s%s%s %.1f m" % [bush.name, "sichtbar" if bush.is_mesh_visible() else "ausgeblendet",
+				", glitzert" if bush.has_sparkle() else "",
+				(", gesperrt %.0f s" % gather.lock_time_left(bush)) if gather.is_locked(bush) else "",
+				bush.horizontal_distance_to(player)])
+	var status := "nicht angenommen"
+	if quests.is_active(GATHER_QUEST):
+		status = "aktiv"
+	elif quests.is_done(GATHER_QUEST):
+		status = "abgeschlossen"
+	print("Probe: %s – Peer %d: Wiesenkraut %d, Quest %s [%s], Büsche [%s]" % [label, Network.get_local_peer_id(),
+			inventory.count_item(GATHER_ITEM), status, ", ".join(quests.get_goal_lines(GATHER_QUEST)),
+			"; ".join(bushes)])
+	if Network.is_host():
+		var service: GatherService = world.get_gather_service()
+		for other: PlayerCharacter in world.get_all_players():
+			var locks: PackedStringArray = []
+			var locked: Dictionary = service.get_locks(other.peer_id)
+			for path: NodePath in locked:
+				locks.append("%s %.0f s" % [String(path).get_file(), locked[path]])
+			print("Probe: %s – Host: Peer %d Sperren [%s], braucht Kraut %s, Bestand %s" % [label, other.peer_id,
+					", ".join(locks), GatherService.host_needs_item(other, _gather_bushes()[0]),
+					other.get_quests().get_reported_stock()])
+
+
+## Bildschirmfoto-Tour (#125): ohne Quest, mit Quest, Inventar voll,
+## gesammelt mit Log, wieder erschienen, Ziel erfüllt.
+func _run_gather_tour() -> void:
+	var world := await _await_world()
+	if world == null or _gather_bushes().size() < 3:
+		push_error("UiScreenshots: Spielwelt oder Sammelobjekte fehlen")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	var gather := player.get_gather()
+	var service: GatherService = world.get_gather_service()
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	var bushes := _gather_bushes()
+	_gather_watch(player)
+	_quest_watch(player)
+	quests.request_dev("reset", "")
+	inventory.clear()
+	player.get_experience().request_dev("set_level", 3)
+	await _bar_alive(players, 0.5)
+	hud.get_level_up_banner().visible = false
+	_gather_place(world, bushes[0], 1.0)
+	await _bar_alive(players, 4.0)
+	# 1. Ohne Quest: sichtbar, kein Glitzern, Zeiger Standard.
+	await _gather_mouse_on(bushes[0], input)
+	_gather_log("Tour ohne Quest", world)
+	await _shot(_gather_name("01_ohne_quest"))
+	_npc_cursor_hide()
+	# 2. Quest angenommen: Glitzern, Zeiger „Plündern“.
+	quests.request_dev("accept", String(GATHER_QUEST))
+	await _bar_alive(players, 1.0)
+	await _gather_mouse_on(bushes[0], input)
+	_gather_log("Tour mit Quest", world)
+	await _shot(_gather_name("02_mit_quest_glitzern"))
+	_npc_cursor_hide()
+	# 3. Inventar voll: Meldung oben in der Mitte, der Busch bleibt.
+	_loot_fill(inventory)
+	_gather_right_click(player, bushes[0])
+	await _bar_alive(players, 0.5)
+	_bar_mouse()
+	_gather_log("Tour Inventar voll", world)
+	await _shot(_gather_name("03_inventar_voll"))
+	inventory.clear()
+	await _bar_alive(players, 2.5)
+	# 4. Rechtsklick sammelt: Log, Zielzeile, Busch ausgeblendet.
+	_gather_right_click(player, bushes[0])
+	await _bar_alive(players, 1.0)
+	_bar_mouse()
+	_gather_log("Tour gesammelt", world)
+	await _shot(_gather_name("04_gesammelt_log"))
+	# 5. Nach respawn_s (Uhr vorgestellt) wieder da.
+	var respawn := bushes[0].get_respawn_s() + 1.0
+	service.time_offset += respawn
+	gather.time_offset += respawn
+	await _bar_alive(players, 0.5)
+	_gather_log("Tour nach respawn_s", world)
+	await _shot(_gather_name("05_wiedererschienen"))
+	# 6. Taste F an zwei weiteren Büschen: Ziel erfüllt, nichts glitzert mehr.
+	for bush: GatherNode in [bushes[1], bushes[2]]:
+		_gather_place(world, bush, 0.6)
+		await _bar_alive(players, 1.5)
+		input._interact()
+		await _bar_alive(players, 0.8)
+	_gather_place(world, bushes[0], 1.0)
+	await _bar_alive(players, 1.5)
+	_bar_mouse()
+	_gather_log("Tour Ziel erfüllt", world)
+	await _shot(_gather_name("06_ziel_erfuellt"))
+	quests.request_dev("reset", "")
+	inventory.clear()
+	await _bar_alive(players, 0.5)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#125), Host: ohne Quest am selben Busch wie der
+## Client; sieht, dass der Busch bei ihm sichtbar bleibt, kann ihn ohne
+## Quest nicht sammeln, nimmt dann die Quest an und sammelt ihn selbst.
+## Wartet, bis der Client die Sitzung verlässt.
+func _run_gather_probe_host() -> void:
+	var world := await _await_world()
+	if world == null or _gather_bushes().is_empty():
+		push_error("UiScreenshots: Spielwelt oder Sammelobjekte fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = world.get_all_players()
+	var service: GatherService = world.get_gather_service()
+	var inventory: Inventory = world.get_local_inventory()
+	var bush := _gather_bushes()[0]
+	var path := bush.get_path()
+	var client: PlayerCharacter = null
+	for other: PlayerCharacter in players:
+		if other != player:
+			client = other
+	var client_peer := client.peer_id if client != null else 0
+	_gather_watch(player)
+	_quest_watch(player)
+	service.gathered.connect(func(p: PlayerCharacter, node_path: NodePath, item: StringName, count: int) -> void:
+		print("Probe: Host – Peer %d hat %s ×%d an %s gesammelt" % [p.peer_id, item, count,
+				String(node_path).get_file()]))
+	player.get_quests().request_dev("reset", "")
+	inventory.clear()
+	_gather_place(world, bush, 1.0)
+	await _bar_alive(players, 3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	_gather_log("Host Start", world)
+	# Warten, bis der Client die Quest hat.
+	var start := Time.get_ticks_msec()
+	while is_instance_valid(client) and not client.get_quests().is_active(GATHER_QUEST) \
+			and Time.get_ticks_msec() - start < 90000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 0.5)
+	print("Probe: Host ohne Quest – Prüfung des Hosts für sich selbst: „%s“, eigene Anzeige: sammelbar %s" % [
+			service.host_gather(player, path), player.get_gather().can_gather(bush)])
+	_gather_log("Host, Client hat die Quest", world)
+	await _shot(_gather_name("host_1_client_hat_quest"))
+	# Warten, bis der Client den Busch gesammelt hat.
+	start = Time.get_ticks_msec()
+	while is_instance_valid(client) and not service.is_locked(client_peer, path) \
+			and Time.get_ticks_msec() - start < 90000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 0.5)
+	_gather_log("Host, Client hat gesammelt", world)
+	await _shot(_gather_name("host_2_busch_beim_host_sichtbar"))
+	# Host nimmt die Quest an und sammelt denselben Busch.
+	player.get_quests().request_dev("accept", String(GATHER_QUEST))
+	await _bar_alive(players, 1.0)
+	_gather_right_click(player, bush)
+	await _bar_alive(players, 1.0)
+	_bar_mouse()
+	_gather_log("Host hat denselben Busch gesammelt", world)
+	await _shot(_gather_name("host_3_selbst_gesammelt"))
+	# Warten, bis der Client geht (er sammelt nach respawn_s noch einmal).
+	start = Time.get_ticks_msec()
+	var logged_again := false
+	while world.get_all_players().size() > 1 and Time.get_ticks_msec() - start < 300000:
+		if not logged_again and service.get_locks(client_peer).is_empty():
+			logged_again = true
+			print("Probe: Host – Sperre des Clients abgelaufen (nach %.0f s)" % ((Time.get_ticks_msec() - start) / 1000.0))
+		await _bar_alive(players, 0.5)
+	await _bar_alive(players, 1.0)
+	print("Probe: Host, Client hat verlassen – Sperren des Clients %s, ausstehend %s" % [
+			service.get_locks(client_peer), service.is_pending(client_peer)])
+	_gather_log("Host Ende", world)
+	player.get_quests().request_dev("reset", "")
+	inventory.clear()
+	await _bar_alive(players, 0.5)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#125), Client: ohne Quest nicht sammelbar, nimmt
+## Kräuter für Alma an, sammelt per Rechtsklick (Busch bei ihm weg), wartet
+## respawn_s, sammelt erneut und verlässt die Sitzung.
+func _run_gather_probe_client() -> void:
+	var world := await _await_world()
+	if world == null or _gather_bushes().is_empty():
+		print("Probe: Client sieht keine Sammelobjekte")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	var gather := player.get_gather()
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	var bush := _gather_bushes()[0]
+	_gather_watch(player)
+	_quest_watch(player)
+	_gather_place(world, bush, -1.0)
+	await _wait(3.0)
+	hud.get_level_up_banner().visible = false
+	quests.request_dev("reset", "")
+	inventory.clear()
+	await _wait(1.0)
+	# 1. Ohne Quest: nicht sammelbar, Zeiger Standard.
+	print("Probe: Client ohne Quest – Wunsch: „%s“" % gather.request_gather(bush))
+	await _gather_mouse_on(bush, input)
+	_gather_log("Client ohne Quest", world)
+	await _shot(_gather_name("client_1_ohne_quest"))
+	_npc_cursor_hide()
+	# 2. Quest annehmen: Glitzern, Zeiger „Plündern“.
+	quests.request_dev("accept", String(GATHER_QUEST))
+	await _wait(1.5)
+	await _gather_mouse_on(bush, input)
+	_gather_log("Client mit Quest", world)
+	await _shot(_gather_name("client_2_mit_quest_glitzern"))
+	_npc_cursor_hide()
+	# 3. Rechtsklick: gesammelt, Busch bei ihm ausgeblendet.
+	_gather_right_click(player, bush)
+	await _wait(1.5)
+	_bar_mouse()
+	_gather_log("Client hat gesammelt", world)
+	await _shot(_gather_name("client_3_gesammelt_log"))
+	print("Probe: Client erneut am gesperrten Busch – Wunsch: „%s“" % gather.request_gather(bush))
+	# Zeit für den Host (Quest annehmen, selbst sammeln).
+	await _wait(6.0)
+	_gather_log("Client nach dem Host", world)
+	await _shot(_gather_name("client_4_nach_dem_host"))
+	# 4. Nach respawn_s wieder sammelbar.
+	var start := Time.get_ticks_msec()
+	while gather.is_locked(bush) and Time.get_ticks_msec() - start < 180000:
+		await _wait(0.5)
+	await _wait(1.0)
+	_gather_log("Client nach respawn_s", world)
+	await _shot(_gather_name("client_5_wiedererschienen"))
+	_gather_right_click(player, bush)
+	await _wait(1.5)
+	_bar_mouse()
+	_gather_log("Client hat erneut gesammelt", world)
+	await _shot(_gather_name("client_6_erneut_gesammelt"))
+	quests.request_dev("reset", "")
+	inventory.clear()
+	await _wait(1.0)
 	Network.leave_session()
 	await _wait(0.5)
 	get_tree().quit()

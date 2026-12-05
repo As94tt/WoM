@@ -141,8 +141,8 @@ func test_daten() -> void:
 	check_equal(str(collect_goals[0].get_value("ziel", "")), "wolfszahn", "Ziel Wolfszahn")
 	check_equal(str(Data.quest_ziele(FAMILY_QUEST)[0].get_value("art", "")), "toeten_familie", "Familienziel")
 	check_equal(QuestRules.max_active(), 10, "quest_max_aktiv = 10")
-	check_equal(Data.quests_von_geber(NPC).size(), 3, "drei Quests bei der Dorfbewohnerin")
-	check_equal(Data.quests_zu_abgabe(NPC).size(), 2, "leere Abgabe = beim Questgeber")
+	check_equal(Data.quests_von_geber(NPC).size(), 4, "vier Quests bei der Dorfbewohnerin (seit #125 mit Kräuter für Alma)")
+	check_equal(Data.quests_zu_abgabe(NPC).size(), 3, "leere Abgabe = beim Questgeber")
 	check_equal(Data.quests_zu_abgabe(&"schmied").size(), 2,
 			"Zähne fürs Dorf (#120) und Folgequest Felle für den Schmied (#103) beim Schmied")
 	check(Data.quests_von_geber(&"niemand").is_empty(), "unbekannter NPC: keine Quests")

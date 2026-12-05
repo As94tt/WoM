@@ -419,7 +419,7 @@ func test_dialog_gespraechsbaum() -> void:
 	check_equal(again.get_text(), greeting, "gleicher Seed, gleiche Begrüßung")
 	again.free()
 	check_equal(dialog.get_button_texts(), PackedStringArray(["Was gibt es Neues im Dorf?",
-			"Erzählt mir von Eurem Dorf.", "Neue Quest: Wolfsplage", "Neue Quest: Zähne fürs Dorf",
+			"Erzählt mir von Eurem Dorf.", "Neue Quest: Wolfsplage", "Neue Quest: Zähne fürs Dorf", "Neue Quest: Kräuter für Alma",
 			"Auf Wiedersehen."]), "Optionen beider Rollen (Gespräch, Quests #120), zuletzt „Auf Wiedersehen.“")
 	check(dialog.choose_text("Was gibt es Neues im Dorf?"), "Option gewählt")
 	check_equal(dialog.get_page(), &"neuigkeiten", "zweite Seite")
@@ -490,7 +490,7 @@ func test_zweite_rolle() -> void:
 	dialog.set_rng(_rng(1))
 	dialog.show_npc(npc, player)
 	check_equal(dialog.get_button_texts(), PackedStringArray(["Was gibt es Neues im Dorf?",
-			"Erzählt mir von Eurem Dorf.", "Neue Quest: Wolfsplage", "Neue Quest: Zähne fürs Dorf",
+			"Erzählt mir von Eurem Dorf.", "Neue Quest: Wolfsplage", "Neue Quest: Zähne fürs Dorf", "Neue Quest: Kräuter für Alma",
 			"Testfunktion A", "Auf Wiedersehen."]), "Optionen aller Rollen in ihrer Reihenfolge")
 	dialog.choose_text("Testfunktion A")
 	check_equal(role.get("chosen"), 1, "Rolle führt ihre Option aus")

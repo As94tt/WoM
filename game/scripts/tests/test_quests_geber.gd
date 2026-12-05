@@ -154,7 +154,9 @@ class DorfCheck:
 # --- Zeichen über dem Kopf ------------------------------------------------------
 
 func test_zeichen_je_status() -> void:
-	var player := _player("1", Vector3(2, 0, 0))
+	# Kräuter für Alma (#125) gilt als erledigt, damit nur die bisherigen
+	# Quests das Zeichen bestimmen.
+	var player := _player("1", Vector3(2, 0, 0), 1, {"aktiv": {}, "abgeschlossen": ["kraeuter_fuer_alma"]})
 	var parts := _npcs()
 	var alma: Npc = parts[1]
 	var smith: Npc = parts[2]
@@ -232,24 +234,25 @@ func test_zeichen_sucht_eigene_figur() -> void:
 
 func test_gesperrte_quests() -> void:
 	# Stufe 3, Vorgänger fehlt: Spuren im Gras weder angeboten noch markiert.
-	var player := _player("1", Vector3(2, 0, 0), 3, {"aktiv": {}, "abgeschlossen": ["zaehne_fuers_dorf"]})
+	var player := _player("1", Vector3(2, 0, 0), 3, {"aktiv": {}, "abgeschlossen": ["zaehne_fuers_dorf", "kraeuter_fuer_alma"]})
 	var parts := _npcs()
 	var alma: Npc = parts[1]
 	check_equal(_quest_options(alma, player), PackedStringArray(["Neue Quest: Wolfsplage"]),
 			"nur Wolfsplage (Zähne abgeschlossen, Spuren ohne Vorgänger)")
 	player.free()
 	# Stufe 1, Vorgänger erledigt: Mindeststufe fehlt.
-	player = _player("1", Vector3(2, 0, 0), 1, {"aktiv": {}, "abgeschlossen": ["wolfsplage", "zaehne_fuers_dorf"]})
+	player = _player("1", Vector3(2, 0, 0), 1, {"aktiv": {}, "abgeschlossen": ["wolfsplage", "zaehne_fuers_dorf", "kraeuter_fuer_alma"]})
 	check(_quest_options(alma, player).is_empty(), "unter der Mindeststufe: nichts")
 	check_equal(alma.get_marker(player), NpcRole.MARKER_NONE, "und kein Zeichen")
 	player.free()
 	# Stufe 2 und Vorgänger: angeboten.
-	player = _player("1", Vector3(2, 0, 0), 2, {"aktiv": {}, "abgeschlossen": ["wolfsplage", "zaehne_fuers_dorf"]})
+	player = _player("1", Vector3(2, 0, 0), 2, {"aktiv": {}, "abgeschlossen": ["wolfsplage", "zaehne_fuers_dorf", "kraeuter_fuer_alma"]})
 	check_equal(_quest_options(alma, player), PackedStringArray(["Neue Quest: Spuren im Gras"]), "jetzt angeboten")
 	player.free()
 	# Alles abgeschlossen: weder Optionen noch Zeichen, auch beim Schmied.
 	player = _player("1", Vector3(2, 0, 0), 2, {"aktiv": {},
-			"abgeschlossen": ["wolfsplage", "zaehne_fuers_dorf", "spuren_im_gras", "felle_fuer_den_schmied"]})
+			"abgeschlossen": ["wolfsplage", "zaehne_fuers_dorf", "spuren_im_gras", "felle_fuer_den_schmied",
+			"kraeuter_fuer_alma"]})
 	check(_quest_options(alma, player).is_empty() and _quest_options(parts[2], player).is_empty(),
 			"abgeschlossen: keine Optionen")
 	check_equal(alma.get_marker(player), NpcRole.MARKER_NONE, "abgeschlossen: kein Zeichen")
@@ -275,7 +278,7 @@ func test_dialog_annehmen_und_abgeben() -> void:
 	dialog.close_requested.connect(func() -> void: closes[0] += 1)
 	check_equal(dialog.get_button_texts(), PackedStringArray(["Was gibt es Neues im Dorf?",
 			"Erzählt mir von Eurem Dorf.", "Neue Quest: Wolfsplage", "Neue Quest: Zähne fürs Dorf",
-			"Auf Wiedersehen."]), "Startseite: Gespräch, dann Quests in Tabellenreihenfolge")
+			"Neue Quest: Kräuter für Alma", "Auf Wiedersehen."]), "Startseite: Gespräch, dann Quests in Tabellenreihenfolge")
 	# Questseite.
 	check(dialog.choose_text("Neue Quest: Wolfsplage"), "Questseite geöffnet")
 	var text := dialog.get_text()
@@ -298,7 +301,7 @@ func test_dialog_annehmen_und_abgeben() -> void:
 	# In Arbeit.
 	dialog.show_npc(alma, player)
 	check_equal(_quest_options(alma, player), PackedStringArray(["In Arbeit: Wolfsplage",
-			"Neue Quest: Zähne fürs Dorf"]), "In Arbeit und weitere Quest")
+			"Neue Quest: Zähne fürs Dorf", "Neue Quest: Kräuter für Alma"]), "In Arbeit und weitere Quest")
 	check(dialog.choose_text("In Arbeit: Wolfsplage"), "In-Arbeit-Seite")
 	check_equal(dialog.get_text(), "Wolfsplage\n\nSind die Wölfe schon zurückgedrängt?\n\nZiele:\n– Junge Wölfe: 0/6",
 			"Fortschrittstext und Ziele")
@@ -330,8 +333,8 @@ func test_dialog_annehmen_und_abgeben() -> void:
 	check_equal(inventory.count_item(&"brot_hart"), 5, "Brot")
 	check_equal(inventory.money, 150, "Geld")
 	dialog.show_npc(alma, player)
-	check_equal(_quest_options(alma, player), PackedStringArray(["Neue Quest: Zähne fürs Dorf"]),
-			"abgeschlossene Quest erscheint nicht mehr")
+	check_equal(_quest_options(alma, player), PackedStringArray(["Neue Quest: Zähne fürs Dorf",
+			"Neue Quest: Kräuter für Alma"]), "abgeschlossene Quest erscheint nicht mehr")
 	dialog.free()
 	(parts[0] as Node).free()
 	player.free()

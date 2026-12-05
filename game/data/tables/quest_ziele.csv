@@ -4,3 +4,4 @@ wolfsplage;toeten_gegner;wolf_jung;6;Junge Wölfe;1;
 zaehne_fuers_dorf;sammeln;wolfszahn;4;;1;Questgegenstand, fällt mit 30 % aus wolf_jung (nur mit dieser Quest, #103)
 felle_fuer_den_schmied;sammeln;wolfsfell_zaeh;3;;1;Questgegenstand, fällt mit 40 % aus wolf_jung (nur mit dieser Quest, #103)
 spuren_im_gras;toeten_familie;tier;3;Tiere der Wolfswiese;1;
+kraeuter_fuer_alma;sammeln;wiesenkraut;3;;1;Questgegenstand aus dem Sammelobjekt wiesenkraut_busch (sammelobjekte.csv, #125)

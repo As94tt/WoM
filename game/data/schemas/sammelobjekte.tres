@@ -1,0 +1,98 @@
+[gd_resource type="Resource" script_class="TableSchema" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tables/column_schema.gd" id="1_col"]
+[ext_resource type="Script" path="res://scripts/data/tables/table_schema.gd" id="2_tab"]
+
+[sub_resource type="Resource" id="Resource_id"]
+script = ExtResource("1_col")
+name = "id"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "ID des Sammelobjekts (z. B. „wiesenkraut_busch“). Ein GatherNode (gather_node.tscn) in der Gebietsszene setzt das Objekt über diese ID (object_id)."
+
+[sub_resource type="Resource" id="Resource_name"]
+script = ExtResource("1_col")
+name = "name"
+required = true
+choices = PackedStringArray()
+description = "Name für Datenpflege und Entwickler-Werkzeuge; im Spiel gibt es kein Namensschild und keinen Tooltip."
+
+[sub_resource type="Resource" id="Resource_gegenstand"]
+script = ExtResource("1_col")
+name = "gegenstand"
+type = 6
+required = true
+choices = PackedStringArray()
+ref_table = "gegenstaende"
+ref_label = "Gegenstand"
+description = "Gegenstand, den man beim Sammeln erhält (meist ein Questgegenstand, sonst warnt --daten-pruefen). Die Quest muss ein Sammelziel für ihn haben."
+
+[sub_resource type="Resource" id="Resource_anzahl_min"]
+script = ExtResource("1_col")
+name = "anzahl_min"
+type = 2
+default_value = "1"
+has_min = true
+min_value = 1.0
+choices = PackedStringArray()
+description = "Kleinste Menge je Sammeln."
+
+[sub_resource type="Resource" id="Resource_anzahl_max"]
+script = ExtResource("1_col")
+name = "anzahl_max"
+type = 2
+default_value = "1"
+has_min = true
+min_value = 1.0
+choices = PackedStringArray()
+description = "Größte Menge je Sammeln (gewürfelt zwischen anzahl_min und anzahl_max, nicht auf den fehlenden Rest gekappt). anzahl_min größer als anzahl_max ist ein Fehler."
+
+[sub_resource type="Resource" id="Resource_quest"]
+script = ExtResource("1_col")
+name = "quest"
+type = 6
+required = true
+choices = PackedStringArray()
+ref_table = "quests"
+ref_label = "Quest"
+description = "Nur wer diese Quest aktiv hat und vom Gegenstand noch etwas braucht, kann das Objekt sammeln (sonst glitzert es nicht und ist nicht anklickbar)."
+
+[sub_resource type="Resource" id="Resource_respawn_s"]
+script = ExtResource("1_col")
+name = "respawn_s"
+type = 3
+required = true
+has_min = true
+min_value = 1.0
+choices = PackedStringArray()
+description = "Sekunden, die das Objekt nach dem Sammeln für den Sammler ausgeblendet bleibt (je Spieler; Mitspieler sehen es unverändert)."
+
+[sub_resource type="Resource" id="Resource_reichweite"]
+script = ExtResource("1_col")
+name = "reichweite"
+type = 3
+has_min = true
+min_value = 0.5
+has_max = true
+max_value = 40.0
+choices = PackedStringArray()
+description = "Sammelreichweite in Metern, waagerecht von Figurmitte zu Objektmitte; leer = Spielkonstante sammel_reichweite."
+
+[sub_resource type="Resource" id="Resource_farbe"]
+script = ExtResource("1_col")
+name = "farbe"
+type = 9
+required = true
+choices = PackedStringArray()
+description = "Platzhalterfarbe der Graubox-Kugel als Hex-Code."
+
+[resource]
+script = ExtResource("2_tab")
+table = "sammelobjekte"
+title = "Sammelobjekte"
+group = "Quests"
+description = "Sammelobjekte in der Welt (#125), z. B. Kräuter oder Kisten, ein Objekt pro Zeile. Platziert werden sie mit gather_node.tscn (object_id) in der Gebietsszene. Über das Sammeln entscheidet der Host; danach ist das Objekt nur für den Sammler respawn_s Sekunden ausgeblendet."
+key_columns = PackedStringArray("id")
+order = 82
+columns = Array[ExtResource("1_col")]([SubResource("Resource_id"), SubResource("Resource_name"), SubResource("Resource_gegenstand"), SubResource("Resource_anzahl_min"), SubResource("Resource_anzahl_max"), SubResource("Resource_quest"), SubResource("Resource_respawn_s"), SubResource("Resource_reichweite"), SubResource("Resource_farbe")])

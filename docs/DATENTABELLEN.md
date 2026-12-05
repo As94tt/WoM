@@ -899,4 +899,23 @@ Eindeutig: die Kombination `quest` + `reihenfolge`.
 | `reihenfolge` | Ganzzahl | ja |  | ab 1 | Reihenfolge der Ziele einer Quest (kleiner zuerst). Der Fortschritt wird in dieser Reihenfolge gespeichert. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
+#### sammelobjekte.csv – Sammelobjekte
+
+Sammelobjekte in der Welt (#125), z. B. Kräuter oder Kisten, ein Objekt pro Zeile. Platziert werden sie mit gather_node.tscn (object_id) in der Gebietsszene. Über das Sammeln entscheidet der Host; danach ist das Objekt nur für den Sammler respawn_s Sekunden ausgeblendet.
+
+Eindeutig: `id`.
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `id` | ID | ja |  |  | ID des Sammelobjekts (z. B. „wiesenkraut_busch“). Ein GatherNode (gather_node.tscn) in der Gebietsszene setzt das Objekt über diese ID (object_id). |
+| `name` | Text | ja |  |  | Name für Datenpflege und Entwickler-Werkzeuge; im Spiel gibt es kein Namensschild und keinen Tooltip. |
+| `gegenstand` | Verweis | ja |  | Gegenstand aus `gegenstaende.csv` | Gegenstand, den man beim Sammeln erhält (meist ein Questgegenstand, sonst warnt --daten-pruefen). Die Quest muss ein Sammelziel für ihn haben. |
+| `anzahl_min` | Ganzzahl |  | 1 | ab 1 | Kleinste Menge je Sammeln. |
+| `anzahl_max` | Ganzzahl |  | 1 | ab 1 | Größte Menge je Sammeln (gewürfelt zwischen anzahl_min und anzahl_max, nicht auf den fehlenden Rest gekappt). anzahl_min größer als anzahl_max ist ein Fehler. |
+| `quest` | Verweis | ja |  | Quest aus `quests.csv` | Nur wer diese Quest aktiv hat und vom Gegenstand noch etwas braucht, kann das Objekt sammeln (sonst glitzert es nicht und ist nicht anklickbar). |
+| `respawn_s` | Kommazahl | ja |  | ab 1 | Sekunden, die das Objekt nach dem Sammeln für den Sammler ausgeblendet bleibt (je Spieler; Mitspieler sehen es unverändert). |
+| `reichweite` | Kommazahl |  |  | 0,5 bis 40 | Sammelreichweite in Metern, waagerecht von Figurmitte zu Objektmitte; leer = Spielkonstante sammel_reichweite. |
+| `farbe` | Farbe | ja |  |  | Platzhalterfarbe der Graubox-Kugel als Hex-Code. |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
 <!-- SPALTEN-ENDE -->

@@ -96,6 +96,10 @@ extends Node3D
 ##   das Ansprechen (PlayerInteraction) mit dem NPC-Dialog.
 ## - Händler (#116): _setup_merchant verbindet PlayerMerchant der eigenen Figur
 ##   mit Inventar, Händlerfenster (Hud.setup_merchant) und Taschenfenster.
+## - Sammelobjekte (#125): Kindknoten „Gather“ (GatherService) entscheidet auf
+##   dem Host über das Sammeln an den GatherNodes der Gebiete. Für die eigene
+##   Figur verbindet _setup_gather PlayerGather mit dem Inventar und den
+##   Meldungen (Log „Ihr sammelt: …“ bzw. oben in der Mitte).
 ##
 ## Multiplayer (#30): Alle Spieler laden dieselbe Szene; Gelände, Wald und
 ## Berge entstehen auf jeder Instanz gleich aus denselben Daten. Die
@@ -162,6 +166,8 @@ var _revival: RevivalService = null
 var _experience_service: ExperienceService = null
 ## Beute getöteter Gegner (#38).
 var _loot_service: LootService = null
+## Sammelobjekte (#125).
+var _gather_service: GatherService = null
 ## Kill-Fortschritt der Quests (#102).
 var _quest_service: QuestService = null
 ## Gegner der Spawnbereiche (#36).
@@ -211,6 +217,10 @@ func _ready() -> void:
 	_loot_service = LootService.new()
 	add_child(_loot_service)
 	_loot_service.setup(self)
+	# Sammelobjekte (#125), entscheidet der Host.
+	_gather_service = GatherService.new()
+	add_child(_gather_service)
+	_gather_service.setup(self)
 	# Kill-Fortschritt der Quests (#102), entscheidet der Host.
 	_quest_service = QuestService.new()
 	add_child(_quest_service)
@@ -289,6 +299,11 @@ func get_experience_service() -> ExperienceService:
 ## Beute getöteter Gegner (#38).
 func get_loot_service() -> LootService:
 	return _loot_service
+
+
+## Sammelobjekte (#125).
+func get_gather_service() -> GatherService:
+	return _gather_service
 
 
 ## Ort für die Rückkehr am nächsten Wiedereinstiegspunkt (#35); ohne Punkte
@@ -482,6 +497,7 @@ func _on_player_ready(player: PlayerCharacter) -> void:
 		_setup_inventory()
 		_setup_equipment(player)
 		_setup_loot(player)
+		_setup_gather(player)
 		_setup_merchant(player)
 		_setup_quests(player)
 		# Spieler- und Zielrahmen, Namensplaketten, Esc hebt das Ziel auf (#31).
@@ -767,6 +783,31 @@ func _setup_loot(player: PlayerCharacter) -> void:
 	loot.attach_inventory(_inventory)
 	loot.loot_received.connect(_on_local_loot_received)
 	loot.loot_failed.connect(_hud.show_error)
+
+
+## Eigene Figur ist da (#125): Gesammeltes kommt ins eigene Inventar,
+## Meldungen im Log („Ihr sammelt: Wiesenkraut“) bzw. oben in der Mitte (voll,
+## einzigartig, zu weit).
+func _setup_gather(player: PlayerCharacter) -> void:
+	var gather := player.get_gather()
+	if gather == null or _inventory == null:
+		return
+	gather.attach_inventory(_inventory)
+	gather.gather_received.connect(func(items: Array) -> void:
+		for line in gather_messages(items):
+			_hud.add_log_message(line))
+	gather.gather_failed.connect(_hud.show_error)
+
+
+## Log-Zeilen für Gesammeltes (#125), z. B. „Ihr sammelt: Wiesenkraut ×2“
+## (×N nur ab 2 Stück).
+static func gather_messages(items: Array) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	for item: Dictionary in items:
+		var count := int(item["count"])
+		lines.append("Ihr sammelt: %s%s" % [ItemInfo.display_name(StringName(item["id"])),
+				" ×%d" % count if count > 1 else ""])
+	return lines
 
 
 ## Eigene Figur ist da (#116): Handel mit dem eigenen Inventar, Händlerfenster
