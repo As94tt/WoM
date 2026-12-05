@@ -135,5 +135,9 @@ npc_reichweite;5;Ansprechen eines NPCs (Rechtsklick, Taste F) geht bis zu dieser
 npc_schliessen_zusatz;3;Der NPC-Dialog schließt sich erst, wenn man so viele Meter weiter als die Ansprechreichweite entfernt ist (damit Wackeln ihn nicht schließt)
 npc_blickwinkel;120;Taste F spricht den nächsten NPC in Reichweite an, der in diesem Winkel in Grad vor der Figur steht (120 = ±60°)
 npc_leben;100;Leben freundlicher NPCs (Platzhalter, sie sind nicht angreifbar)
+# Händler (#116)
+haendler_preisfaktor;4;Kaufpreis einer Ware ohne eigenen Preis in haendler.csv = Verkaufswert × dieser Faktor (gerundet, mindestens 1 Kupfer, Platzhalter)
+haendler_rueckkauf_plaetze;12;So viele verkaufte Stapel kann ein Spieler zurückkaufen (je Spieler über alle Händler, der älteste fällt heraus, verfällt beim Verlassen der Welt)
+haendler_reservierung_s;10;Host: Antwortet der Käufer so viele Sekunden nicht auf einen gewährten Kauf, gibt der Host die reservierte Ware an den Vorrat zurück
 # Quests (#102)
 quest_max_aktiv;10;So viele Quests kann ein Charakter gleichzeitig angenommen haben (Platzhalter), darüber „Questlog ist voll.“

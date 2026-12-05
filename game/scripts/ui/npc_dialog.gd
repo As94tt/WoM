@@ -34,12 +34,22 @@ func set_rng(rng: RandomNumberGenerator) -> void:
 	_rng = rng
 
 
-## Dialog mit npc für player auf der Startseite zeigen.
-func show_npc(npc: Npc, player: Unit) -> void:
+## Dialog mit npc für player auf der Startseite zeigen. Hat eine Rolle eine
+## direkte Option (NpcRole.get_direct_option, z. B. reiner Händler, #116),
+## wird sie sofort gewählt und true zurückgegeben: Dann zeigt das HUD den
+## Dialog nicht.
+func show_npc(npc: Npc, player: Unit) -> bool:
 	_npc = npc
 	_player = player
 	_greeting = npc.pick_greeting(_rng) if npc != null else ""
 	show_page(NpcConversation.START)
+	if npc != null:
+		for role in npc.get_roles():
+			var direct := role.get_direct_option(player)
+			if direct != null:
+				choose(direct)
+				return true
+	return false
 
 
 func get_npc() -> Npc:

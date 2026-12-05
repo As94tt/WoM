@@ -78,6 +78,11 @@ extends Control
 ## verbindet es mit PlayerInteraction der eigenen Figur. Esc schließt es wie
 ## alle Fenster und beendet damit das Gespräch.
 ##
+## Händler (#116): Fenster „merchant“ am selben Platz (erstes Fenster in
+## LeftWindows) mit MerchantPanel als Inhalt; setup_merchant() verbindet es
+## mit PlayerMerchant. Es ersetzt den NPC-Dialog, solange gehandelt wird, und
+## öffnet die Taschen mit.
+##
 ## Quests (#121): Fenster „questlog“ (Taste L, Menüleisten-Button „Questlog
 ## (L)“) mittig im selben Platz wie die Talente; beide haben shared_place
 ## „center“, das Öffnen des einen schließt das andere (open_window). Inhalt
@@ -122,6 +127,9 @@ const NPC_DIALOG_SCENE := preload("res://scenes/ui/hud/npc_dialog.tscn")
 ## Questlog (#121): Fenster und Inhalt.
 const QUEST_LOG_WINDOW := &"questlog"
 const QUEST_LOG_SCENE := preload("res://scenes/ui/hud/quest_log.tscn")
+## Händlerfenster (#116): Fenster und Inhalt.
+const MERCHANT_WINDOW := &"merchant"
+const MERCHANT_PANEL_SCENE := preload("res://scenes/ui/hud/merchant_panel.tscn")
 
 ## Tastenkürzel des HUD an- oder abschalten (z. B. später für den Chat).
 var hotkeys_enabled := true
@@ -138,6 +146,12 @@ var _npc_dialog: NpcDialog = null
 var _interaction: PlayerInteraction = null
 ## Inhalt des Questlogs (#121).
 var _quest_log: QuestLog = null
+## Händlerfenster (#116): Inhalt und Handel der eigenen Figur. _merchant_switch
+## ist gesetzt, während der NPC-Dialog dem Händlerfenster Platz macht (das
+## Gespräch bleibt dabei offen).
+var _merchant_panel: MerchantPanel = null
+var _merchant: PlayerMerchant = null
+var _merchant_switch := false
 
 @onready var _game_menu: GameMenu = %GameMenu
 @onready var _action_bar_1: ActionBar = %ActionBar1
@@ -146,7 +160,8 @@ var _quest_log: QuestLog = null
 
 
 func _ready() -> void:
-	for window: HudWindow in [%NpcDialogWindow, %CharacterWindow, %SpellbookWindow, %TalentWindow,
+	for window: HudWindow in [%MerchantWindow, %NpcDialogWindow, %CharacterWindow, %SpellbookWindow,
+			%TalentWindow,
 			%QuestLogWindow, %MapWindow, %BagWindow]:
 		_windows[window.window_id] = window
 		window.visible = false
@@ -177,6 +192,10 @@ func _ready() -> void:
 	_npc_dialog = NPC_DIALOG_SCENE.instantiate()
 	%NpcDialogWindow.set_content(_npc_dialog)
 	_npc_dialog.close_requested.connect(close_window.bind(NPC_DIALOG_WINDOW))
+	# Händlerfenster (#116): Inhalt einsetzen; geöffnet wird es nur über setup_merchant.
+	_merchant_panel = MERCHANT_PANEL_SCENE.instantiate()
+	_merchant_panel.dialog_parent = self
+	%MerchantWindow.set_content(_merchant_panel)
 	# Questlog (#121): Inhalt einsetzen, Abbrechen fragt nach.
 	_quest_log = QUEST_LOG_SCENE.instantiate()
 	_quest_log.confirm_handler = ask
@@ -195,8 +214,9 @@ func setup_interaction(interaction: PlayerInteraction, player: PlayerCharacter) 
 	interaction.dialog_opened.connect(func(npc: Npc) -> void:
 		var window := get_hud_window(NPC_DIALOG_WINDOW)
 		window.title = npc.get_unit_name()
-		_npc_dialog.show_npc(npc, player)
-		open_window(NPC_DIALOG_WINDOW))
+		# Reiner Händler (#116): die Rolle öffnet ihr Fenster direkt.
+		if not _npc_dialog.show_npc(npc, player):
+			open_window(NPC_DIALOG_WINDOW))
 	interaction.dialog_closed.connect(func(_npc: Npc) -> void: close_window(NPC_DIALOG_WINDOW))
 
 
@@ -222,10 +242,41 @@ func get_quest_tracker() -> QuestTracker:
 	return %QuestTracker
 
 
+## Händlerfenster (#116) mit dem Handel der eigenen Figur verbinden
+## (GameWorld._setup_merchant). „Zeigt mir Eure Waren.“ tauscht den NPC-Dialog
+## gegen das Händlerfenster (gleicher Platz, Titel = Name des NPCs, das
+## Gespräch bleibt offen) und öffnet die Taschen mit. Schließen des Fensters
+## (X, Esc, Karte) beendet das Gespräch; endet das Gespräch (Entfernung,
+## Tod), schließt das Fenster. Fehler oben in der Mitte, Käufe und Verkäufe
+## im Log.
+func setup_merchant(merchant: PlayerMerchant, inventory: Inventory, equipment: PlayerEquipment = null) -> void:
+	_merchant = merchant
+	_merchant_panel.setup(merchant, inventory, equipment)
+	merchant.merchant_failed.connect(show_error)
+	merchant.trade_done.connect(add_log_message)
+	merchant.window_requested.connect(func(npc: Npc) -> void:
+		get_hud_window(MERCHANT_WINDOW).title = npc.get_unit_name()
+		_merchant_panel.show_npc(npc)
+		_merchant_switch = true
+		close_window(NPC_DIALOG_WINDOW)
+		_merchant_switch = false
+		open_window(MERCHANT_WINDOW)
+		open_window(&"bags"))
+	merchant.window_closed.connect(close_window.bind(MERCHANT_WINDOW))
+
+
+## Inhalt des Händlerfensters (#116).
+func get_merchant_panel() -> MerchantPanel:
+	return _merchant_panel
+
+
 func _on_window_toggled(window_id: StringName, is_open: bool) -> void:
-	if window_id == NPC_DIALOG_WINDOW and not is_open and _interaction != null \
+	if window_id == NPC_DIALOG_WINDOW and not is_open and not _merchant_switch and _interaction != null \
 			and is_instance_valid(_interaction) and _interaction.is_talking():
 		_interaction.close_dialog()
+	if window_id == MERCHANT_WINDOW and not is_open and _merchant != null and is_instance_valid(_merchant) \
+			and _merchant.is_open():
+		_merchant.close()
 
 
 ## Taschenplätze der Taschenleiste (#18), Reihenfolge wie in der Leiste.

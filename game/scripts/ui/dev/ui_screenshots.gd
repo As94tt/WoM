@@ -303,6 +303,20 @@ extends Node
 ##                                        (grau), Verlassen mit Log-Meldung.
 ##                                        Weitere Clients (bis 4) füllen nur die
 ##                                        Rahmen. Dateien gruppe_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-haendler
+##                                        Händler (#116): Zeiger, Dialog, Händler-
+##                                        fenster mit Tooltip, Kauf, Menge kaufen,
+##                                        „Nicht genug Geld.“, Verkauf per Rechts-
+##                                        klick, nicht verkäuflich, Plunder, Rückkauf,
+##                                        Ausverkauft, Nachfüllen, Weggehen.
+##                                        Dateien haendler_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-haendler-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-haendler-probe
+##                                        Zwei-Instanzen-Probe (#116): gemeinsamer
+##                                        Vorrat sinkt bei beiden, letzte Ware nur
+##                                        einmal, Nachfüllen; der Client verkauft,
+##                                        kauft zurück, verkauft Plunder, „Nicht
+##                                        genug Geld.“, Menge kaufen, geht weg
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -349,6 +363,8 @@ const ARG_QUEST_LOG_PROBE := "--ui-screenshots-questlog-probe"
 const ARG_QUEST_LOOT := "--ui-screenshots-questbeute"
 const ARG_QUEST_LOOT_PROBE := "--ui-screenshots-questbeute-probe"
 const ARG_PARTY := "--ui-screenshots-gruppe"
+const ARG_MERCHANT := "--ui-screenshots-haendler"
+const ARG_MERCHANT_PROBE := "--ui-screenshots-haendler-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -403,6 +419,8 @@ var _quest_log_probe := false
 var _quest_loot_tour := false
 var _quest_loot_probe := false
 var _party_probe := false
+var _merchant_tour := false
+var _merchant_probe := false
 var _is_client := false
 
 
@@ -455,6 +473,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var quest_loot := false
 	var quest_loot_probe := false
 	var party := false
+	var merchant := false
+	var merchant_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -541,6 +561,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			quest_loot_probe = true
 		elif arg == ARG_PARTY:
 			party = true
+		elif arg == ARG_MERCHANT:
+			merchant = true
+		elif arg == ARG_MERCHANT_PROBE:
+			merchant_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -590,6 +614,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._quest_loot_tour = hud and quest_loot
 	node._quest_loot_probe = quest_loot_probe and (hud or join)
 	node._party_probe = party and (hud or join)
+	node._merchant_tour = merchant and hud
+	node._merchant_probe = merchant_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -597,7 +623,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _party_probe:
+	if _merchant_probe:
+		if _is_client:
+			_run_merchant_probe_client()
+		else:
+			_run_merchant_probe_host()
+	elif _merchant_tour:
+		_run_merchant_tour()
+	elif _party_probe:
 		if _is_client:
 			_run_party_probe_client()
 		else:
@@ -6582,6 +6615,349 @@ func _run_party_probe_client() -> void:
 	hud.get_level_up_banner().visible = false
 	_party_log("Client, nach F2", world)
 	await _shot(_party_name("client_04_f2_waehlt_host"))
+	Network.leave_session()
+	await _wait(0.5)
+	get_tree().quit()
+
+
+# --- Händler (#116) ----------------------------------------------------------------
+
+const MERCHANT_NPC := &"haendlerin"
+const MERCHANT_TRADE_TEXT := "Zeigt mir Eure Waren."
+
+
+## Dateiname mit Fenstergröße: haendler_1280x720_<label>.
+func _merchant_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "haendler_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand von Vorrat, Geld, Rückkauf und Fenster im Log („Probe:“).
+func _merchant_log(label: String, world: Node, npc: Npc) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	var merchant := player.get_merchant()
+	var hud: Hud = world.get_hud()
+	var stock := npc.get_stock()
+	var inventory := merchant.get_inventory()
+	print("Probe: %s – Peer %d, Vorrat %s, Geld %s, Rückkauf %d, Fenster %s, Zeilen [%s]" % [label,
+			Network.get_local_peer_id(), Array(stock.stock) if stock != null else [],
+			ItemInfo.money_text(inventory.money if inventory != null else 0), merchant.get_buyback().size(),
+			"offen" if hud.is_window_open(&"merchant") else "zu", " | ".join(hud.get_merchant_panel().get_row_texts())])
+
+
+## Meldungen und Log-Zeilen des Handels auch in der Konsole ausgeben.
+func _merchant_watch(player: PlayerCharacter) -> void:
+	var merchant := player.get_merchant()
+	merchant.merchant_failed.connect(func(message: String) -> void:
+		print("Probe: Peer %d Meldung „%s“" % [Network.get_local_peer_id(), message]))
+	merchant.trade_done.connect(func(message: String) -> void:
+		print("Probe: Peer %d Log „%s“" % [Network.get_local_peer_id(), message]))
+
+
+## Händlerin ansprechen und „Zeigt mir Eure Waren.“ wählen.
+func _merchant_open(world: Node, npc: Npc, side: float) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	_npc_place(world, npc, 3.2, side, 1.4)
+	await _wait(2.0)
+	_npc_right_click(player, npc)
+	await _wait(1.0)
+	(world.get_hud() as Hud).get_npc_dialog().choose_text(MERCHANT_TRADE_TEXT)
+	await _wait(0.5)
+
+
+## Taschenfenster des HUD.
+func _merchant_bag_panel(hud: Hud) -> InventoryPanel:
+	var area := hud.get_hud_window(&"bags").get_content_area()
+	return area.get_child(0) as InventoryPanel if area.get_child_count() > 0 else null
+
+
+## Rechtsklick auf den ersten Stapel des Gegenstands in der Tasche (wie mit der Maus).
+func _merchant_right_click_item(hud: Hud, inventory: Inventory, item_id: StringName) -> void:
+	var place := inventory.find_item(item_id)
+	var slot := _merchant_bag_panel(hud).get_item_slot(place.x, place.y) if place.x >= 0 else null
+	if slot == null:
+		print("Probe: %s nicht in der Tasche" % item_id)
+		return
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = true
+	slot._gui_input(event)
+
+
+## Bildschirmfoto-Tour (#116): Zeiger, Dialog, Händlerfenster mit Tooltip,
+## Kauf, Menge kaufen, „Nicht genug Geld.“, Verkauf per Rechtsklick,
+## nicht verkäuflich, Plunder verkaufen, Rückkauf, Ausverkauft, Nachfüllen,
+## Weggehen.
+func _run_merchant_tour() -> void:
+	var world := await _await_world()
+	var npc: Npc = (await _npc_find(MERCHANT_NPC)) if world != null else null
+	if world == null or npc == null:
+		push_error("UiScreenshots: Spielwelt oder Händlerin nicht gefunden")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var merchant := player.get_merchant()
+	var inventory := merchant.get_inventory()
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	var players: Array = [player]
+	_merchant_watch(player)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 116
+	hud.get_npc_dialog().set_rng(rng)
+	inventory.clear()
+	inventory.money = 100
+	inventory.add_item(&"wolfsfell", 3)
+	inventory.add_item(&"zahn_zerbrochen", 4)
+	inventory.add_item(&"wolfspelz_zerrissen", 2)
+	inventory.add_item(&"brief_versiegelt", 1)
+	# 1. Zeiger „merchant“ über der Händlerin.
+	_npc_place(world, npc, 6.0, 0.3, 1.0)
+	await _bar_alive(players, 3.0)
+	hud.get_level_up_banner().visible = false
+	await _npc_mouse_on(npc, input)
+	print("Probe: Zeiger über der Händlerin: %s" % input.get_world_cursor())
+	await _shot(_merchant_name("01_zeiger_merchant"))
+	_npc_cursor_hide()
+	# 2. Dialog mit „Zeigt mir Eure Waren.“
+	_npc_place(world, npc, 3.2, 0.5, 1.4)
+	await _bar_alive(players, 2.0)
+	_npc_right_click(player, npc)
+	await _bar_alive(players, 1.0)
+	_bar_mouse()
+	await _shot(_merchant_name("02_dialog_option"))
+	# 3. Händlerfenster statt Dialog, Taschen offen.
+	hud.get_npc_dialog().choose_text(MERCHANT_TRADE_TEXT)
+	await _bar_alive(players, 0.6)
+	_merchant_log("Tour Fenster offen", world, npc)
+	await _shot(_merchant_name("03_haendlerfenster"))
+	# 4. Tooltip einer Ware.
+	var panel := hud.get_merchant_panel()
+	var slot := panel.get_row_slot(1)
+	var tip := await _show_tooltip(hud, slot._make_custom_tooltip("") as Control, slot)
+	tip.position.x = slot.get_global_rect().end.x + 12.0
+	await _bar_alive(players, 0.3)
+	await _shot(_merchant_name("04_tooltip_ware"))
+	tip.queue_free()
+	# 5. Klick kauft ein Schwert: Vorrat sinkt, Log-Zeile.
+	panel.click_row(1)
+	await _bar_alive(players, 0.6)
+	_merchant_log("Tour Schwert gekauft", world, npc)
+	await _shot(_merchant_name("05_kauf_vorrat_sinkt"))
+	# 6. Umschalt + Klick: Menge kaufen.
+	panel.click_row(0, true)
+	await _bar_alive(players, 0.3)
+	var dialog := panel.get_quantity_dialog()
+	if dialog != null:
+		dialog.set_amount(5)
+	await _bar_alive(players, 0.3)
+	await _shot(_merchant_name("06_menge_kaufen"))
+	if dialog != null:
+		dialog._on_confirm()
+	await _bar_alive(players, 0.6)
+	_merchant_log("Tour 5 Brot gekauft", world, npc)
+	await _shot(_merchant_name("07_menge_gekauft"))
+	# 7. Nicht genug Geld für die Lederkappe (Preis rot).
+	panel.click_row(2)
+	await _bar_alive(players, 0.3)
+	_merchant_log("Tour zu wenig Geld", world, npc)
+	await _shot(_merchant_name("08_nicht_genug_geld"))
+	# 8. Rechtsklick in der Tasche verkauft den ganzen Stapel.
+	_merchant_right_click_item(hud, inventory, &"wolfsfell")
+	await _bar_alive(players, 0.6)
+	_merchant_log("Tour Wolfsfell verkauft", world, npc)
+	await _shot(_merchant_name("09_verkauf_rechtsklick"))
+	# 9. Questgegenstand: nicht verkäuflich.
+	_merchant_right_click_item(hud, inventory, &"brief_versiegelt")
+	await _bar_alive(players, 0.3)
+	await _shot(_merchant_name("10_nicht_verkaeuflich"))
+	# 10. Plunder verkaufen.
+	panel.sell_junk()
+	await _bar_alive(players, 0.6)
+	_merchant_log("Tour Plunder verkauft", world, npc)
+	await _shot(_merchant_name("11_plunder_verkauft"))
+	# 11. Reiter Rückkauf, dann zurückkaufen.
+	panel.show_tab(MerchantPanel.TAB_BUYBACK)
+	await _bar_alive(players, 0.6)
+	await _shot(_merchant_name("12_rueckkauf"))
+	panel.click_row(panel.get_row_texts().size() - 1)
+	await _bar_alive(players, 0.6)
+	_merchant_log("Tour zurückgekauft", world, npc)
+	await _shot(_merchant_name("13_zurueckgekauft"))
+	# 12. Letztes Schwert: ausverkauft, nach 30 s +1.
+	panel.show_tab(MerchantPanel.TAB_BUY)
+	inventory.money = 500
+	panel.click_row(1)
+	await _bar_alive(players, 0.5)
+	panel.click_row(1)
+	await _bar_alive(players, 0.5)
+	_merchant_log("Tour ausverkauft", world, npc)
+	await _shot(_merchant_name("14_ausverkauft"))
+	var sword := npc.get_stock().index_of(&"schwert_rostig")
+	var start := Time.get_ticks_msec()
+	while npc.get_stock().get_amount(sword) < 1 and Time.get_ticks_msec() - start < 70000:
+		await _bar_alive(players, 0.5)
+	await _bar_alive(players, 0.5)
+	_merchant_log("Tour nachgefüllt", world, npc)
+	await _shot(_merchant_name("15_nachgefuellt"))
+	# 13. Weggehen: Fenster schließt ab 8 m.
+	_npc_place(world, npc, 11.0, 0.3, 1.0)
+	await _bar_alive(players, 1.5)
+	_merchant_log("Tour weggegangen", world, npc)
+	await _shot(_merchant_name("16_weg_fenster_zu"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#116), Host: öffnet das Händlerfenster, sobald der
+## Client da ist, kauft ein Schwert (Vorrat 2 → 1 bei beiden), kauft
+## gleichzeitig mit dem Client das letzte (nur einer bekommt es) und wartet
+## auf das Nachfüllen. Gibt den Vorrat aus, bis der Client geht.
+func _run_merchant_probe_host() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var npc := await _npc_find(MERCHANT_NPC)
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var inventory := player.get_merchant().get_inventory()
+	var players: Array = world.get_all_players()
+	_merchant_watch(player)
+	inventory.money = 500
+	await _merchant_open(world, npc, 0.6)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	# Warten, bis auch der Client mit der Händlerin spricht.
+	var start := Time.get_ticks_msec()
+	while npc.get_talker_peers().size() < 2 and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 2.0)
+	_merchant_log("Host, beide beim Händler", world, npc)
+	await _shot(_merchant_name("host_1_fenster"))
+	var panel := hud.get_merchant_panel()
+	var sword := npc.get_stock().index_of(&"schwert_rostig")
+	panel.click_row(1)
+	await _bar_alive(players, 2.0)
+	_merchant_log("Host hat ein Schwert gekauft", world, npc)
+	await _shot(_merchant_name("host_2_vorrat_1"))
+	# Gleichzeitig mit dem Client (beide 2 s nach Vorrat 1) das letzte kaufen.
+	panel.click_row(1)
+	await _bar_alive(players, 1.5)
+	_merchant_log("Host nach dem Kauf der letzten Ware", world, npc)
+	await _shot(_merchant_name("host_3_letzte_ware"))
+	start = Time.get_ticks_msec()
+	while npc.get_stock().get_amount(sword) < 1 and Time.get_ticks_msec() - start < 70000:
+		await _bar_alive(players, 0.5)
+	await _bar_alive(players, 0.5)
+	_merchant_log("Host nachgefüllt", world, npc)
+	await _shot(_merchant_name("host_4_nachgefuellt"))
+	# Warten, bis der Client die Sitzung verlässt.
+	start = Time.get_ticks_msec()
+	while world.get_all_players().size() > 1 and Time.get_ticks_msec() - start < 120000:
+		await _bar_alive(players, 0.5)
+	await _bar_alive(players, 1.0)
+	_merchant_log("Host, Client hat verlassen", world, npc)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#116), Client: öffnet das Fenster, sieht den Vorrat
+## nach dem Kauf des Hosts sinken, wünscht gleichzeitig die letzte Ware
+## („Ausverkauft.“), verkauft, kauft zurück, verkauft Plunder, „Nicht genug
+## Geld.“, Menge kaufen, wartet auf das Nachfüllen, geht weg und verlässt
+## die Sitzung.
+func _run_merchant_probe_client() -> void:
+	var world := await _await_world()
+	var npc: Npc = (await _npc_find(MERCHANT_NPC)) if world != null else null
+	if world == null or npc == null:
+		print("Probe: Client sieht keine Händlerin")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var merchant := player.get_merchant()
+	var inventory := merchant.get_inventory()
+	_merchant_watch(player)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 116
+	hud.get_npc_dialog().set_rng(rng)
+	# Eigenes Geld und Gegenstände wie über das Entwickler-Panel (nur die
+	# eigene Tasche; der Host sieht sie nicht).
+	inventory.clear()
+	inventory.money = 200
+	inventory.add_item(&"wolfsfell", 3)
+	inventory.add_item(&"zahn_zerbrochen", 4)
+	await _wait(5.0)
+	await _merchant_open(world, npc, -0.6)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	var stock := npc.get_stock()
+	var sword := stock.index_of(&"schwert_rostig")
+	_merchant_log("Client, Fenster offen", world, npc)
+	await _shot(_merchant_name("client_1_fenster"))
+	var start := Time.get_ticks_msec()
+	while stock.get_amount(sword) != 1 and Time.get_ticks_msec() - start < 60000:
+		await get_tree().process_frame
+	await _wait(0.5)
+	_merchant_log("Client sieht den Kauf des Hosts", world, npc)
+	await _shot(_merchant_name("client_2_vorrat_sinkt"))
+	# Gleichzeitig mit dem Host die letzte Ware (beide 2 s nach Vorrat 1).
+	await _wait(1.5)
+	var panel := hud.get_merchant_panel()
+	panel.click_row(1)
+	await _wait(1.5)
+	_merchant_log("Client nach dem Wunsch auf die letzte Ware", world, npc)
+	await _shot(_merchant_name("client_3_letzte_ware"))
+	# Verkauf per Rechtsklick, Rückkauf, Plunder.
+	_merchant_right_click_item(hud, inventory, &"wolfsfell")
+	await _wait(1.0)
+	_merchant_log("Client hat verkauft", world, npc)
+	await _shot(_merchant_name("client_4_verkauf"))
+	panel.show_tab(MerchantPanel.TAB_BUYBACK)
+	await _wait(0.5)
+	await _shot(_merchant_name("client_5_rueckkauf"))
+	panel.click_row(0)
+	await _wait(1.0)
+	_merchant_log("Client hat zurückgekauft", world, npc)
+	await _shot(_merchant_name("client_6_zurueckgekauft"))
+	panel.show_tab(MerchantPanel.TAB_BUY)
+	panel.sell_junk()
+	await _wait(1.0)
+	_merchant_log("Client hat Plunder verkauft", world, npc)
+	await _shot(_merchant_name("client_7_plunder"))
+	inventory.money = 10
+	panel.click_row(2)
+	await _wait(0.5)
+	_merchant_log("Client zu wenig Geld", world, npc)
+	await _shot(_merchant_name("client_8_nicht_genug_geld"))
+	inventory.money = 200
+	panel.click_row(0, true)
+	await _wait(0.3)
+	var dialog := panel.get_quantity_dialog()
+	if dialog != null:
+		dialog.set_amount(3)
+	await _wait(0.3)
+	await _shot(_merchant_name("client_9_menge_kaufen"))
+	if dialog != null:
+		dialog._on_confirm()
+	await _wait(1.0)
+	_merchant_log("Client hat 3 Brot gekauft", world, npc)
+	start = Time.get_ticks_msec()
+	while stock.get_amount(sword) < 1 and Time.get_ticks_msec() - start < 70000:
+		await _wait(0.5)
+	await _wait(0.5)
+	_merchant_log("Client nachgefüllt", world, npc)
+	await _shot(_merchant_name("client_10_nachgefuellt"))
+	# Weggehen: Fenster schließt; dann die Sitzung verlassen.
+	_npc_place(world, npc, 11.0, -0.3, 1.0)
+	await _wait(1.5)
+	_merchant_log("Client weggegangen", world, npc)
+	await _shot(_merchant_name("client_11_weg_fenster_zu"))
 	Network.leave_session()
 	await _wait(0.5)
 	get_tree().quit()

@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/combat/unit_combat.gd" id="3_combat"]
 [ext_resource type="Script" path="res://scripts/combat/unit_caster.gd" id="4_caster"]
 [ext_resource type="Script" path="res://scripts/npc/npc_marker.gd" id="5_marker"]
+[ext_resource type="Script" path="res://scripts/merchant/merchant_stock.gd" id="6_stock"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.4
@@ -47,6 +48,11 @@ properties/4/replication_mode = 2
 properties/5/path = NodePath("Combat:threat_state")
 properties/5/spawn = true
 properties/5/replication_mode = 2
+
+[sub_resource type="SceneReplicationConfig" id="Replication_stock"]
+properties/0/path = NodePath(".:stock")
+properties/0/spawn = true
+properties/0/replication_mode = 2
 
 [sub_resource type="SceneReplicationConfig" id="Replication_cast"]
 properties/0/path = NodePath("Caster:cast_state")
@@ -118,3 +124,10 @@ script = ExtResource("4_caster")
 [node name="CastSync" type="MultiplayerSynchronizer" parent="."]
 root_path = NodePath("..")
 replication_config = SubResource("Replication_cast")
+
+[node name="Stock" type="Node" parent="."]
+script = ExtResource("6_stock")
+
+[node name="StockSync" type="MultiplayerSynchronizer" parent="Stock"]
+root_path = NodePath("..")
+replication_config = SubResource("Replication_stock")

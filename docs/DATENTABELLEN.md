@@ -519,7 +519,7 @@ Eindeutig: die Kombination `haendler` + `gegenstand`.
 | `gegenstand` | Verweis | ja |  | Gegenstand aus `gegenstaende.csv` | Angebotener Gegenstand. |
 | `preis` | Ganzzahl |  |  | ab 0 | Preis in Kupfer; leer = Standardpreis. |
 | `vorrat` | Ganzzahl |  |  | ab 0 | Vorrat; leer = unbegrenzt. |
-| `auffuellen_s` | Kommazahl |  |  | ab 0 | Sekunden, bis der Vorrat wieder aufgefüllt ist. |
+| `auffuellen_s` | Kommazahl |  |  | ab 0 | Nachfüllen: +1 Stück alle X Sekunden bis `vorrat`; leer = Einmalvorrat (wird nie aufgefüllt). |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
 #### seltenheiten.csv – Seltenheiten

@@ -11,7 +11,9 @@ extends VBoxContainer
 ## „X wirklich zerstören?“ (über confirm_handler, im Spiel Hud.ask).
 ## Fehlermeldungen („Inventar ist voll.“) gehen über error an das HUD.
 ## Rein lokal, nichts wird synchronisiert. Seit #29 kennt das Fenster die
-## Ausrüstung des eigenen Charakters (setup_equipment): Rechtsklick legt an,
+## Ausrüstung des eigenen Charakters (setup_equipment): Rechtsklick legt an
+## (bei offenem Händlerfenster verkauft er seit #116 den ganzen Stapel,
+## setup_merchant),
 ## nicht nutzbare Gegenstände tragen einen roten Schleier, Tooltips vergleichen
 ## mit der angelegten Ausrüstung. Loslassen über dem Charakterfenster zerstört
 ## nichts.
@@ -34,6 +36,7 @@ var dialog_parent: Node = null
 
 var _inventory: Inventory = null
 var _equipment: PlayerEquipment = null
+var _merchant: PlayerMerchant = null
 var _slots: Array[ItemSlot] = []
 var _group_labels: Dictionary[int, Label] = {}
 var _layout_key := ""
@@ -136,6 +139,14 @@ func setup_equipment(equipment: PlayerEquipment) -> void:
 		slot.equipment = _equipment
 	if _inventory != null and is_node_ready():
 		_refresh()
+
+
+## Handel des eigenen Charakters (#116): Rechtsklick verkauft bei offenem
+## Händlerfenster.
+func setup_merchant(merchant: PlayerMerchant) -> void:
+	_merchant = merchant
+	for slot in _slots:
+		slot.merchant = _merchant
 
 
 ## Platz im Fenster oder null (für Tests).
@@ -271,6 +282,7 @@ func _rebuild() -> void:
 			var slot: ItemSlot = ITEM_SLOT_SCENE.instantiate()
 			grid.add_child(slot)
 			slot.equipment = _equipment
+			slot.merchant = _merchant
 			slot.setup(_inventory, container, index)
 			slot.error.connect(error.emit)
 			slot.split_requested.connect(request_split)

@@ -314,6 +314,11 @@ func get_interaction() -> PlayerInteraction:
 	return get_node_or_null(^"Interaction") as PlayerInteraction
 
 
+## Handel mit Händlern (#116): Buchen beim Besitzer, Prüfen beim Host.
+func get_merchant() -> PlayerMerchant:
+	return get_node_or_null(^"Merchant") as PlayerMerchant
+
+
 ## Zielauswahl (#31); nur beim Besitzer, sonst null.
 func get_targeting() -> Targeting:
 	return get_node_or_null(^"Targeting") as Targeting

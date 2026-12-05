@@ -11,6 +11,8 @@ extends RefCounted
 ##   Startseite, obwohl der NPC Begrüßungen hat
 ## - unbekannte Platzhalter (erlaubt nur {name} und {klasse}, NpcText) in
 ##   Begrüßungen, Seiten, Optionen und Rollentexten
+## - Händler (#116): Rolle „haendler“ ohne parameter bzw. ohne Zeile in
+##   haendler.csv; Ware ohne preis, deren Gegenstand keinen Verkaufswert hat
 ## Warnungen (der Stand bleibt gültig):
 ## - NPC ohne Rolle (Dialog zeigt nur die Begrüßung)
 ## - Gesprächsseiten bei einem NPC ohne Rolle „einfach“ (werden nicht gezeigt)
@@ -19,6 +21,8 @@ const NPCS := "npcs"
 const ROLES := "npc_rollen"
 const PAGES := "npc_gespraeche"
 const SIMPLE_ROLE := &"einfach"
+const MERCHANTS := "haendler"
+const ITEMS := "gegenstaende"
 
 
 static func check(data_set: DataSet) -> void:
@@ -33,6 +37,8 @@ static func check(data_set: DataSet) -> void:
 			roles_by_npc[npc] = []
 		(roles_by_npc[npc] as Array).append(String(role_id))
 		_check_placeholders(data_set, ROLES, row, "text")
+		if role_id == MerchantRules.ROLE_ID:
+			_check_merchant_role(data_set, row)
 	var rows_by_npc: Dictionary = {}  # npc → Array[TableRow]
 	for row: TableRow in data_set.get_rows(PAGES):
 		var npc := str(row.get_value("npc", ""))
@@ -61,6 +67,32 @@ static func check(data_set: DataSet) -> void:
 			data_set.add_warning(PAGES + ".csv", (page_rows[0] as TableRow).line, "npc",
 					"NPC ‚%s‘ hat Gesprächsseiten, aber nicht die Rolle „einfach“; sie werden nicht gezeigt." % npc)
 		_check_tree(data_set, npc, page_rows, not greetings.is_empty())
+	_check_wares(data_set)
+
+
+## Rolle „haendler“ (#116): parameter nennt einen Händler mit Waren.
+static func _check_merchant_role(data_set: DataSet, row: TableRow) -> void:
+	var merchant := str(row.get_value("parameter", ""))
+	if merchant == "":
+		data_set.add_error(ROLES + ".csv", row.line, "parameter",
+				"Rolle „haendler“ braucht als parameter eine Händler-ID aus haendler.csv.")
+	elif data_set.get_rows_where(MERCHANTS, "haendler", merchant).is_empty():
+		data_set.add_error(ROLES + ".csv", row.line, "parameter",
+				"Händler ‚%s‘ hat keine Waren in haendler.csv." % merchant)
+
+
+## Waren (#116): Preis muss sich ergeben; Nachfüllen nur mit Vorrat.
+static func _check_wares(data_set: DataSet) -> void:
+	for row: TableRow in data_set.get_rows(MERCHANTS):
+		var item := str(row.get_value("gegenstand", ""))
+		if row.is_blank("preis"):
+			var found := data_set.get_rows_where(ITEMS, "id", item)
+			if not found.is_empty() and int(found[0].get_value("verkaufswert", 0)) <= 0:
+				data_set.add_error(MERCHANTS + ".csv", row.line, "preis",
+						"Ware ‚%s‘ hat keinen preis und keinen verkaufswert; der Standardpreis ergibt sich aus dem Verkaufswert." % item)
+		if not row.is_blank("auffuellen_s") and row.is_blank("vorrat"):
+			data_set.add_warning(MERCHANTS + ".csv", row.line, "auffuellen_s",
+					"Ware ‚%s‘ hat auffuellen_s, aber keinen vorrat (unbegrenzt); das Nachfüllen wirkt nicht." % item)
 
 
 ## Seiten, Ziele und Erreichbarkeit des Gesprächsbaums eines NPCs.
