@@ -81,6 +81,21 @@ func get_page_text(_player: Unit, _page: StringName) -> String:
 	return ""
 
 
+## Begrüßung, die statt der zufälligen aus npcs.csv auf der Startseite steht
+## (z. B. die Ablehnung eines Lehrers bei fremder Klasse, #117); "" = keine.
+## Die erste Rolle mit Text gewinnt. Platzhalter ersetzt der Dialog (NpcText).
+func get_greeting(_player: Unit) -> String:
+	return ""
+
+
+## Fähigkeiten, die der Dialog auf der Seite page unter dem Text als
+## Icon-Zeilen zeigt (wie im Zauberbuch, mit Tooltip; z. B. „Was werde ich
+## noch lernen?“ des Lehrers, #117). Leer = keine Zeilen.
+func get_page_abilities(_player: Unit, _page: StringName) -> Array[AbilityData]:
+	var none: Array[AbilityData] = []
+	return none
+
+
 ## Optionen dieser Rolle auf der Seite page des Dialogs (Startseite
 ## NpcConversation.START oder eigene Seiten, siehe get_page_text).
 func get_options(_player: Unit, _page: StringName) -> Array[NpcOption]:

@@ -9,7 +9,12 @@ extends VBoxContainer
 ## Optionen mit Zielseite wechseln nur lokal die Seite; andere führt die
 ## Rolle aus (NpcRole.on_option). Seiten können einer Rolle gehören
 ## (NpcRole.get_page_text, z. B. Questseiten des Questgebers, #120), sonst
-## kommen sie aus dem Gesprächsbaum. Der Dialog kennt keine einzelne Rolle: Eine
+## kommen sie aus dem Gesprächsbaum. Zwischen Text und Optionen stehen die
+## Fähigkeiten der Seite als Icon-Zeilen (NpcRole.get_page_abilities, z. B.
+## „Was werde ich noch lernen?“ des Lehrers, #117; SpellbookEntry mit Tooltip
+## wie im Zauberbuch). Eine Rolle kann die Begrüßung ersetzen
+## (NpcRole.get_greeting, z. B. Ablehnung fremder Klassen beim Lehrer). Der
+## Dialog kennt keine einzelne Rolle: Eine
 ## neue Rolle ändert hier nichts. Platzhalter ({name}, {klasse}) ersetzt
 ## NpcText mit der eigenen Figur. Rein lokal, nichts wird übertragen.
 
@@ -17,6 +22,7 @@ extends VBoxContainer
 signal close_requested
 
 const GOODBYE_TEXT := "Auf Wiedersehen."
+const ENTRY_SCENE := preload("res://scenes/ui/hud/spellbook_entry.tscn")
 
 var _npc: Npc = null
 var _player: Unit = null
@@ -26,6 +32,7 @@ var _rng: RandomNumberGenerator = null
 
 @onready var _title_label: Label = %NpcTitle
 @onready var _text_label: Label = %PageText
+@onready var _abilities_box: VBoxContainer = %Abilities
 @onready var _options: VBoxContainer = %Options
 
 
@@ -41,7 +48,7 @@ func set_rng(rng: RandomNumberGenerator) -> void:
 func show_npc(npc: Npc, player: Unit) -> bool:
 	_npc = npc
 	_player = player
-	_greeting = npc.pick_greeting(_rng) if npc != null else ""
+	_greeting = _greeting_for(npc, player)
 	show_page(NpcConversation.START)
 	if npc != null:
 		for role in npc.get_roles():
@@ -70,12 +77,29 @@ func show_page(page: StringName) -> void:
 	var text := _greeting if page == NpcConversation.START else _page_text(page)
 	_text_label.text = NpcText.fill(text, _player)
 	_text_label.visible = _text_label.text != ""
+	for child in _abilities_box.get_children():
+		_abilities_box.remove_child(child)
+		child.queue_free()
+	var character := _player as PlayerCharacter
+	var player_abilities := character.get_abilities() if character != null and is_instance_valid(character) else null
+	for ability in get_page_abilities():
+		var entry: SpellbookEntry = ENTRY_SCENE.instantiate()
+		_abilities_box.add_child(entry)
+		entry.setup(ability, player_abilities, false)
+	_abilities_box.visible = _abilities_box.get_child_count() > 0
 	for child in _options.get_children():
 		_options.remove_child(child)
 		child.queue_free()
 	for option in get_options():
 		_add_button(option)
 	_add_button(NpcOption.create(GOODBYE_TEXT))
+
+
+## Aktuelle Seite neu aufbauen, z. B. wenn sich Stufe oder Spezialisierung
+## geändert haben (Klassenlehrer, #117); die Begrüßung bleibt.
+func refresh() -> void:
+	if get_npc() != null:
+		show_page(_page)
 
 
 ## Optionen der aktuellen Seite (ohne „Auf Wiedersehen.“), Rollen in ihrer Reihenfolge.
@@ -86,6 +110,28 @@ func get_options() -> Array[NpcOption]:
 		return result
 	for role in npc.get_roles():
 		result.append_array(role.get_options(_player, _page))
+	return result
+
+
+## Fähigkeiten der aktuellen Seite (Icon-Zeilen), Rollen in ihrer Reihenfolge.
+func get_page_abilities() -> Array[AbilityData]:
+	var result: Array[AbilityData] = []
+	var npc := get_npc()
+	if npc == null:
+		return result
+	for role in npc.get_roles():
+		for ability in role.get_page_abilities(_player, _page):
+			if ability != null and not result.has(ability):
+				result.append(ability)
+	return result
+
+
+## Angezeigte Icon-Zeilen (für Tests und Bildschirmfotos).
+func get_ability_entries() -> Array[SpellbookEntry]:
+	var result: Array[SpellbookEntry] = []
+	for child in _abilities_box.get_children():
+		if child is SpellbookEntry and not child.is_queued_for_deletion():
+			result.append(child)
 	return result
 
 
@@ -127,6 +173,18 @@ func choose_text(text: String) -> bool:
 			choose(option)
 			return true
 	return false
+
+
+## Begrüßung der Startseite: Text einer Rolle (NpcRole.get_greeting, z. B.
+## Ablehnung des Lehrers) oder eine zufällige aus npcs.csv.
+func _greeting_for(npc: Npc, player: Unit) -> String:
+	if npc == null:
+		return ""
+	for role in npc.get_roles():
+		var text := role.get_greeting(player)
+		if text != "":
+			return text
+	return npc.pick_greeting(_rng)
 
 
 ## Text einer Seite: zuerst eigene Seiten der Rollen (NpcRole.get_page_text,

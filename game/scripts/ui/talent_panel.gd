@@ -15,6 +15,11 @@ extends VBoxContainer
 ##   zurück – vorläufig, bis „Übernehmen“; „Verwerfen“ macht es rückgängig.
 ##   „Talente zurücksetzen“ und „Spezialisierung wechseln“ (mit Bestätigung).
 ##   Alle Änderungen nur außerhalb des Kampfes („Im Kampf nicht möglich“).
+## - Klassenlehrer (#117): Gilt die Spielkonstante spezialisierung_nur_beim_lehrer
+##   für die Klasse, sind „Spezialisierung wählen“ und „Spezialisierung
+##   wechseln“ ohne offenes Gespräch mit dem eigenen Klassenlehrer
+##   deaktiviert (Tooltip „Nur beim Klassenlehrer.“, dazu ein Hinweis). Der
+##   Zustand folgt dem Gespräch (PlayerInteraction.dialog_opened/closed).
 ##
 ## Rein lokal: zeigt den Stand der eigenen Figur (PlayerTalents) und schickt
 ## Wünsche an den Host (request_*), der prüft und den neuen Stand überträgt.
@@ -71,6 +76,10 @@ func setup(player: PlayerCharacter) -> void:
 	var stats := player.get_stats() if player != null else null
 	if stats != null and not stats.stats_changed.is_connected(_refresh_state):
 		stats.stats_changed.connect(_refresh_state)
+	var interaction := player.get_interaction() if player != null else null
+	if interaction != null and not interaction.dialog_opened.is_connected(_on_dialog_changed):
+		interaction.dialog_opened.connect(_on_dialog_changed)
+		interaction.dialog_closed.connect(_on_dialog_changed)
 	_specs = _talents.get_specializations() if _talents != null else []
 	_reset_pending()
 	_tab_index = _default_tab()
@@ -205,7 +214,7 @@ func press_reset() -> void:
 func press_switch() -> void:
 	if _talents == null:
 		return
-	var reason := _talents.get_change_block_reason()
+	var reason := _switch_block_reason()
 	if reason != "":
 		error.emit(reason)
 		return
@@ -227,6 +236,11 @@ func _default_tab() -> int:
 func _reset_pending() -> void:
 	_pending = _talents.get_ranks() if _talents != null else {}
 	_pending_spec = _talents.get_spec_id() if _talents != null else &""
+
+
+## Gespräch mit einem NPC begonnen oder beendet (Klassenlehrer, #117).
+func _on_dialog_changed(_npc: Npc) -> void:
+	_refresh_state()
 
 
 func _on_talents_changed() -> void:
@@ -391,6 +405,8 @@ func _refresh_state() -> void:
 			status.append("Nur zur Ansicht – gewählt ist „%s“." % _talents.get_spec().display_name)
 		if _talents.has_spec() and not _talents.are_talents_active():
 			status.append("Mehr Punkte ausgegeben als vorhanden: Die Talente ruhen.")
+	if _talents != null and _talents.has_spec_level() and _talents.get_trainer_block_reason() != "":
+		status.append(TrainerRules.HINT_ONLY_AT_TRAINER)
 	if _talents != null and _talents.is_in_combat():
 		status.append(PlayerTalents.COMBAT_REASON)
 	if has_pending_changes():
@@ -438,11 +454,12 @@ func _refresh_state() -> void:
 	_apply_button.disabled = not has_pending_changes() or in_combat
 	_discard_button.disabled = not has_pending_changes()
 	_reset_button.disabled = in_combat or _talents == null or _talents.get_spent_points() == 0
-	_switch_button.disabled = in_combat
+	var switch_reason := _switch_block_reason()
+	_switch_button.disabled = switch_reason != ""
 	var combat_tip := PlayerTalents.COMBAT_REASON if in_combat else ""
 	_apply_button.tooltip_text = combat_tip
 	_reset_button.tooltip_text = combat_tip
-	_switch_button.tooltip_text = combat_tip
+	_switch_button.tooltip_text = switch_reason
 
 
 func _find_row_lock(row_index: int) -> Label:
@@ -541,7 +558,17 @@ func _choose_block_reason(spec: SpecializationData) -> String:
 		return "Spezialisierung ab Stufe %d." % TalentRules.spec_level()
 	if _talents.has_spec():
 		return "Erst die Spezialisierung wechseln."
-	return _talents.get_change_block_reason()
+	var reason := _talents.get_change_block_reason()
+	return reason if reason != "" else _talents.get_trainer_block_reason()
+
+
+## Warum „Spezialisierung wechseln“ gerade nicht geht (leer = geht): im Kampf
+## oder nur beim Klassenlehrer (#117).
+func _switch_block_reason() -> String:
+	if _talents == null:
+		return "Keine Spezialisierung."
+	var reason := _talents.get_change_block_reason()
+	return reason if reason != "" else _talents.get_trainer_block_reason()
 
 
 func _confirm(title: String, message: String, confirm_text: String, action: Callable) -> void:

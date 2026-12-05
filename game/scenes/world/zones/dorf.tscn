@@ -90,6 +90,16 @@ transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 15, 0, -17)
 script = ExtResource("11_npc_spawn_point")
 npc_id = &"haendlerin"
 
+[node name="Magierlehrerin" type="Marker3D" parent="Npcs"]
+transform = Transform3D(0.765, 0, -0.644, 0, 1, 0, 0.644, 0, 0.765, -16, 0, 19)
+script = ExtResource("11_npc_spawn_point")
+npc_id = &"magierlehrerin"
+
+[node name="Kriegerlehrer" type="Marker3D" parent="Npcs"]
+transform = Transform3D(0.846, 0, -0.534, 0, 1, 0, 0.534, 0, 0.846, -12, 0, 19)
+script = ExtResource("11_npc_spawn_point")
+npc_id = &"kriegerlehrer"
+
 [node name="Npc3" parent="Placeholders" instance=ExtResource("5_placeholder_post")]
 position = Vector3(-10, 0, -55)
 kind = ExtResource("6_npc")

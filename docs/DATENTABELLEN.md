@@ -611,8 +611,8 @@ Eindeutig: die Kombination `npc` + `rolle`.
 | Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
 | --- | --- | --- | --- | --- | --- |
 | `npc` | Verweis | ja |  | NPC aus `npcs.csv` | NPC, der die Rolle hat. |
-| `rolle` | ID | ja |  |  | Rolle: „einfach“ (Gespräch), „questgeber“ (bietet Quests an und nimmt sie ab; welche, steht in quests.csv unter geber und abgabe, keine Parameterspalte; #120); später „haendler“, „lehrer“. Jede Rolle ist ein Skript, registriert in scripts/npc/npc_roles.gd (unbekannte Rollen meldet --daten-pruefen). |
-| `parameter` | ID |  |  |  | Verweis für die Rolle, z. B. Händler-ID (haendler.csv) oder Klassen-ID beim Lehrer; leer = keiner. |
+| `rolle` | ID | ja |  |  | Rolle: „einfach“ (Gespräch), „questgeber“ (bietet Quests an und nimmt sie ab; welche, steht in quests.csv unter geber und abgabe, keine Parameterspalte; #120), „haendler“ (verkauft und kauft, parameter = Händler-ID; #116), „lehrer“ (Klassenlehrer, parameter = Klassen-ID, text = Ablehnung fremder Klassen; #117). Jede Rolle ist ein Skript, registriert in scripts/npc/npc_roles.gd (unbekannte Rollen meldet --daten-pruefen). |
+| `parameter` | ID |  |  |  | Verweis für die Rolle, z. B. Händler-ID (haendler.csv) oder Klassen-ID beim Lehrer (z. B. warrior, #117); leer = keiner. |
 | `text` | Text |  |  |  | Rollenspezifischer Text, z. B. die Ablehnung eines Lehrers. Platzhalter {name} und {klasse}. |
 | `reihenfolge` | Ganzzahl |  | 1 |  | Reihenfolge der Rollen eines NPCs (kleiner zuerst): Die erste ist die Hauptrolle (Mauszeiger), der Dialog zeigt die Optionen in dieser Reihenfolge. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |

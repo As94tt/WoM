@@ -34,6 +34,12 @@ extends Node
 ##   deshalb lösen alle Instanzen Fähigkeiten gleich auf.
 ## - Gespeichert wird beim Besitzer: Kommt ein neuer Stand vom Host an, schreibt
 ##   er ihn in den eigenen Charakter (CharacterData) und speichert.
+## - Klassenlehrer (#117): Ist die Spielkonstante spezialisierung_nur_beim_lehrer
+##   1 und hat die Klasse einen Lehrer-NPC, lehnt der Host „choose“ und
+##   „clear“ ab, solange der Spieler nicht mit einem Lehrer seiner Klasse
+##   spricht (TrainerRules, Npc.is_talking_with). Talentpunkte und Zurücksetzen
+##   bleiben überall möglich. Der Lehrer öffnet das Talentfenster über
+##   request_window (rein lokal).
 
 ## Stand oder Wirksamkeit (Stufe, Tod) haben sich geändert (überall).
 signal talents_changed
@@ -42,6 +48,8 @@ signal talents_changed
 signal granted_changed(added: Array[AbilityData], removed: Array[AbilityData])
 ## Der Host hat einen Wunsch abgelehnt (nur beim Besitzer), reason ist ein Satz.
 signal request_failed(reason: String)
+## Besitzer: Das Talentfenster soll sich öffnen (Klassenlehrer, #117; GameWorld).
+signal window_requested
 
 const COMBAT_REASON := "Im Kampf nicht möglich."
 
@@ -242,6 +250,18 @@ func get_change_block_reason() -> String:
 	return COMBAT_REASON if is_in_combat() else ""
 
 
+## Warum Spezialisierung wählen bzw. wechseln gerade nicht geht, weil die
+## Regel „nur beim Klassenlehrer“ gilt (#117; leer = geht). Auf dem Host das
+## beim Host bekannte Gespräch, beim Besitzer das eigene (Anzeige).
+func get_trainer_block_reason() -> String:
+	return TrainerRules.spec_block_reason(_player, Network.is_host())
+
+
+## Besitzer: Talentfenster öffnen (Lehrer-Option „Spezialisierung wählen“).
+func request_window() -> void:
+	window_requested.emit()
+
+
 ## Kurzer Text für Entwickler-Panel und Tests: Spezialisierung, Ränge, Punkte,
 ## Quellen der Wirkung.
 func describe() -> PackedStringArray:
@@ -351,6 +371,9 @@ func host_request(action: String, value: Variant) -> String:
 				return "Noch nicht entdeckt."
 			if has_spec():
 				return "Erst die Spezialisierung wechseln."
+			var trainer_reason := TrainerRules.spec_block_reason(_player, true)
+			if trainer_reason != "":
+				return trainer_reason
 			_host_set({"spec": String(spec.id), "ranks": {}})
 		"apply":
 			var tree := get_tree_data()
@@ -364,6 +387,9 @@ func host_request(action: String, value: Variant) -> String:
 		"reset":
 			_host_set({"ranks": {}})
 		"clear":
+			var trainer_reason := TrainerRules.spec_block_reason(_player, true)
+			if trainer_reason != "":
+				return trainer_reason
 			_host_set({"spec": "", "ranks": {}})
 		_:
 			return "Unbekannter Wunsch."

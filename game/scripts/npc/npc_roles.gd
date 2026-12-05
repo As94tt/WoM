@@ -10,6 +10,7 @@ const ROLES := {
 	&"einfach": preload("res://scripts/npc/roles/simple_role.gd"),
 	&"questgeber": preload("res://scripts/npc/roles/quest_giver_role.gd"),
 	&"haendler": preload("res://scripts/npc/roles/merchant_role.gd"),
+	&"lehrer": preload("res://scripts/npc/roles/trainer_role.gd"),
 }
 
 ## Zur Laufzeit ergänzte Rollen (nur Tests und Werkzeuge).
