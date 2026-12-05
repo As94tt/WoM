@@ -12,7 +12,7 @@ extends Node3D
 
 const MARKER_PREFIX := "Marker_"
 const SHAFT_WIDTH := 0.12
-const LABEL_PIXEL_SIZE := 0.01
+const LABEL_PIXEL_SIZE := 0.02
 const LABEL_FONT_SIZE := 32
 
 var settings: BuildEditSettings = null
