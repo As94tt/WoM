@@ -304,6 +304,12 @@ func get_loot() -> PlayerLoot:
 	return get_node_or_null(^"Loot") as PlayerLoot
 
 
+## Sammelobjekte der Figur (#125): Sammelbarkeit, Sperren, Gutschreiben beim
+## Besitzer.
+func get_gather() -> PlayerGather:
+	return get_node_or_null(^"Gather") as PlayerGather
+
+
 ## Quests der Figur (#102): Stand beim Host, Kopie beim Besitzer.
 func get_quests() -> PlayerQuests:
 	return get_node_or_null(^"Quests") as PlayerQuests
