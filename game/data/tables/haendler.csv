@@ -1,4 +1,5 @@
 ﻿# Waren der Händler. preis leer = Standardpreis, vorrat leer = unbegrenzt.
 haendler;gegenstand;preis;vorrat;auffuellen_s;notiz
-dorfhaendler;schwert_rostig;;;;Beispiel
-dorfhaendler;lederkappe;40;3;600;Beispiel mit Vorrat
+dorfhaendler;brot_hart;;;;Test-Händlerin (#116): unbegrenzt, Standardpreis (verkaufswert × haendler_preisfaktor)
+dorfhaendler;schwert_rostig;;2;30;Test-Händlerin (#116): Vorrat 2, +1 alle 30 s, Standardpreis
+dorfhaendler;lederkappe;40;3;600;Test-Händlerin (#116): fester Preis, Vorrat 3, +1 alle 600 s

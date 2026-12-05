@@ -43,7 +43,7 @@ name = "auffuellen_s"
 type = 3
 has_min = true
 choices = PackedStringArray()
-description = "Sekunden, bis der Vorrat wieder aufgefüllt ist."
+description = "Nachfüllen: +1 Stück alle X Sekunden bis `vorrat`; leer = Einmalvorrat (wird nie aufgefüllt)."
 
 [resource]
 script = ExtResource("2_hx4fj")
