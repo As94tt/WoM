@@ -94,6 +94,8 @@ extends Node3D
 ##   die freundlichen NPCs an den NpcSpawnPoints der Gebiete (npc.tscn unter
 ##   %Units, UnitSpawner). Für die eigene Figur verbindet Hud.setup_interaction
 ##   das Ansprechen (PlayerInteraction) mit dem NPC-Dialog.
+## - Händler (#116): _setup_merchant verbindet PlayerMerchant der eigenen Figur
+##   mit Inventar, Händlerfenster (Hud.setup_merchant) und Taschenfenster.
 ##
 ## Multiplayer (#30): Alle Spieler laden dieselbe Szene; Gelände, Wald und
 ## Berge entstehen auf jeder Instanz gleich aus denselben Daten. Die
@@ -480,6 +482,7 @@ func _on_player_ready(player: PlayerCharacter) -> void:
 		_setup_inventory()
 		_setup_equipment(player)
 		_setup_loot(player)
+		_setup_merchant(player)
 		_setup_quests(player)
 		# Spieler- und Zielrahmen, Namensplaketten, Esc hebt das Ziel auf (#31).
 		_hud.setup_local_player(player)
@@ -751,6 +754,18 @@ func _setup_loot(player: PlayerCharacter) -> void:
 	loot.attach_inventory(_inventory)
 	loot.loot_received.connect(_on_local_loot_received)
 	loot.loot_failed.connect(_hud.show_error)
+
+
+## Eigene Figur ist da (#116): Handel mit dem eigenen Inventar, Händlerfenster
+## und Rechtsklick-Verkauf in der Tasche verbinden.
+func _setup_merchant(player: PlayerCharacter) -> void:
+	var merchant := player.get_merchant()
+	if merchant == null or _inventory == null:
+		return
+	merchant.attach_inventory(_inventory)
+	_hud.setup_merchant(merchant, _inventory, player.get_equipment())
+	if _inventory_panel != null:
+		_inventory_panel.setup_merchant(merchant)
 
 
 func _on_local_loot_received(items: Array, money: int) -> void:

@@ -15,6 +15,8 @@ extends Button
 ## - Rechtsklick (#29): Ausrüstung anlegen (PlayerEquipment, Platz wie
 ##   beim Rechtsklick: Ringe und Talismane erster freier, sonst der erste);
 ##   sonst keine Funktion (wird abgefangen, damit sich die Kamera nicht dreht).
+## - Rechtsklick bei offenem Händlerfenster (#116): verkauft den ganzen Stapel
+##   (PlayerMerchant.request_sell) statt anzulegen.
 ## - Einen angelegten Gegenstand aus dem Charakterfenster hierher ziehen legt
 ##   ihn ab (auf diesen Platz, wenn er frei ist).
 ## - Kann der Charakter den Gegenstand nicht nutzen (Klasse, Rüstungsklasse,
@@ -32,6 +34,8 @@ signal released_outside(container: int, index: int, item_id: StringName)
 var inventory: Inventory = null
 ## Ausrüstung des eigenen Charakters (#29) oder null (z. B. in Tests).
 var equipment: PlayerEquipment = null
+## Handel des eigenen Charakters (#116) oder null.
+var merchant: PlayerMerchant = null
 var container := -1
 var index := -1
 
@@ -96,6 +100,9 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if mouse.button_index == MOUSE_BUTTON_RIGHT:
 		accept_event()
+		if merchant != null and merchant.is_open() and _item_id != &"":
+			merchant.request_sell(container, index)
+			return
 		# Ausrüstung anlegen (#29); Benutzen anderer Gegenstände folgt später.
 		if equipment != null and _item_id != &"" and ItemInfo.is_equipment(_item_id):
 			equipment.request_equip_from_bag(container, index)
