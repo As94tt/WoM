@@ -19,7 +19,7 @@ name = "rolle"
 type = 1
 required = true
 choices = PackedStringArray()
-description = "Rolle: „einfach“ (Gespräch); später „haendler“, „lehrer“, „questgeber“. Jede Rolle ist ein Skript, registriert in scripts/npc/npc_roles.gd (unbekannte Rollen meldet --daten-pruefen)."
+description = "Rolle: „einfach“ (Gespräch), „questgeber“ (bietet Quests an und nimmt sie ab; welche, steht in quests.csv unter geber und abgabe, keine Parameterspalte; #120); später „haendler“, „lehrer“. Jede Rolle ist ein Skript, registriert in scripts/npc/npc_roles.gd (unbekannte Rollen meldet --daten-pruefen)."
 
 [sub_resource type="Resource" id="Resource_parameter"]
 script = ExtResource("1_col")
