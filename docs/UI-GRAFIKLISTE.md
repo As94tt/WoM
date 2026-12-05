@@ -152,7 +152,7 @@ Porträt im Einheitenrahmen (64 × 64): heute Anfangsbuchstabe. Entscheidung nö
 | Wiedereinstiegspunkt | Karte, ca. 16–20 px | eigenes Symbol | P1 |
 | Zielkreis am Boden | 3D unter dem Ziel | Textur 256 × 256, weißer Ring auf Transparenz, wird in Gesinnungsfarbe getönt (heute Torus-Mesh) | P1 |
 | Bodenziel-Kreis | 3D am Mauszeiger | wie Zielkreis, gern mit Innenmuster; Varianten gültig/ungültig per Farbe | P1 |
-| Quest-Symbole „!“ / „?“ (#28 später) | über NPCs | eigenständige Form, nicht WoW-gelb kopieren; verfügbar/abgeschlossen/nicht verfügbar | P2 |
+| Quest-Symbole „!“ / „?“ (#28, seit #120 als Text-Zeichen `NpcMarker`) | über NPCs, über der Namensplakette, feste Bildschirmgröße | eigenständige Form, nicht WoW-gelb kopieren; Zustände verfügbar / abgebbar / in Arbeit (gedämpft); Form muss auch ohne Farbe unterscheidbar sein | P2 |
 
 ---
 

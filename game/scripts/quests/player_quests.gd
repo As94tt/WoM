@@ -110,6 +110,12 @@ func get_inventory() -> Inventory:
 	return _inventory
 
 
+## Besitzer: Stand vom Host bestätigt (vorher zeigen Questgeber weder Zeichen
+## noch Quests, #120).
+func is_confirmed() -> bool:
+	return _confirmed
+
+
 # --- Lesen (Host und Besitzer) -----------------------------------------------
 
 ## Kopie des Stands (Host: maßgeblich, Besitzer: bestätigt).

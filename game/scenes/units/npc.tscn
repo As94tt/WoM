@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://scripts/stats/character_stats.gd" id="2_stats"]
 [ext_resource type="Script" path="res://scripts/combat/unit_combat.gd" id="3_combat"]
 [ext_resource type="Script" path="res://scripts/combat/unit_caster.gd" id="4_caster"]
+[ext_resource type="Script" path="res://scripts/npc/npc_marker.gd" id="5_marker"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.4
@@ -81,7 +82,20 @@ position = Vector3(0, 1.45, -0.45)
 mesh = SubResource("Mesh_nose")
 
 [node name="MarkerAnchor" type="Node3D" parent="."]
-position = Vector3(0, 2.7, 0)
+position = Vector3(0, 2.2, 0)
+
+[node name="Marker" type="Label3D" parent="MarkerAnchor"]
+visible = false
+visibility_range_end = 80.0
+pixel_size = 0.0011
+offset = Vector2(0, 56)
+billboard = 1
+fixed_size = true
+text = ""
+font_size = 80
+outline_size = 14
+vertical_alignment = 2
+script = ExtResource("5_marker")
 
 [node name="Combat" type="Node" parent="."]
 script = ExtResource("3_combat")

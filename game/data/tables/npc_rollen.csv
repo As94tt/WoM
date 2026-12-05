@@ -1,3 +1,5 @@
 ﻿# Rollen der NPCs (#28). Die erste Rolle (reihenfolge) ist die Hauptrolle.
 npc;rolle;parameter;text;reihenfolge;notiz
 dorfbewohnerin;einfach;;;1;
+dorfbewohnerin;questgeber;;;2;Test-Questgeberin #120 (Hauptrolle bleibt einfach)
+schmied;questgeber;;;1;Abgabe-NPC von zaehne_fuers_dorf (#120)

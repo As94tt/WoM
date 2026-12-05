@@ -1,3 +1,4 @@
 ﻿# Freundliche NPCs (#28). Platziert über einen NpcSpawnPoint (npc_id) in der Gebietsszene.
 id;name;titel;gesinnung;modell;farbe;groesse;begruessungen;reichweite;notiz
 dorfbewohnerin;Alma Birkhain;Dorfbewohnerin;freundlich;;#c9a66b;1;Seid gegrüßt, {name}! Schön, Euch im Dorf zu sehen.|Ach, ein {klasse}! Habt Ihr Zeit für ein kurzes Gespräch?|Guten Tag, {name}. Was führt Euch zu mir?;;Test-NPC im Startdorf, mehrseitiges Gespräch
+schmied;Gerd Eisenhauer;Schmied;freundlich;;#7d8590;1.1;Na, {name}? Mein Amboss wartet nicht ewig.|Ein {klasse}! Gut, ich kann Hilfe gebrauchen.;;Abgabe-NPC Test-Quest #120 (Name, Farbe und Texte Platzhalter)

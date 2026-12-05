@@ -9,8 +9,9 @@ extends Unit
 ##   („<Dorfbewohnerin>“). Linksklick wählt ihn als Ziel; Rechtsklick und
 ##   Taste F sprechen ihn an (PlayerInput, PlayerInteraction).
 ## - Graubox: Kapsel mit Nase in der Farbe aus npcs.csv, Größe „groesse“.
-##   Über dem Kopf liegt der leere Anker „MarkerAnchor“ für das Symbol einer
-##   Rolle (Questgeber „!“/„?“, #102; NpcRole.get_marker).
+##   Über dem Kopf liegt der Anker „MarkerAnchor“ mit dem Zeichen der Rollen
+##   (NpcMarker, Questgeber „!“/„?“, #120; NpcRole.get_marker), nur für die
+##   eigene Figur und aus ihrem eigenen Stand.
 ## - Keine KI. Solange mindestens ein Spieler mit ihm spricht, ist er „im
 ##   Gespräch“ (busy, Haken für Umherwandern und Wegpunkte aus #118) und dreht
 ##   sich zum zuletzt ansprechenden Spieler; danach dreht er sich in seine
@@ -28,8 +29,10 @@ signal busy_changed(busy: bool)
 
 ## Graubox: Maße der Kapsel bei groesse 1 (wie die Kollision in npc.tscn).
 const BODY_HEIGHT := 1.8
-## Abstand des Symbol-Ankers über dem Kopf in Metern (über der Namensplakette).
-const MARKER_OFFSET := 0.9
+## Abstand des Symbol-Ankers über dem Kopf in Metern: auf Höhe des Fußpunkts
+## der Namensplakette (Unit.NAMEPLATE_OFFSET). Das Zeichen (NpcMarker) hat eine
+## feste Bildschirmgröße und sitzt per Versatz in Pixeln über der Plakette.
+const MARKER_OFFSET := Unit.NAMEPLATE_OFFSET
 ## Drehgeschwindigkeit zum Spieler bzw. zurück, Grad pro Sekunde.
 const TURN_SPEED_DEG := 540.0
 
@@ -126,6 +129,7 @@ func get_roles() -> Array[NpcRole]:
 		for row: TableRow in Data.npc_rollen(npc_id):
 			var role := NpcRoles.create(row)
 			if role != null:
+				role.set_npc(self)
 				_roles.append(role)
 		_roles_for = npc_id
 	return _roles
@@ -176,9 +180,27 @@ func pick_greeting(rng: RandomNumberGenerator = null) -> String:
 	return greetings[rng.randi_range(0, greetings.size() - 1)]
 
 
-## Leerer Anker über dem Kopf für ein Rollensymbol (#102).
+## Anker über dem Kopf für das Rollensymbol (NpcMarker, #120).
 func get_marker_anchor() -> Node3D:
 	return get_node_or_null(^"MarkerAnchor") as Node3D
+
+
+## Zeichen über dem Kopf für player: das wichtigste Zeichen aller Rollen
+## (NpcRole.MARKER_PRIORITY: abgebbar vor verfügbar vor in Arbeit), sonst
+## NpcRole.MARKER_NONE. Rein lokal aus dem eigenen Stand.
+func get_marker(player: Unit) -> StringName:
+	var best := NpcRole.MARKER_NONE
+	for role in get_roles():
+		var marker := role.get_marker(player)
+		if int(NpcRole.MARKER_PRIORITY.get(marker, 0)) > int(NpcRole.MARKER_PRIORITY.get(best, 0)):
+			best = marker
+	return best
+
+
+## Anzeige über dem Kopf (NpcMarker) oder null.
+func get_marker_label() -> NpcMarker:
+	var anchor := get_marker_anchor()
+	return anchor.get_node_or_null(^"Marker") as NpcMarker if anchor != null else null
 
 
 # --- Gespräch (Host) -----------------------------------------------------------
@@ -276,6 +298,9 @@ func _apply_data() -> void:
 		push_warning("Npc: NPC „%s“ fehlt in npcs.csv." % npc_id)
 	_roles_for = &""
 	_apply_placeholder()
+	var marker := get_marker_label()
+	if marker != null:
+		marker.refresh()
 	_stats.refresh_from_unit()
 	_stats.reapply()
 	if Network.is_host():

@@ -244,6 +244,23 @@ extends Node
 ##                                        mit Platz) und sammelt. Beide geben den
 ##                                        Stand aus („Probe:“), der Host auch den
 ##                                        des Clients
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-questgeber
+##                                        Questgeber (#120) im Startdorf: Zeichen
+##                                        über Alma und dem Schmied (verfügbar,
+##                                        in Arbeit, abgebbar), Quest-Dialog mit
+##                                        Belohnungsauswahl, In-Arbeit-Seite,
+##                                        Abgabe mit vollem Inventar, Abgabe beim
+##                                        Schmied, Folgequest ab Stufe 2.
+##                                        Dateien questgeber_<Breite>x<Höhe>_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-questgeber-probe
+##   --join <IP> --class mage --ui-screenshots=<Ordner> --ui-screenshots-questgeber-probe
+##                                        Zwei-Instanzen-Probe (#120): Der Client
+##                                        nimmt bei Alma beide Quests im Dialog
+##                                        an, erfüllt Wolfsplage und gibt mit
+##                                        Auswahl ab, sammelt Zähne und gibt beim
+##                                        Schmied ab; der Host nimmt Wolfsplage
+##                                        an. Beide geben ihre eigenen Zeichen
+##                                        aus („Probe:“), die sich unterscheiden
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -283,6 +300,8 @@ const ARG_NPC := "--ui-screenshots-npc"
 const ARG_NPC_PROBE := "--ui-screenshots-npc-probe"
 const ARG_QUEST := "--ui-screenshots-quests"
 const ARG_QUEST_PROBE := "--ui-screenshots-quests-probe"
+const ARG_GIVER := "--ui-screenshots-questgeber"
+const ARG_GIVER_PROBE := "--ui-screenshots-questgeber-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -330,6 +349,8 @@ var _npc_tour := false
 var _npc_probe := false
 var _quest_tour := false
 var _quest_probe := false
+var _giver_tour := false
+var _giver_probe := false
 var _is_client := false
 
 
@@ -375,6 +396,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var npc_probe := false
 	var quest := false
 	var quest_probe := false
+	var giver := false
+	var giver_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -447,6 +470,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			quest = true
 		elif arg == ARG_QUEST_PROBE:
 			quest_probe = true
+		elif arg == ARG_GIVER:
+			giver = true
+		elif arg == ARG_GIVER_PROBE:
+			giver_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -489,6 +516,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._npc_probe = npc_probe and (hud or join)
 	node._quest_tour = hud and quest
 	node._quest_probe = quest_probe and (hud or join)
+	node._giver_tour = hud and giver
+	node._giver_probe = giver_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -496,7 +525,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _quest_probe:
+	if _giver_probe:
+		if _is_client:
+			_run_giver_probe_client()
+		else:
+			_run_giver_probe_host()
+	elif _giver_tour:
+		_run_giver_tour()
+	elif _quest_probe:
 		if _is_client:
 			_run_quest_probe_client()
 		else:
@@ -5265,5 +5301,343 @@ func _run_quest_probe_client() -> void:
 	hud.get_level_up_banner().visible = false
 	_quest_log("Client Zähne abgegeben", world)
 	await _shot(_quest_name("client_5_sammeln_abgegeben"))
+	await _wait(3.0)
+	get_tree().quit()
+
+
+# --- Questgeber (#120) -------------------------------------------------------------
+
+## Dateiname mit Fenstergröße: questgeber_1280x720_<label>.
+func _giver_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "questgeber_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Eigene Zeichen über Alma und dem Schmied, Dialog und eigene Quests im Log
+## („Probe:“). Jede Instanz rechnet nur aus ihrem eigenen Stand.
+func _giver_log(label: String, world: Node, alma: Npc, smith: Npc) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	var marks: PackedStringArray = []
+	for npc: Npc in [alma, smith]:
+		var shown := npc.get_marker_label()
+		marks.append("%s „%s“ (%s, sichtbar %s)" % [npc.get_unit_name(), shown.text if shown != null else "",
+				shown.get_marker() if shown != null else &"", shown.visible if shown != null else false])
+	var dialog := (world.get_hud() as Hud).get_npc_dialog()
+	var dialog_text := "zu"
+	if player.get_interaction().is_talking():
+		dialog_text = "Seite %s, Antworten [%s]" % [dialog.get_page(), " | ".join(dialog.get_button_texts())]
+	print("Probe: %s – Peer %d, Stufe %d, Zeichen: %s; Dialog %s" % [label, Network.get_local_peer_id(),
+			player.level, ", ".join(marks), dialog_text])
+	_quest_log(label, world)
+
+
+## Mit dem NPC sprechen (wie Rechtsklick in Reichweite) und auf den Dialog warten.
+func _giver_talk(player: PlayerCharacter, npc: Npc, players: Array) -> void:
+	var interaction := player.get_interaction()
+	if interaction.is_talking():
+		interaction.close_dialog()
+		await _bar_alive(players, 0.3)
+	var reason := interaction.request_interact(npc)
+	if reason != "":
+		print("Probe: Ansprechen abgelehnt: %s" % reason)
+	var start := Time.get_ticks_msec()
+	while not interaction.is_talking() and Time.get_ticks_msec() - start < 5000:
+		await _bar_alive(players, 0.1)
+	await _bar_alive(players, 0.3)
+
+
+## Option im offenen Dialog wählen (wie ein Klick); meldet fehlende Optionen.
+func _giver_choose(hud: Hud, text: String) -> void:
+	if hud.get_npc_dialog().choose_text(text):
+		print("Probe: Dialog „%s“" % text)
+	else:
+		print("Probe: Option „%s“ fehlt (vorhanden: %s)" % [text, " | ".join(hud.get_npc_dialog().get_button_texts())])
+
+
+## Bildschirmfoto-Tour (#120): Zeichen, Quest-Dialog, Abgabe mit Auswahl,
+## Abgabe beim Schmied und Folgequest.
+func _run_giver_tour() -> void:
+	var world := await _await_world()
+	var alma := await _npc_find(&"dorfbewohnerin")
+	var smith := await _npc_find(&"schmied")
+	if world == null or alma == null or smith == null:
+		push_error("UiScreenshots: Spielwelt, Alma oder Schmied fehlen")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	_quest_watch(player)
+	_npc_watch(player)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 120
+	hud.get_npc_dialog().set_rng(rng)
+	quests.request_dev("reset", "")
+	player.get_experience().request_dev("set_level", 1)
+	await _bar_alive(players, 0.5)
+	hud.get_level_up_banner().visible = false
+	# 1. Alma aus 7 m: „!“ über dem Kopf.
+	_npc_place(world, alma, 7.0, 0.3, 1.2)
+	await _bar_alive(players, 3.0)
+	_bar_mouse()
+	_giver_log("Tour Alma verfügbar", world, alma, smith)
+	await _shot(_giver_name("01_alma_verfuegbar"))
+	# 2. Der Schmied ohne Zeichen.
+	_npc_place(world, smith, 7.0, 0.3, 1.2)
+	await _bar_alive(players, 2.0)
+	_giver_log("Tour Schmied ohne Zeichen", world, alma, smith)
+	await _shot(_giver_name("02_schmied_ohne_zeichen"))
+	# 3. Dialog bei Alma: Startseite mit Questoptionen.
+	_npc_place(world, alma, 3.5, 0.8, 1.6)
+	await _bar_alive(players, 2.0)
+	await _giver_talk(player, alma, players)
+	_giver_log("Tour Dialog Startseite", world, alma, smith)
+	await _shot(_giver_name("03_dialog_start"))
+	# 4. Questseite Wolfsplage mit Zielen und Belohnungsauswahl.
+	_giver_choose(hud, "Neue Quest: Wolfsplage")
+	await _bar_alive(players, 0.4)
+	_giver_log("Tour Questseite", world, alma, smith)
+	await _shot(_giver_name("04_questseite_wolfsplage"))
+	# 5. Annehmen: Dialog zu, Alma zeigt weiter „!“ (Zähne verfügbar).
+	_giver_choose(hud, "Annehmen")
+	await _bar_alive(players, 0.8)
+	_giver_log("Tour Wolfsplage angenommen", world, alma, smith)
+	await _shot(_giver_name("05_angenommen_weiter_verfuegbar"))
+	# 6. Zähne fürs Dorf annehmen: Alma graues „?“.
+	await _giver_talk(player, alma, players)
+	_giver_choose(hud, "Neue Quest: Zähne fürs Dorf")
+	await _bar_alive(players, 0.3)
+	await _shot(_giver_name("06_questseite_zaehne"))
+	_giver_choose(hud, "Annehmen")
+	await _bar_alive(players, 0.8)
+	_giver_log("Tour beide angenommen", world, alma, smith)
+	await _shot(_giver_name("07_alma_in_arbeit"))
+	# 8. In-Arbeit-Seite.
+	await _giver_talk(player, alma, players)
+	_giver_choose(hud, "In Arbeit: Wolfsplage")
+	await _bar_alive(players, 0.3)
+	_giver_log("Tour In-Arbeit-Seite", world, alma, smith)
+	await _shot(_giver_name("08_in_arbeit_seite"))
+	player.get_interaction().close_dialog()
+	# 9. Ziele erfüllt: helles „?“.
+	quests.request_dev("fill", "wolfsplage")
+	await _bar_alive(players, 0.8)
+	_giver_log("Tour Wolfsplage erfüllt", world, alma, smith)
+	await _shot(_giver_name("09_alma_abgebbar"))
+	# 10. Abgabeseite mit drei Auswahlgegenständen (längste Seite).
+	await _giver_talk(player, alma, players)
+	_giver_choose(hud, "Abgabe: Wolfsplage")
+	await _bar_alive(players, 0.4)
+	var window := hud.get_hud_window(&"npc_dialog")
+	print("Probe: Dialogfenster %s bei %s, Bildschirm %s" % [window.size, window.global_position,
+			get_tree().root.size])
+	_giver_log("Tour Abgabeseite", world, alma, smith)
+	await _shot(_giver_name("10_abgabe_auswahl"))
+	# 11. Mit vollem Inventar wählen: „Inventar ist voll.“, nichts geht verloren.
+	_loot_fill(inventory)
+	await _bar_alive(players, 0.3)
+	_giver_choose(hud, "Wählen: %s" % ItemInfo.display_name(&"eisen_schuhe"))
+	await _bar_alive(players, 0.5)
+	_giver_log("Tour Abgabe mit vollem Inventar", world, alma, smith)
+	await _shot(_giver_name("11_inventar_voll"))
+	# 12. Platz schaffen und abgeben: Belohnung im Log, kein Zeichen (Stufe 1).
+	inventory.clear()
+	await _giver_talk(player, alma, players)
+	_giver_choose(hud, "Abgabe: Wolfsplage")
+	await _bar_alive(players, 0.3)
+	_giver_choose(hud, "Wählen: %s" % ItemInfo.display_name(&"eisen_schuhe"))
+	await _bar_alive(players, 1.5)
+	hud.get_level_up_banner().visible = false
+	_giver_log("Tour Wolfsplage abgegeben", world, alma, smith)
+	await _shot(_giver_name("12_abgegeben_kein_zeichen"))
+	# 13. Schmied: graues „?“, mit vier Zähnen helles „?“.
+	_npc_place(world, smith, 5.0, 0.3, 1.2)
+	await _bar_alive(players, 2.0)
+	_giver_log("Tour Schmied in Arbeit", world, alma, smith)
+	await _shot(_giver_name("13_schmied_in_arbeit"))
+	inventory.add_item(&"wolfszahn", 4)
+	await _bar_alive(players, 0.6)
+	_giver_log("Tour Schmied abgebbar", world, alma, smith)
+	await _shot(_giver_name("14_schmied_abgebbar"))
+	# 15. Abgabe beim Schmied.
+	_npc_place(world, smith, 3.5, 0.8, 1.6)
+	await _bar_alive(players, 1.5)
+	await _giver_talk(player, smith, players)
+	_giver_choose(hud, "Abgabe: Zähne fürs Dorf")
+	await _bar_alive(players, 0.4)
+	_giver_log("Tour Abgabeseite Schmied", world, alma, smith)
+	await _shot(_giver_name("15_schmied_abgabeseite"))
+	_giver_choose(hud, "Quest abschließen")
+	await _bar_alive(players, 1.5)
+	hud.get_level_up_banner().visible = false
+	_giver_log("Tour Zähne abgegeben", world, alma, smith)
+	await _shot(_giver_name("16_schmied_abgegeben"))
+	# 17. Stufe 2: Folgequest bei Alma verfügbar.
+	player.get_experience().request_dev("set_level", 2)
+	_npc_place(world, alma, 7.0, 0.3, 1.2)
+	await _bar_alive(players, 2.5)
+	hud.get_level_up_banner().visible = false
+	_giver_log("Tour Stufe 2", world, alma, smith)
+	await _shot(_giver_name("17_folgequest_verfuegbar"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#120), Host: steht bei Alma, wartet, bis der Client
+## beide Quests angenommen hat (eigenes Zeichen bleibt „!“), nimmt Wolfsplage
+## dann selbst im Dialog an und wartet, bis der Client beide abgegeben hat.
+func _run_giver_probe_host() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var alma := await _npc_find(&"dorfbewohnerin")
+	var smith := await _npc_find(&"schmied")
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = world.get_all_players()
+	_quest_watch(player)
+	_npc_watch(player)
+	player.get_quests().request_dev("reset", "")
+	player.get_experience().request_dev("set_level", 1)
+	var client: PlayerCharacter = null
+	for other: PlayerCharacter in players:
+		if other != player:
+			client = other
+	_npc_place(world, alma, 4.5, 0.8, 1.6)
+	await _bar_alive(players, 3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	_giver_log("Host bei Alma", world, alma, smith)
+	await _shot(_giver_name("host_1_alma_verfuegbar"))
+	var start := Time.get_ticks_msec()
+	while client != null and is_instance_valid(client) and not client.get_quests().is_active(&"zaehne_fuers_dorf") \
+			and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 0.5)
+	_giver_log("Host, Client hat beide Quests angenommen", world, alma, smith)
+	await _shot(_giver_name("host_2_client_angenommen_host_weiter_verfuegbar"))
+	# Host nimmt Wolfsplage selbst an (der Client spricht evtl. gleichzeitig mit Alma).
+	await _giver_talk(player, alma, players)
+	print("Probe: Host – Gesprächspartner von Alma: %s" % [alma.get_talker_peers()])
+	_giver_choose(hud, "Neue Quest: Wolfsplage")
+	await _bar_alive(players, 0.3)
+	_giver_choose(hud, "Annehmen")
+	await _bar_alive(players, 0.8)
+	_giver_log("Host hat Wolfsplage angenommen", world, alma, smith)
+	await _shot(_giver_name("host_3_host_angenommen"))
+	start = Time.get_ticks_msec()
+	while client != null and is_instance_valid(client) and client.get_quests().get_done_ids().size() < 2 \
+			and Time.get_ticks_msec() - start < 120000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 1.0)
+	_giver_log("Host, Client hat beide Quests abgegeben", world, alma, smith)
+	await _shot(_giver_name("host_4_client_fertig"))
+	start = Time.get_ticks_msec()
+	while world.get_all_players().size() > 1 and Time.get_ticks_msec() - start < 30000:
+		await _bar_alive(players, 0.2)
+	_giver_log("Host, Client hat die Sitzung verlassen", world, alma, smith)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#120), Client: nimmt bei Alma beide Quests im Dialog
+## an (Wunsch an den Host), erfüllt Wolfsplage über das Entwickler-Panel,
+## gibt mit vollem und dann leerem Inventar mit Auswahl ab, sammelt vier Zähne
+## (einer wird weggeworfen und wieder aufgenommen) und gibt beim Schmied ab.
+func _run_giver_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var alma := await _npc_find(&"dorfbewohnerin")
+	var smith := await _npc_find(&"schmied")
+	if alma == null or smith == null:
+		print("Probe: Client sieht Alma oder den Schmied nicht")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	_quest_watch(player)
+	_npc_watch(player)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 120
+	hud.get_npc_dialog().set_rng(rng)
+	quests.request_dev("reset", "")
+	_npc_place(world, alma, 4.5, -0.8, 1.6)
+	await _wait(5.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	_giver_log("Client bei Alma", world, alma, smith)
+	await _shot(_giver_name("client_1_alma_verfuegbar"))
+	await _giver_talk(player, alma, players)
+	_giver_choose(hud, "Neue Quest: Wolfsplage")
+	await _wait(0.4)
+	await _shot(_giver_name("client_2_questseite"))
+	_giver_choose(hud, "Annehmen")
+	await _wait(1.0)
+	await _giver_talk(player, alma, players)
+	_giver_choose(hud, "Neue Quest: Zähne fürs Dorf")
+	await _wait(0.3)
+	_giver_choose(hud, "Annehmen")
+	await _wait(1.0)
+	_giver_log("Client hat beide Quests angenommen", world, alma, smith)
+	await _shot(_giver_name("client_3_alma_in_arbeit"))
+	# Der Host nimmt in dieser Zeit selbst Wolfsplage bei Alma an.
+	await _wait(6.0)
+	quests.request_dev("fill", "wolfsplage")
+	await _wait(1.0)
+	_giver_log("Client Wolfsplage erfüllt", world, alma, smith)
+	await _shot(_giver_name("client_4_alma_abgebbar"))
+	await _giver_talk(player, alma, players)
+	_giver_choose(hud, "Abgabe: Wolfsplage")
+	await _wait(0.4)
+	await _shot(_giver_name("client_5_abgabe_auswahl"))
+	_loot_fill(inventory)
+	await _wait(0.3)
+	_giver_choose(hud, "Wählen: %s" % ItemInfo.display_name(&"leinen_schuhe"))
+	await _wait(1.0)
+	_giver_log("Client Abgabe mit vollem Inventar", world, alma, smith)
+	await _shot(_giver_name("client_6_inventar_voll"))
+	inventory.clear()
+	await _giver_talk(player, alma, players)
+	_giver_choose(hud, "Abgabe: Wolfsplage")
+	await _wait(0.3)
+	_giver_choose(hud, "Wählen: %s" % ItemInfo.display_name(&"leinen_schuhe"))
+	await _wait(1.5)
+	hud.get_level_up_banner().visible = false
+	_giver_log("Client Wolfsplage abgegeben", world, alma, smith)
+	await _shot(_giver_name("client_7_abgegeben"))
+	_npc_place(world, smith, 4.5, -0.8, 1.6)
+	await _wait(2.0)
+	_giver_log("Client beim Schmied (in Arbeit)", world, alma, smith)
+	await _shot(_giver_name("client_8_schmied_in_arbeit"))
+	inventory.add_item(&"wolfszahn", 4)
+	await _wait(0.6)
+	_giver_log("Client vier Zähne", world, alma, smith)
+	await _shot(_giver_name("client_9_schmied_abgebbar"))
+	inventory.remove_item(&"wolfszahn", 1)
+	await _wait(0.4)
+	_giver_log("Client Zahn weggeworfen", world, alma, smith)
+	inventory.add_item(&"wolfszahn", 1)
+	await _wait(0.4)
+	await _giver_talk(player, smith, players)
+	_giver_choose(hud, "Abgabe: Zähne fürs Dorf")
+	await _wait(0.3)
+	_giver_choose(hud, "Quest abschließen")
+	await _wait(1.5)
+	hud.get_level_up_banner().visible = false
+	_giver_log("Client Zähne beim Schmied abgegeben", world, alma, smith)
+	await _shot(_giver_name("client_10_schmied_abgegeben"))
 	await _wait(3.0)
 	get_tree().quit()

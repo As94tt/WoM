@@ -142,8 +142,9 @@ func test_daten() -> void:
 	check_equal(str(row.get_value("gesinnung", "")), "freundlich", "freundlich")
 	check((row.get_value("begruessungen", []) as Array).size() >= 2, "mehrere Begrüßungen")
 	var roles := Data.npc_rollen(NPC)
-	check_equal(roles.size(), 1, "eine Rolle")
-	check_equal(str(roles[0].get_value("rolle", "")), "einfach", "Rolle „einfach“")
+	check_equal(roles.size(), 2, "zwei Rollen (Questgeberin seit #120)")
+	check_equal(str(roles[0].get_value("rolle", "")), "einfach", "Hauptrolle „einfach“")
+	check_equal(str(roles[1].get_value("rolle", "")), "questgeber", "zweite Rolle „questgeber“")
 	check_near(Data.konstante(&"npc_reichweite"), 5.0, 0.001, "npc_reichweite 5 m")
 	check_near(Data.konstante(&"npc_schliessen_zusatz"), 3.0, 0.001, "Schließen 3 m weiter")
 	check_near(Data.konstante(&"npc_blickwinkel"), 120.0, 0.001, "±60° vor der Figur")
@@ -229,8 +230,8 @@ func test_npc_einheit() -> void:
 	check_equal(input.cursor_for(player), &"standard", "sonst Standard")
 	check_near(npc.get_interact_range(), 5.0, 0.001, "Reichweite 5 m")
 	check_near(npc.get_close_range(), 8.0, 0.001, "Schließen ab 8 m")
-	check(npc.get_marker_anchor() != null and npc.get_marker_anchor().get_child_count() == 0,
-			"leerer Anker für das Questsymbol")
+	check(npc.get_marker_anchor() != null and npc.get_marker_label() != null,
+			"Anker mit dem Questzeichen (#120)")
 	check(npc.get_marker_anchor().position.y > npc.get_body_height(), "Anker über dem Kopf")
 	check_equal(npc.get_main_role().get_marker(player), &"", "einfache Rolle ohne Symbol")
 	check(npc.get_stats().max_health > 0.0 and not npc.is_dead(), "lebt")
@@ -418,7 +419,8 @@ func test_dialog_gespraechsbaum() -> void:
 	check_equal(again.get_text(), greeting, "gleicher Seed, gleiche Begrüßung")
 	again.free()
 	check_equal(dialog.get_button_texts(), PackedStringArray(["Was gibt es Neues im Dorf?",
-			"Erzählt mir von Eurem Dorf.", "Auf Wiedersehen."]), "Optionen, zuletzt „Auf Wiedersehen.“")
+			"Erzählt mir von Eurem Dorf.", "Neue Quest: Wolfsplage", "Neue Quest: Zähne fürs Dorf",
+			"Auf Wiedersehen."]), "Optionen beider Rollen (Gespräch, Quests #120), zuletzt „Auf Wiedersehen.“")
 	check(dialog.choose_text("Was gibt es Neues im Dorf?"), "Option gewählt")
 	check_equal(dialog.get_page(), &"neuigkeiten", "zweite Seite")
 	check(dialog.get_text().contains("Test1"), "{name} ersetzt")
@@ -488,8 +490,8 @@ func test_zweite_rolle() -> void:
 	dialog.set_rng(_rng(1))
 	dialog.show_npc(npc, player)
 	check_equal(dialog.get_button_texts(), PackedStringArray(["Was gibt es Neues im Dorf?",
-			"Erzählt mir von Eurem Dorf.", "Testfunktion A", "Auf Wiedersehen."]),
-			"Optionen beider Rollen in ihrer Reihenfolge")
+			"Erzählt mir von Eurem Dorf.", "Neue Quest: Wolfsplage", "Neue Quest: Zähne fürs Dorf",
+			"Testfunktion A", "Auf Wiedersehen."]), "Optionen aller Rollen in ihrer Reihenfolge")
 	dialog.choose_text("Testfunktion A")
 	check_equal(role.get("chosen"), 1, "Rolle führt ihre Option aus")
 	check_equal(closes[0], 1, "Rolle schließt den Dialog")

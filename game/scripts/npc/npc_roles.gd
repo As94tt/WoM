@@ -8,6 +8,7 @@ extends RefCounted
 
 const ROLES := {
 	&"einfach": preload("res://scripts/npc/roles/simple_role.gd"),
+	&"questgeber": preload("res://scripts/npc/roles/quest_giver_role.gd"),
 }
 
 ## Zur Laufzeit ergänzte Rollen (nur Tests und Werkzeuge).

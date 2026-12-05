@@ -7,7 +7,9 @@ extends VBoxContainer
 ## Reihenfolge als ChoiceButton mit Symbol, zuletzt „Auf Wiedersehen.“.
 ##
 ## Optionen mit Zielseite wechseln nur lokal die Seite; andere führt die
-## Rolle aus (NpcRole.on_option). Der Dialog kennt keine einzelne Rolle: Eine
+## Rolle aus (NpcRole.on_option). Seiten können einer Rolle gehören
+## (NpcRole.get_page_text, z. B. Questseiten des Questgebers, #120), sonst
+## kommen sie aus dem Gesprächsbaum. Der Dialog kennt keine einzelne Rolle: Eine
 ## neue Rolle ändert hier nichts. Platzhalter ({name}, {klasse}) ersetzt
 ## NpcText mit der eigenen Figur. Rein lokal, nichts wird übertragen.
 
@@ -117,9 +119,17 @@ func choose_text(text: String) -> bool:
 	return false
 
 
+## Text einer Seite: zuerst eigene Seiten der Rollen (NpcRole.get_page_text,
+## z. B. Questseiten #120), sonst der Gesprächsbaum.
 func _page_text(page: StringName) -> String:
 	var npc := get_npc()
-	return NpcConversation.for_npc(npc.npc_id).get_text(page) if npc != null else ""
+	if npc == null:
+		return ""
+	for role in npc.get_roles():
+		var text := role.get_page_text(_player, page)
+		if text != "":
+			return text
+	return NpcConversation.for_npc(npc.npc_id).get_text(page)
 
 
 func _add_button(option: NpcOption) -> void:

@@ -82,6 +82,19 @@ static func loot_sparkle_color() -> Color:
 	return _color(&"loot_sparkle")
 
 
+## Zeichen über dem Kopf eines Questgebers (#120, NpcMarker), Platzhalter:
+## verfügbar („!“), abgebbar („?“), in Arbeit (gedämpftes „?“).
+const QUEST_MARKER_KEYS := {
+	NpcRole.MARKER_AVAILABLE: &"quest_available",
+	NpcRole.MARKER_COMPLETE: &"quest_complete",
+	NpcRole.MARKER_PROGRESS: &"quest_progress",
+}
+
+
+static func quest_marker_color(marker: StringName) -> Color:
+	return _color(QUEST_MARKER_KEYS.get(marker, &"quest_progress"))
+
+
 static func _color(key: StringName) -> Color:
 	var theme := ThemeDB.get_project_theme()
 	if theme != null and theme.has_color(key, THEME_TYPE):
