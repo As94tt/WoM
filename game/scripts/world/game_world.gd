@@ -633,7 +633,8 @@ func _setup_talent_window() -> void:
 
 
 ## Eigene Figur ist da: Talentfenster, Fehlermeldungen des Hosts, Hinweis bei
-## Stufe 10 und Hinweis-Punkt an der Menüleiste.
+## Stufe 10 und Hinweis-Punkt an der Menüleiste; der Klassenlehrer (#117)
+## öffnet das Talentfenster (PlayerTalents.window_requested).
 func _setup_talents(player: PlayerCharacter) -> void:
 	var talents := player.get_talents()
 	if talents == null:
@@ -641,6 +642,8 @@ func _setup_talents(player: PlayerCharacter) -> void:
 	if _talent_panel != null:
 		_talent_panel.setup(player)
 	talents.request_failed.connect(_hud.show_error)
+	# Klassenlehrer (#117): „Spezialisierung wählen“ öffnet das Talentfenster.
+	talents.window_requested.connect(_hud.open_window.bind(&"talents"))
 	talents.talents_changed.connect(_update_talent_hint.bind(talents))
 	player.get_stats().level_changed.connect(_on_local_level_changed.bind(talents))
 	_update_talent_hint(talents)
