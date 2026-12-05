@@ -100,6 +100,8 @@ Platzhalter-Pfähle für fehlende Inhalte (NPC, Questgeber, Übungspuppe, Spawn,
 
 Spielfiguren (#30) sind graue Kapseln mit „Nase“ (Blickrichtung), eingefärbt in der Klassenfarbe aus den Klassendaten (`ClassData.color`) und gleichmäßig mit dem Größenfaktor des Volks (`RaceData.height_factor`) skaliert, wie in der Charaktervorschau. Das Geschlecht ändert am Platzhalter nichts. Über fremden Figuren steht eine Namensplakette (Name in Klassenfarbe, darunter die Stufe; Werte im UI-Styleguide).
 
+Questzeichen (#120, Graubox): Über NPCs mit der Rolle „questgeber“ steht für den eigenen Spieler ein Text-Zeichen über der Namensplakette – „!“ für eine verfügbare Quest, „?“ für eine abgebbare und ein gedämpftes, kleineres „?“ für eine angenommene, noch nicht erfüllte Quest. Die Farben sind neutrale Platzhalter aus dem UI-Theme (`UnitColors/quest_*`); endgültige Farben und eine eigene Zeichenform (nicht WoW-Gelb, eigenständige Silhouette) sind **OFFEN** beim Projektverantwortlichen. Bedeutung trägt immer auch die Form, nie nur die Farbe. Der Platzhalter-Pfahl „Questgeber“ im Startdorf ist durch den Schmied (Abgabe-NPC) ersetzt.
+
 Wahrzeichen zur Orientierung: hoher Turm im Startdorf, großer einzelner Baum auf der Wolfswiese, Wachturm im Banditenlager. Diese Rollen bleiben, wenn die Graubox durch echte Grafik ersetzt wird.
 
 ## 8. Kreaturen und Gegner
