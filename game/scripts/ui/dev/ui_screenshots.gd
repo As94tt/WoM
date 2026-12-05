@@ -293,6 +293,16 @@ extends Node
 ##                                        bekommt Zähne, ab 4 keine mehr; nach der
 ##                                        Abgabe ist die Folgequest beim Client
 ##                                        verfügbar, beim Host gesperrt („Probe:“)
+##   --host --class druid --ui-screenshots=<Ordner> --ui-screenshots-gruppe
+##   --join <IP> --class mage --ui-screenshots=<Ordner> --ui-screenshots-gruppe
+##                                        Zwei-Instanzen-Probe mit Bildern (#104):
+##                                        Gruppenrahmen bei beiden, Auren und
+##                                        Schaden am Mitglied, Klick und F2
+##                                        wählen, Mitglied außer Reichweite
+##                                        (abgedunkelt), Erfahrung nah/fern, tot
+##                                        (grau), Verlassen mit Log-Meldung.
+##                                        Weitere Clients (bis 4) füllen nur die
+##                                        Rahmen. Dateien gruppe_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -338,6 +348,7 @@ const ARG_QUEST_LOG := "--ui-screenshots-questlog"
 const ARG_QUEST_LOG_PROBE := "--ui-screenshots-questlog-probe"
 const ARG_QUEST_LOOT := "--ui-screenshots-questbeute"
 const ARG_QUEST_LOOT_PROBE := "--ui-screenshots-questbeute-probe"
+const ARG_PARTY := "--ui-screenshots-gruppe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -391,6 +402,7 @@ var _quest_log_tour := false
 var _quest_log_probe := false
 var _quest_loot_tour := false
 var _quest_loot_probe := false
+var _party_probe := false
 var _is_client := false
 
 
@@ -442,6 +454,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var quest_log_probe := false
 	var quest_loot := false
 	var quest_loot_probe := false
+	var party := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -526,6 +539,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			quest_loot = true
 		elif arg == ARG_QUEST_LOOT_PROBE:
 			quest_loot_probe = true
+		elif arg == ARG_PARTY:
+			party = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -574,6 +589,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._quest_log_probe = quest_log_probe and (hud or join)
 	node._quest_loot_tour = hud and quest_loot
 	node._quest_loot_probe = quest_loot_probe and (hud or join)
+	node._party_probe = party and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -581,7 +597,12 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _quest_loot_probe:
+	if _party_probe:
+		if _is_client:
+			_run_party_probe_client()
+		else:
+			_run_party_probe_host()
+	elif _quest_loot_probe:
 		if _is_client:
 			_run_quest_loot_probe_client()
 		else:
@@ -6304,4 +6325,263 @@ func _run_quest_loot_probe_client() -> void:
 	_quest_loot_log("Client hat abgegeben", world)
 	await _shot(_quest_loot_name("client_2_abgegeben_folgequest_verfuegbar"))
 	await _wait(3.0)
+	get_tree().quit()
+
+
+# --- Gruppe (#104) ---------------------------------------------------------------
+
+## Dateiname mit Fenstergröße: gruppe_1280x720_<label>.
+func _party_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "gruppe_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Eigener Stand im Log („Probe:“): Gruppenrahmen (Name, Stufe, Leben,
+## Ressource, Auren, tot, in Reichweite, Tönung), Ziel und die letzten Zeilen
+## des Log-Bereichs.
+func _party_log(label: String, world: Node) -> void:
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var parts: PackedStringArray = []
+	for frame in hud.get_party_frames().get_frames():
+		var unit := frame.get_unit()
+		var bar := frame.get_node(^"%ResourceBar") as ProgressBar
+		var auras := frame.get_node(^"%AuraSlot") as AuraBar
+		var text := "%s St.%s Leben %s, %s, Auren %d%s%s, Tönung %s" % [
+				(frame.get_node(^"%NameLabel") as Label).text, (frame.get_node(^"%LevelLabel") as Label).text,
+				(frame.get_node(^"%HealthText") as Label).text,
+				bar.tooltip_text if bar.visible else "ohne Ressource",
+				auras.get_child_count() if auras.visible else 0,
+				", TOT" if frame.is_party_dead() else "",
+				"" if frame.is_party_in_range() else ", AUSSER REICHWEITE",
+				frame.modulate]
+		if unit != null and player != null:
+			text += " (%.0f m)" % player.global_position.distance_to(unit.global_position)
+		parts.append(text)
+	var targeting := player.get_targeting() if player != null else null
+	var target := targeting.target if targeting != null else null
+	var lines: PackedStringArray = []
+	var general := hud.get_node(^"MessageLog").get_node(^"%GeneralLines")
+	for line in general.get_children():
+		if line is Label:
+			lines.append((line as Label).text)
+	if lines.size() > 4:
+		lines = lines.slice(lines.size() - 4)
+	print("Probe: %s – Peer %d: Gruppenrahmen %d sichtbar=%s [%s]; Ziel %s; Log [%s]" % [label,
+			Network.get_local_peer_id(), parts.size(), hud.get_party_frames().visible, " | ".join(parts),
+			target.get_unit_name() if target != null else "–", " | ".join(lines)])
+
+
+## Linksklick auf einen Gruppenrahmen wie mit der Maus (über die Eingabe des
+## Fensters); kommt er nicht an, direkt über gui_input.
+func _party_click(world: Node, frame: UnitFrame) -> void:
+	var targeting: Targeting = (world.get_local_player() as PlayerCharacter).get_targeting()
+	var before := targeting.target
+	var at := get_viewport().get_final_transform() * frame.get_global_rect().get_center()
+	get_viewport().warp_mouse(at)
+	for pressed: bool in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		click.position = at
+		click.global_position = at
+		Input.parse_input_event(click)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if targeting.target == before:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		frame.gui_input.emit(click)
+		print("Probe: Klick über gui_input (Fenstereingabe kam nicht an)")
+	else:
+		print("Probe: Klick über die Fenstereingabe angekommen")
+
+
+## Taste drücken und loslassen wie auf der Tastatur (z. B. F2).
+func _party_key(key: Key) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.keycode = key
+		event.pressed = pressed
+		Input.parse_input_event(event)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+## Eigene Erfahrung im Log ausgeben („Probe:“).
+func _party_watch(player: PlayerCharacter) -> void:
+	player.get_experience().experience_gained.connect(func(amount: int, source: StringName, source_name: String) -> void:
+		print("Probe: Peer %d Erfahrung +%d (%s, %s)" % [Network.get_local_peer_id(), amount, source, source_name]))
+
+
+## Zwei-Instanzen-Probe (#104), Host: zeigt die Gruppenrahmen, gibt dem
+## ersten Mitglied Auren und Schaden, wählt es per Klick und F2, setzt es
+## außer Reichweite (Teleport des Hosts), tötet Wölfe mit dem Mitglied nah
+## bzw. fern, tötet das Mitglied (grau) und belebt es wieder. Wartet, bis es
+## die Sitzung verlässt (Log-Meldung, Rahmen weg). Weitere Clients (bis 4)
+## stehen nur daneben und füllen die Rahmen.
+func _run_party_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	# Kurz auf weitere Clients warten (für das Bild mit mehreren Rahmen).
+	await _wait(6.0)
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var targeting := player.get_targeting()
+	_party_watch(player)
+	var members := Party.get_members(get_tree())
+	print("Probe: Host sieht %d Mitglieder" % members.size())
+	if members.is_empty():
+		push_error("UiScreenshots: kein Mitglied")
+		get_tree().quit(1)
+		return
+	var first: PlayerCharacter = members[0]
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	for i in members.size():
+		members[i].server_teleport(world._on_ground(Transform3D(Basis.IDENTITY, center + Vector3(-1.4 - i * 1.4, 0.3, -3.4))))
+	await _bar_alive([player], 3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	# Auren (Buffs und Debuffs) und Schaden beim ersten Mitglied.
+	for aura_id: StringName in [&"blutrausch", &"flammenschild", &"gegner_verlangsamung", &"gegner_blutung"]:
+		var data := load("res://data/auras/%s.tres" % aura_id) as AuraData
+		if data != null:
+			first.get_combat().apply_aura(data, null if data.is_debuff else player)
+	first.get_stats().set_health(first.get_stats().max_health * 0.62)
+	await _bar_alive([player], 1.0)
+	_party_log("Host, alle nah", world)
+	await _shot(_party_name("host_01_gruppenrahmen"))
+	# Klick auf den Rahmen wählt das Mitglied.
+	targeting.select(null)
+	await _party_click(world, hud.get_party_frames().get_frames()[0])
+	await _bar_alive([player], 0.6)
+	_bar_mouse()
+	_party_log("Host, nach Klick", world)
+	await _shot(_party_name("host_02_klick_waehlt_mitglied"))
+	# F2 wählt Mitglied 1.
+	targeting.select(null)
+	await _party_key(KEY_F2)
+	await _bar_alive([player], 0.3)
+	_party_log("Host, nach F2", world)
+	targeting.select(null)
+	# Außer Reichweite: Mitglied 70 m weg.
+	first.server_teleport(world._on_ground(Transform3D(Basis.IDENTITY, center + Vector3(-1.4, 0.3, -73.4))))
+	var start := Time.get_ticks_msec()
+	while Party.is_in_range(player, first) and Time.get_ticks_msec() - start < 8000:
+		await _bar_alive([player], 0.2)
+	await _bar_alive([player], 1.0)
+	_party_log("Host, Mitglied außer Reichweite", world)
+	await _shot(_party_name("host_03_ausser_reichweite"))
+	# Wolf töten, während das Mitglied weit weg ist: es bekommt nichts.
+	var own_before := player.get_experience().experience
+	var first_before := first.get_experience().experience
+	await _loot_kill(manager, player, &"wolf_jung", 3, center + Vector3(0, 0, 0.8))
+	print("Probe: Host Kill mit Mitglied fern – Host +%d, Mitglied 1 +%d" % [
+			player.get_experience().experience - own_before, first.get_experience().experience - first_before])
+	# Zurückholen und gemeinsam töten.
+	first.server_teleport(world._on_ground(Transform3D(Basis.IDENTITY, center + Vector3(-1.4, 0.3, -3.4))))
+	start = Time.get_ticks_msec()
+	while not Party.is_in_range(player, first) and Time.get_ticks_msec() - start < 8000:
+		await _bar_alive([player], 0.2)
+	await _bar_alive([player], 1.0)
+	own_before = player.get_experience().experience
+	first_before = first.get_experience().experience
+	await _loot_kill(manager, player, &"wolf_jung", 3, center + Vector3(0, 0, 0.8))
+	print("Probe: Host Kill mit Mitglied nah – Host +%d, Mitglied 1 +%d (Gruppe %d)" % [
+			player.get_experience().experience - own_before, first.get_experience().experience - first_before,
+			Party.get_members(get_tree()).size() + 1])
+	hud.get_level_up_banner().visible = false
+	# Tot: Rahmen grau.
+	Combat.deal_damage(null, first, first.get_stats().health + 1.0, &"physisch")
+	await _bar_alive([player], 1.5)
+	_party_log("Host, Mitglied tot", world)
+	await _shot(_party_name("host_04_tot_grau"))
+	# Tot und weit weg zugleich.
+	first.server_teleport(world._on_ground(Transform3D(Basis.IDENTITY, center + Vector3(-1.4, 0.3, -73.4))))
+	await _bar_alive([player], 2.0)
+	_party_log("Host, Mitglied tot und fern", world)
+	first.server_teleport(world._on_ground(Transform3D(Basis.IDENTITY, center + Vector3(-1.4, 0.3, -3.4))))
+	await _bar_alive([player], 1.5)
+	(world.get_revival() as RevivalService).host_revive(first, 100.0, 100.0, false)
+	await _bar_alive([player], 1.5)
+	_party_log("Host, Mitglied wiederbelebt", world)
+	# Warten, bis das erste Mitglied die Sitzung verlässt.
+	start = Time.get_ticks_msec()
+	while is_instance_valid(first) and first.is_inside_tree() and Time.get_ticks_msec() - start < 90000:
+		await _bar_alive([player], 0.2)
+	await _bar_alive([player], 1.5)
+	_bar_mouse()
+	_party_log("Host, Mitglied hat die Sitzung verlassen", world)
+	await _shot(_party_name("host_05_verlassen_log"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#104), Client: wartet auf die Gruppenrahmen und
+## fotografiert, was der Host tut (Host außer Reichweite, eigener Tod),
+## wählt den Host mit F2 und verlässt dann die Sitzung. Weitere Clients
+## (nicht als Erster beigetreten) warten nur, bis die Sitzung endet.
+func _run_party_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	_party_watch(player)
+	var start := Time.get_ticks_msec()
+	while not hud.get_party_frames().visible and Time.get_ticks_msec() - start < 60000:
+		await _wait(0.2)
+	var own := Network.get_local_player_info()
+	var main_client := true
+	for info in Network.get_players():
+		if info.peer_id != 1 and info.peer_id != own.peer_id and info.join_order < own.join_order:
+			main_client = false
+	if not main_client:
+		print("Probe: weiterer Client (Beitritt %d), wartet" % own.join_order)
+		while Network.is_online():
+			await _wait(0.5)
+		get_tree().quit()
+		return
+	await _wait(9.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	_party_log("Client, alle nah", world)
+	await _shot(_party_name("client_01_gruppenrahmen"))
+	var host := world.get_player(1) as PlayerCharacter
+	start = Time.get_ticks_msec()
+	while Party.is_in_range(player, host) and Time.get_ticks_msec() - start < 60000:
+		await _wait(0.2)
+	await _wait(1.0)
+	_party_log("Client, Host außer Reichweite", world)
+	await _shot(_party_name("client_02_host_ausser_reichweite"))
+	start = Time.get_ticks_msec()
+	while not player.is_dead() and Time.get_ticks_msec() - start < 60000:
+		await _wait(0.2)
+	await _wait(1.2)
+	_party_log("Client, selbst tot", world)
+	await _shot(_party_name("client_03_selbst_tot"))
+	start = Time.get_ticks_msec()
+	while player.is_dead() and Time.get_ticks_msec() - start < 60000:
+		await _wait(0.2)
+	await _wait(1.5)
+	player.get_targeting().select(null)
+	await _party_key(KEY_F2)
+	await _wait(0.5)
+	hud.get_level_up_banner().visible = false
+	_party_log("Client, nach F2", world)
+	await _shot(_party_name("client_04_f2_waehlt_host"))
+	Network.leave_session()
+	await _wait(0.5)
 	get_tree().quit()
