@@ -67,6 +67,8 @@ var menu_message := ""
 
 ## Peer-ID → Spieler. Beim Host die Wahrheit, bei Clients eine Kopie.
 var _players: Dictionary[int, NetPlayerInfo] = {}
+## Host: nächste Beitrittsnummer (NetPlayerInfo.join_order, #104).
+var _next_join_order := 1
 ## Charakter, mit dem dieser Rechner spielt.
 var _local_character: CharacterData = null
 ## Host: verbundene Peers ohne Anmeldung → Zeitpunkt der Verbindung (ms).
@@ -207,6 +209,7 @@ func host_game(port: int, character: CharacterData) -> String:
 	state = State.HOSTING
 	_local_character = character
 	var players: Dictionary[int, NetPlayerInfo] = {1: NetPlayerInfo.from_character(1, character)}
+	_next_join_order = 1
 	_set_players(players)
 	print("Netzwerk: Sitzung als Host auf Port %d geöffnet (Version %s)." % [port, get_game_version()])
 	return ""
@@ -574,6 +577,8 @@ func _rpc_hello(version: String, data_hash: String, character: Dictionary) -> vo
 		_pending.erase(id)
 		var info := NetPlayerInfo.from_character(id, CharacterData.from_dict(character))
 		info.display_name = _unique_display_name(info.character_name)
+		info.join_order = _next_join_order
+		_next_join_order += 1
 		var players := _copy_players()
 		players[id] = info
 		_set_players(players)

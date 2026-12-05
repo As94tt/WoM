@@ -10,8 +10,9 @@ extends Node
 ## (ExperienceService.get_eligible: der Töter ist eine Spielfigur, dazu seine
 ## lebenden Gruppenmitglieder im Umkreis gruppe_erfahrung_radius). Es zählen
 ## nur Gegner (Enemy) mit ihrer ID und Familie, unabhängig vom
-## Stufenunterschied (auch graue Gegner). Gruppen (#104) ändern nur
-## ExperienceService.get_eligible.
+## Stufenunterschied (auch graue Gegner). Die Gruppe ist seit #104 die
+## Sitzung (Party); Markieren (#74) würde nur ExperienceService.get_eligible
+## ändern.
 
 const NODE_NAME := "Quests"
 const GROUP := &"quest_service"

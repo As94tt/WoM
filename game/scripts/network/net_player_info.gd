@@ -36,6 +36,10 @@ var quests: Dictionary = {}
 var in_world := false
 ## Round-Trip-Zeit zum Host in Millisekunden (vom Host gemessen, 0 beim Host).
 var ping_ms: int = 0
+## Beitrittsreihenfolge (#104): vom Host vergeben, Host 0, jeder Angenommene
+## die nächste Zahl. Ordnet Gruppenrahmen und F2–F5 (Party); Peer-IDs sind
+## zufällig und taugen dafür nicht.
+var join_order: int = 0
 
 
 ## Eintrag aus einem (vom Host geprüften) Charakter.
@@ -82,6 +86,7 @@ func to_dict(with_private := true) -> Dictionary:
 		"equipment": equipment,
 		"in_world": in_world,
 		"ping_ms": ping_ms,
+		"join_order": join_order,
 	}
 	if with_private:
 		result["quests"] = quests.duplicate(true)
@@ -105,4 +110,5 @@ static func from_dict(data: Dictionary) -> NetPlayerInfo:
 	info.quests = CharacterData.clean_quests(data["quests"]) if data.has("quests") else {}
 	info.in_world = bool(data.get("in_world", false))
 	info.ping_ms = int(data.get("ping_ms", 0))
+	info.join_order = int(data.get("join_order", 0))
 	return info

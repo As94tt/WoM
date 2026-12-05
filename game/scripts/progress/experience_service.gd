@@ -6,9 +6,9 @@ extends Node
 ## PlayerExperience.host_grant.
 ##
 ## Wer bekommt etwas: Der Töter muss eine Spielfigur sein. Seine Gruppe sind
-## vorerst alle Spieler der Sitzung (eine Sitzung hat höchstens 5 Spieler, also
-## genau eine Gruppe; ein eigenes Gruppensystem kommt mit M5, dann ersetzt
-## get_group_members die Sitzung durch die Gruppe). Davon zählen nur lebende
+## alle Spieler der Sitzung (#104: Sitzung = Gruppe, Party; eine Sitzung hat
+## höchstens 5 Spieler, also genau eine Gruppe, ohne Einladen oder
+## Gruppenleiter). Davon zählen nur lebende
 ## Mitglieder im Umkreis gruppe_erfahrung_radius um den Getöteten; wer weiter
 ## weg ist, bekommt nichts.
 ##
@@ -77,7 +77,7 @@ func host_award_kill(victim: Unit, killer: Unit, force := false) -> Dictionary:
 ## Berechtigte für den Tod von victim (Erfahrung und seit #38 Beute,
 ## LootService): Der Töter muss eine Spielfigur sein; dann alle lebenden
 ## Mitglieder seiner Gruppe im Umkreis gruppe_erfahrung_radius. Markieren
-## (#74) und Gruppen (#104) ersetzen nur diese Funktion.
+## (#74) würde nur diese Funktion ersetzen.
 func get_eligible(victim: Unit, killer: Unit) -> Array[PlayerCharacter]:
 	var player := killer as PlayerCharacter
 	if player == null or victim == null:
@@ -86,7 +86,7 @@ func get_eligible(victim: Unit, killer: Unit) -> Array[PlayerCharacter]:
 	return members_near(victim, get_group_members(player))
 
 
-## Gruppe des Spielers: vorerst alle Spielfiguren der Sitzung (siehe oben).
+## Gruppe des Spielers: alle Spielfiguren der Sitzung (#104, siehe oben).
 func get_group_members(player: PlayerCharacter) -> Array[PlayerCharacter]:
 	var result: Array[PlayerCharacter] = []
 	if _world != null and _world.has_method(&"get_all_players"):

@@ -381,7 +381,7 @@ func _on_player_entered_world(peer_id: int) -> void:
 		_spawn_player(peer_id)
 	var info := Network.get_player(peer_id)
 	if peer_id != multiplayer.get_unique_id() and info != null:
-		_hud.add_log_message("%s hat die Welt betreten." % info.display_name)
+		_hud.add_log_message(join_message(info.display_name))
 
 
 func _on_player_left_world(peer_id: int, display_name: String) -> void:
@@ -391,7 +391,17 @@ func _on_player_left_world(peer_id: int, display_name: String) -> void:
 			# Der Spawner entfernt die Figur auch bei allen Mitspielern.
 			player.queue_free()
 	if peer_id != multiplayer.get_unique_id():
-		_hud.add_log_message("%s hat die Welt verlassen." % display_name)
+		_hud.add_log_message(leave_message(display_name))
+
+
+## Log-Meldung beim Beitreten (#104: die Sitzung ist die Gruppe).
+static func join_message(display_name: String) -> String:
+	return "%s ist der Gruppe beigetreten." % display_name
+
+
+## Log-Meldung beim Verlassen (#104).
+static func leave_message(display_name: String) -> String:
+	return "%s hat die Gruppe verlassen." % display_name
 
 
 ## Nur auf dem Host: Figur für einen Spieler anlegen. Der PlayerSpawner

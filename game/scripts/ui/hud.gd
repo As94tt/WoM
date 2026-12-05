@@ -19,8 +19,8 @@ extends Control
 ## Gebietsnamen-Einblendung (#15): show_zone_banner() zeigt den Namen eines
 ## neu betretenen Gebiets oben in der Mitte (ZoneBanner).
 ##
-## Netzwerk (#30): Log-Bereich unten links (add_log_message, z. B. „X hat die
-## Welt betreten“), Spielerliste solange O gehalten wird (Aktion
+## Netzwerk (#30): Log-Bereich unten links (add_log_message, z. B. „X ist der
+## Gruppe beigetreten“), Spielerliste solange O gehalten wird (Aktion
 ## „player_list“), Netzwerk-Overlay mit F9 (seit #31; F1–F5 gehören der
 ## Zielauswahl). Sie lesen nur den Autoload „Network“; nichts davon wird
 ## synchronisiert.
@@ -84,6 +84,11 @@ extends Control
 ## QuestLog, Abbrechen fragt über ask() nach. Zielverfolgung (QuestTracker)
 ## oben rechts unter den eigenen Auren. setup_quests() verbindet beide mit
 ## den Quests der eigenen Figur; rein lokal, Stand vom Host.
+##
+## Gruppe (#104): Gruppenrahmen (PartyFrames) links unter dem Spielerrahmen,
+## je Mitspieler einer (die Sitzung ist die Gruppe, Party). setup_local_player()
+## verbindet sie mit der eigenen Figur; Klick auf einen Rahmen wählt das
+## Mitglied wie F2–F5. Fenster liegen darüber. Rein lokal, Daten vom Host.
 ##
 ## Eingabe: Tastenkürzel laufen über _unhandled_input, damit ein Textfeld mit
 ## Fokus (später der Chat) sie zuerst bekommt; zusätzlich sind sie gesperrt,
@@ -413,12 +418,16 @@ func setup_local_player(player: PlayerCharacter) -> void:
 	target_frame.set_viewer(player)
 	%NameplateLayer.setup(player)
 	(%BossBars as BossBarStack).setup(player, _targeting)
+	var party_frames: PartyFrames = %PartyFrames
+	party_frames.setup(player)
 	if _targeting == null:
 		return
 	_targeting.target_changed.connect(target_frame.set_unit)
 	target_frame.set_unit(_targeting.target)
 	# Klick auf den eigenen Rahmen wählt sich selbst (wie F1).
 	player_frame.clicked.connect(func(unit: Unit) -> void: _targeting.select(unit))
+	# Klick auf einen Gruppenrahmen wählt das Mitglied (#104, wie F2–F5).
+	party_frames.member_clicked.connect(func(unit: Unit) -> void: _targeting.select(unit))
 
 
 ## Erfahrungsbalken (#27) mit der Erfahrung der eigenen Figur verbinden.
@@ -455,6 +464,11 @@ func get_player_frame() -> UnitFrame:
 
 func get_target_frame() -> UnitFrame:
 	return %TargetFrame
+
+
+## Gruppenrahmen (#104).
+func get_party_frames() -> PartyFrames:
+	return %PartyFrames
 
 
 ## Boss-Lebensbalken (#75), von oben nach unten.

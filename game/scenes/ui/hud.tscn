@@ -20,6 +20,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/hud/level_up_banner.tscn" id="18_levelup"]
 [ext_resource type="Script" path="res://scripts/ui/boss_bar_stack.gd" id="19_bossbars"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud/quest_tracker.tscn" id="20_tracker"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud/party_frames.tscn" id="21_party"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_character.png" id="30_mchar"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_spellbook.png" id="31_mbook"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/interface/menu_talents.png" id="32_mtal"]
@@ -89,6 +90,13 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 mode = 1
+
+[node name="PartyFrames" parent="SafeArea/Layout" instance=ExtResource("21_party")]
+unique_name_in_owner = true
+layout_mode = 1
+offset_top = 102.0
+offset_right = 220.0
+offset_bottom = 102.0
 
 [node name="PlayerAuras" type="VBoxContainer" parent="SafeArea/Layout"]
 unique_name_in_owner = true

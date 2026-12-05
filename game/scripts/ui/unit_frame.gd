@@ -32,6 +32,19 @@ extends PanelContainer
 ##   Die Kopfzeile in der Grafik enthält nur Name (mindestens 96 px, sonst
 ##   mit „…“ gekürzt), Rang-Abzeichen und Stufe.
 ##
+## - Gruppenrahmen (mode PARTY, #104, links unter dem Spielerrahmen, je
+##   Mitspieler einer, PartyFrames): kompakte Graubox-Variante ohne feste
+##   Rahmengrafik (Theme-Variation „PartyFrame“, 220 × 56; endgültige Grafik
+##   im UI-Styleguide OFFEN). Porträt (Anfangsbuchstabe), Name, Stufe, Leben
+##   in Prozent, Hauptressource als schmale Leiste (<Ressource>SecondaryBar,
+##   Zahlen im Tooltip), darunter bis zu 6 kleine Auren (Debuffs zuerst, ohne
+##   Restzeit). Ohne Bedrohungszeile, Zauberleiste, Rang und „Im Kampf“.
+##   Darunter bleibt die Aurenzeile immer reserviert (PARTY_HEIGHT), damit die
+##   Rahmen darunter nicht springen. Tot: grau (PartyFrame/colors/dead) und
+##   „Tot“ statt Prozent; weiter als gruppe_erfahrung_radius von der eigenen
+##   Figur: abgedunkelt (PartyFrame/colors/out_of_range), Tooltip „Außer
+##   Reichweite für Erfahrung und Beute“. Klick wählt das Mitglied (clicked).
+##
 ## Alles aktualisiert sich sofort über die Signale der Einheit
 ## (unit_changed) und ihrer Werte (resources_changed, stats_changed,
 ## combat_changed). Leben und Ressourcen kommen vom Host (StatsSync). Rein
@@ -40,7 +53,7 @@ extends PanelContainer
 ## Linksklick auf den Rahmen.
 signal clicked(unit: Unit)
 
-enum Mode { PLAYER, TARGET }
+enum Mode { PLAYER, TARGET, PARTY }
 
 const RANK_TEXTS := {
 	Unit.Rank.ELITE: "Elite",
@@ -63,6 +76,15 @@ const FRAME_WIDTH := 340.0
 const PORTRAIT_X := 8.0
 const CONTENT_X := 84.0
 const CONTENT_RIGHT := 332.0
+## Gruppenrahmen (#104): Maße der kompakten Variante. Rahmen 220 × 56, darunter
+## eine Aurenzeile (4 px Abstand + 20 px Symbole), die immer reserviert ist.
+const PARTY_FRAME_SIZE := Vector2(220, 56)
+const PARTY_AURA_SIZE := 20
+const PARTY_AURA_MAX := 6
+const PARTY_HEIGHT := 80.0
+const PARTY_THEME_TYPE := &"PartyFrame"
+const PARTY_RANGE_TEXT := "Außer Reichweite für Erfahrung und Beute"
+const DEAD_TEXT := "Tot"
 ## Theme-Variationen der Bedrohungsanzeige (#35).
 const THREAT_VARIATIONS := {
 	ThreatFormulas.Level.SAFE: &"ThreatSafe",
@@ -76,21 +98,61 @@ var _unit: Unit = null
 var _stats: CharacterStats = null
 ## Aus dessen Sicht Gesinnung und Stufenunterschied gelten (eigene Figur).
 var _viewer: Unit = null
+## Gruppenrahmen (#104): zuletzt angezeigter Zustand (tot, in Reichweite).
+var _party_dead := false
+var _party_in_range := true
 
 
 func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 	if mode == Mode.TARGET:
 		_mirror_layout()
-	visible = mode == Mode.PLAYER and _unit != null
+	elif mode == Mode.PARTY:
+		_compact_layout()
+	visible = mode != Mode.TARGET and _unit != null
 	# Bedrohungszeile (#100) nur im Zielrahmen, dort immer mit fester Höhe.
 	%ThreatLabel.visible = mode == Mode.TARGET
-	set_process(mode == Mode.TARGET)
+	set_process(mode != Mode.PLAYER)
 
 
 func _process(_delta: float) -> void:
-	if visible:
+	if not visible:
+		return
+	if mode == Mode.TARGET:
 		_refresh_threat()
+	elif mode == Mode.PARTY:
+		refresh_party_state()
+
+
+## Gruppenrahmen (#104): kompakte Variante ohne Rahmengrafik. Porträt 40 × 40
+## links, rechts Kopfzeile (22 px), Leben (18 px) und Ressource (8 px).
+func _compact_layout() -> void:
+	custom_minimum_size = Vector2(PARTY_FRAME_SIZE.x, PARTY_HEIGHT)
+	size = custom_minimum_size
+	var frame: Control = %Frame
+	frame.theme_type_variation = PARTY_THEME_TYPE
+	frame.custom_minimum_size = PARTY_FRAME_SIZE
+	_place(%Portrait, Rect2(8, 8, 40, 40))
+	_place(%Header, Rect2(56, 2, 156, 22))
+	_place(%HealthBar, Rect2(56, 26, 156, 18))
+	_place(%ResourceBar, Rect2(56, 46, 156, 8))
+	# Klick auf die Leiste wählt das Mitglied wie der Rest des Rahmens.
+	(%ResourceBar as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+	%ResourceText.visible = false
+	%SecondaryBar.visible = false
+	var auras: AuraBar = %AuraSlot
+	auras.own_icon_size = PARTY_AURA_SIZE
+	auras.other_icon_size = PARTY_AURA_SIZE
+	auras.max_icons = PARTY_AURA_MAX
+	auras.show_time = false
+	%CastBar.visible = false
+
+
+static func _place(part: Control, rect: Rect2) -> void:
+	part.offset_left = rect.position.x
+	part.offset_top = rect.position.y
+	part.offset_right = rect.end.x
+	part.offset_bottom = rect.end.y
 
 
 ## Zielrahmen: Rahmengrafik mit Porträt rechts, Inhalt links davon.
@@ -163,9 +225,11 @@ func set_unit(unit: Unit) -> void:
 		_stats.stats_changed.connect(refresh)
 		_stats.combat_changed.connect(_on_combat_changed)
 	visible = _unit != null
-	# Auren des Ziels (#32); eigene Auren stehen oben rechts, nicht im Spielerrahmen.
+	# Auren des Ziels (#32) bzw. des Mitspielers (#104); eigene Auren stehen
+	# oben rechts, nicht im Spielerrahmen.
+	if mode != Mode.PLAYER:
+		%AuraSlot.set_unit(_unit, _viewer if is_instance_valid(_viewer) else null)
 	if mode == Mode.TARGET:
-		%AuraSlot.set_unit(_unit, _viewer)
 		# Zauberleiste des Ziels (#33); die eigene steht unten mittig.
 		%CastBar.set_unit(_unit)
 	refresh()
@@ -194,6 +258,10 @@ func refresh() -> void:
 				UnitColors.DIFFICULTY_NAMES[difficulty], UnitColors.REACTION_NAMES[reaction]]
 	else:
 		tooltip_text = "%s · Stufe %d" % [unit_name, _unit.get_level()]
+	if mode == Mode.PARTY:
+		_party_dead = _unit.is_dead()
+		_party_in_range = Party.is_in_range(_viewer, _unit) if _viewer != null else true
+		_apply_party_state()
 	var rank_text: String = RANK_TEXTS.get(_unit.get_rank(), "")
 	%RankBadge.visible = rank_text != ""
 	%RankLabel.text = rank_text
@@ -211,12 +279,18 @@ func _refresh_bars() -> void:
 	health_bar.value = _stats.health
 	if mode == Mode.PLAYER:
 		%HealthText.text = "%s / %s" % [StatFormat.grouped(_stats.health), StatFormat.grouped(_stats.max_health)]
+	elif mode == Mode.PARTY and _unit.is_dead():
+		%HealthText.text = DEAD_TEXT
 	else:
 		var percent := 100.0 * _stats.health / _stats.max_health if _stats.max_health > 0.0 else 0.0
 		%HealthText.text = "%d %%" % ceili(percent) if percent < 100.0 else "100 %"
 	var resources := _stats.get_resource_ids()
 	var main: StringName = resources[0] if not resources.is_empty() else &""
-	_show_resource(%ResourceBar, %ResourceText, main, &"Bar")
+	# Gruppenrahmen (#104): schmale Leiste ohne Text (Zahlen im Tooltip).
+	if mode == Mode.PARTY:
+		_show_resource(%ResourceBar, null, main, &"SecondaryBar")
+	else:
+		_show_resource(%ResourceBar, %ResourceText, main, &"Bar")
 	# Zweitressource klein darunter: weitere Leiste der Klasse (Chi beim
 	# Mönch) bzw. Mana, falls die Hauptressource nicht Mana ist (Druide in
 	# Gestalt, sobald es Gestalten gibt).
@@ -247,6 +321,40 @@ func _show_resource(bar: ProgressBar, text: Label, resource_id: StringName, suff
 	bar.tooltip_text = "%s: %s" % [resource_name, amount]
 	if text != null:
 		text.text = amount
+
+
+## Gruppenrahmen (#104): Tod und Reichweite prüfen (jedes Bild, rein lokal
+## aus übertragenem Leben und Positionen) und bei Änderung neu zeichnen.
+func refresh_party_state() -> void:
+	if mode != Mode.PARTY or _unit == null or not is_instance_valid(_unit):
+		return
+	var dead := _unit.is_dead()
+	var in_range := Party.is_in_range(_viewer, _unit) if _viewer != null else true
+	if dead == _party_dead and in_range == _party_in_range:
+		return
+	_party_dead = dead
+	_party_in_range = in_range
+	refresh()
+
+
+func is_party_dead() -> bool:
+	return _party_dead
+
+
+func is_party_in_range() -> bool:
+	return _party_in_range
+
+
+## Tönung und Tooltip aus dem Zustand; Farben aus dem Theme (PartyFrame).
+func _apply_party_state() -> void:
+	var tint := Color.WHITE
+	if _party_dead:
+		tint *= get_theme_color(&"dead", PARTY_THEME_TYPE)
+		tooltip_text += "\n" + DEAD_TEXT
+	if not _party_in_range:
+		tint *= get_theme_color(&"out_of_range", PARTY_THEME_TYPE)
+		tooltip_text += "\n" + PARTY_RANGE_TEXT
+	modulate = tint
 
 
 func _on_combat_changed(in_combat: bool) -> void:

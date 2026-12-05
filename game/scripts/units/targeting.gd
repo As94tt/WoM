@@ -14,7 +14,9 @@ extends Node
 ##   zum nächstweiteren, nach dem letzten wieder zum nächsten.
 ##   Shift + Tab (target_previous): dieselbe Liste rückwärts.
 ## - F1 (target_self): sich selbst. F2–F5 (target_party_1..4): Gruppen-
-##   mitglieder, ohne Wirkung, bis es Gruppen gibt.
+##   mitglied 1–4 (#104) in Beitrittsreihenfolge, dieselbe Liste wie die
+##   Gruppenrahmen (Party.get_members); ohne Mitglied an der Stelle keine
+##   Wirkung. Tote und entfernte Mitglieder lassen sich auch wählen.
 ## - Esc hebt das Ziel auf, wenn kein Fenster offen ist (Hud.handle_cancel).
 ##
 ## Netzwerk: Das Ziel wird lokal gewählt und angezeigt. Jede Änderung meldet
@@ -153,9 +155,15 @@ func clear() -> bool:
 	return true
 
 
-## Gruppenmitglied Nummer index (1–4) wählen. Ohne Gruppen ohne Wirkung.
-func select_party_member(_index: int) -> void:
-	pass
+## Gruppenmitglied Nummer index (1–4, #104) wählen, in der Reihenfolge der
+## Gruppenrahmen. Gibt es das Mitglied nicht, bleibt das Ziel unverändert.
+## Gibt true zurück, wenn ein Mitglied gewählt wurde.
+func select_party_member(index: int) -> bool:
+	var member := Party.get_member(get_tree(), index)
+	if member == null or member == _player:
+		return false
+	select(member)
+	return true
 
 
 ## Tab bzw. Shift + Tab: nächster bzw. vorheriger Feind in der Liste.

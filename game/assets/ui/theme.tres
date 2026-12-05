@@ -1280,6 +1280,18 @@ corner_radius_top_right = 4
 corner_radius_bottom_right = 4
 corner_radius_bottom_left = 4
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_party_frame"]
+bg_color = Color(0.08, 0.08, 0.08, 0.85)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.6, 0.6, 0.6, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
 [resource]
 default_font_size = 16
 ButtonRow/base_type = &"HBoxContainer"
@@ -1788,6 +1800,10 @@ EnergySecondaryBar/styles/fill = SubResource("SBT_bar_EnergySecondaryBar_fill")
 ChiSecondaryBar/base_type = &"ProgressBar"
 ChiSecondaryBar/styles/background = SubResource("SBT_bar_ChiSecondaryBar_bg")
 ChiSecondaryBar/styles/fill = SubResource("SBT_bar_ChiSecondaryBar_fill")
+PartyFrame/base_type = &"Panel"
+PartyFrame/colors/dead = Color(0.5, 0.5, 0.5, 1)
+PartyFrame/colors/out_of_range = Color(1, 1, 1, 0.45)
+PartyFrame/styles/panel = SubResource("StyleBoxFlat_party_frame")
 UnitFramePlayer/base_type = &"Panel"
 UnitFramePlayer/styles/panel = SubResource("SBT_unit_frame_player")
 UnitFrameTarget/base_type = &"Panel"
