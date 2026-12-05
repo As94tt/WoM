@@ -7,7 +7,9 @@ extends Label3D
 ##   „?“ abgebbar (UnitColors/quest_complete),
 ##   „?“ in Arbeit (UnitColors/quest_progress, gedämpft und kleiner).
 ## Zweites Signal neben der Farbe sind Zeichenform und Größe. Farben nur aus
-## dem Theme (Platzhalter, endgültig OFFEN); Größe und Schrift in npc.tscn.
+## dem Theme (Platzhalter, endgültig OFFEN); Größe und Schrift in npc.tscn:
+## feste Bildschirmgröße (fixed_size), der Anker liegt auf Höhe der
+## Namensplakette, der Versatz (offset) hebt das Zeichen über die Plakette.
 ##
 ## Rein lokal: Jede Instanz rechnet aus dem eigenen, vom Host bestätigten
 ## Stand (PlayerQuests); Mitspieler sehen fremde Zeichen nicht. Aktualisiert

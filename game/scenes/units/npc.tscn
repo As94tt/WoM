@@ -82,16 +82,19 @@ position = Vector3(0, 1.45, -0.45)
 mesh = SubResource("Mesh_nose")
 
 [node name="MarkerAnchor" type="Node3D" parent="."]
-position = Vector3(0, 2.7, 0)
+position = Vector3(0, 2.2, 0)
 
 [node name="Marker" type="Label3D" parent="MarkerAnchor"]
 visible = false
 visibility_range_end = 80.0
-pixel_size = 0.012
+pixel_size = 0.0011
+offset = Vector2(0, 56)
 billboard = 1
+fixed_size = true
 text = ""
-font_size = 64
+font_size = 80
 outline_size = 14
+vertical_alignment = 2
 script = ExtResource("5_marker")
 
 [node name="Combat" type="Node" parent="."]

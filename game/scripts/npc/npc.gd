@@ -29,8 +29,10 @@ signal busy_changed(busy: bool)
 
 ## Graubox: Maße der Kapsel bei groesse 1 (wie die Kollision in npc.tscn).
 const BODY_HEIGHT := 1.8
-## Abstand des Symbol-Ankers über dem Kopf in Metern (über der Namensplakette).
-const MARKER_OFFSET := 0.9
+## Abstand des Symbol-Ankers über dem Kopf in Metern: auf Höhe des Fußpunkts
+## der Namensplakette (Unit.NAMEPLATE_OFFSET). Das Zeichen (NpcMarker) hat eine
+## feste Bildschirmgröße und sitzt per Versatz in Pixeln über der Plakette.
+const MARKER_OFFSET := Unit.NAMEPLATE_OFFSET
 ## Drehgeschwindigkeit zum Spieler bzw. zurück, Grad pro Sekunde.
 const TURN_SPEED_DEG := 540.0
 
