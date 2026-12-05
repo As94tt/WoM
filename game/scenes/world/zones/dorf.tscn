@@ -75,11 +75,6 @@ script = ExtResource("4_teleport_point")
 display_name = "Startdorf"
 order = 10
 
-[node name="Npc" parent="Placeholders" instance=ExtResource("5_placeholder_post")]
-position = Vector3(15, 0, -17)
-kind = ExtResource("6_npc")
-text = "Händlerin"
-
 [node name="Dorfbewohnerin" type="Marker3D" parent="Npcs"]
 transform = Transform3D(0.33, 0, 0.944, 0, 1, 0, -0.944, 0, 0.33, 20, 0, 7)
 script = ExtResource("11_npc_spawn_point")
@@ -89,6 +84,11 @@ npc_id = &"dorfbewohnerin"
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, -20)
 script = ExtResource("11_npc_spawn_point")
 npc_id = &"schmied"
+
+[node name="Haendlerin" type="Marker3D" parent="Npcs"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 15, 0, -17)
+script = ExtResource("11_npc_spawn_point")
+npc_id = &"haendlerin"
 
 [node name="Npc3" parent="Placeholders" instance=ExtResource("5_placeholder_post")]
 position = Vector3(-10, 0, -55)

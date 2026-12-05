@@ -80,6 +80,9 @@ func _ready() -> void:
 func refresh_visibility() -> void:
 	for sync in [_server_sync, _stats_sync, $CastSync]:
 		sync.update_visibility()
+	var stock := get_stock()
+	if stock != null:
+		stock.refresh_visibility()
 
 
 func _physics_process(delta: float) -> void:
@@ -139,6 +142,23 @@ func get_roles() -> Array[NpcRole]:
 func get_main_role() -> NpcRole:
 	var roles := get_roles()
 	return roles[0] if not roles.is_empty() else null
+
+
+## Rolle „haendler“ (#116) oder null; parameter = Händler-ID in haendler.csv.
+func get_merchant_role() -> NpcRole:
+	for role in get_roles():
+		if role.role_id == MerchantRules.ROLE_ID:
+			return role
+	return null
+
+
+func is_merchant() -> bool:
+	return get_merchant_role() != null
+
+
+## Vorrat des Händlers (#116, Kindknoten „Stock“) oder null.
+func get_stock() -> MerchantStock:
+	return get_node_or_null(^"Stock") as MerchantStock
 
 
 ## Mauszeiger über dem NPC (Hauptrolle; ohne Rolle „Sprechen“).
@@ -298,6 +318,10 @@ func _apply_data() -> void:
 		push_warning("Npc: NPC „%s“ fehlt in npcs.csv." % npc_id)
 	_roles_for = &""
 	_apply_placeholder()
+	var stock := get_stock()
+	if stock != null:
+		var role := get_merchant_role()
+		stock.setup(StringName(role.parameter) if role != null else &"")
 	var marker := get_marker_label()
 	if marker != null:
 		marker.refresh()
