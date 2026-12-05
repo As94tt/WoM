@@ -261,6 +261,23 @@ extends Node
 ##                                        Schmied ab; der Host nimmt Wolfsplage
 ##                                        an. Beide geben ihre eigenen Zeichen
 ##                                        aus („Probe:“), die sich unterscheiden
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-questlog
+##                                        Questlog und Zielverfolgung (#121) auf
+##                                        der Wolfswiese: Questlog leer, zwei
+##                                        Quests mit Fortschritt, Zielverfolgung
+##                                        unter den Auren, Rückfrage „Quest
+##                                        abbrechen“, Questlog und Talente
+##                                        abwechselnd, „+N weitere“.
+##                                        Dateien questlog_<Breite>x<Höhe>_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-questlog-probe
+##   --join <IP> --class mage --ui-screenshots=<Ordner> --ui-screenshots-questlog-probe
+##                                        Zwei-Instanzen-Probe (#121): Der Client
+##                                        nimmt zwei Quests an, der Host tötet
+##                                        Wölfe, der Client bricht eine Quest ab
+##                                        (erst „Abbrechen“, dann bestätigt) und
+##                                        wechselt Questlog und Talente. Beide
+##                                        geben Questlog und Zielverfolgung aus
+##                                        („Probe:“); beim Host bleiben sie leer
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -302,6 +319,8 @@ const ARG_QUEST := "--ui-screenshots-quests"
 const ARG_QUEST_PROBE := "--ui-screenshots-quests-probe"
 const ARG_GIVER := "--ui-screenshots-questgeber"
 const ARG_GIVER_PROBE := "--ui-screenshots-questgeber-probe"
+const ARG_QUEST_LOG := "--ui-screenshots-questlog"
+const ARG_QUEST_LOG_PROBE := "--ui-screenshots-questlog-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -351,6 +370,8 @@ var _quest_tour := false
 var _quest_probe := false
 var _giver_tour := false
 var _giver_probe := false
+var _quest_log_tour := false
+var _quest_log_probe := false
 var _is_client := false
 
 
@@ -398,6 +419,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var quest_probe := false
 	var giver := false
 	var giver_probe := false
+	var quest_log := false
+	var quest_log_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -474,6 +497,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			giver = true
 		elif arg == ARG_GIVER_PROBE:
 			giver_probe = true
+		elif arg == ARG_QUEST_LOG:
+			quest_log = true
+		elif arg == ARG_QUEST_LOG_PROBE:
+			quest_log_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -518,6 +545,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._quest_probe = quest_probe and (hud or join)
 	node._giver_tour = hud and giver
 	node._giver_probe = giver_probe and (hud or join)
+	node._quest_log_tour = hud and quest_log
+	node._quest_log_probe = quest_log_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -525,7 +554,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _giver_probe:
+	if _quest_log_probe:
+		if _is_client:
+			_run_quest_log_probe_client()
+		else:
+			_run_quest_log_probe_host()
+	elif _quest_log_tour:
+		_run_quest_log_tour()
+	elif _giver_probe:
 		if _is_client:
 			_run_giver_probe_client()
 		else:
@@ -5639,5 +5675,295 @@ func _run_giver_probe_client() -> void:
 	hud.get_level_up_banner().visible = false
 	_giver_log("Client Zähne beim Schmied abgegeben", world, alma, smith)
 	await _shot(_giver_name("client_10_schmied_abgegeben"))
+	await _wait(3.0)
+	get_tree().quit()
+
+
+# --- Questlog und Zielverfolgung (#121) --------------------------------------------
+
+## Dateiname mit Fenstergröße: questlog_1280x720_<label>.
+func _quest_log_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "questlog_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Eigenes Questlog und eigene Zielverfolgung im Log („Probe:“): Fenster,
+## Liste, gewählte Quest mit Zielen, Zielverfolgung mit Platz auf dem
+## Bildschirm. Jede Instanz zeigt nur ihren eigenen Stand.
+func _quest_log_state(label: String, world: Node) -> void:
+	var hud: Hud = world.get_hud()
+	var quest_log := hud.get_quest_log()
+	var tracker := hud.get_quest_tracker()
+	var window := hud.get_hud_window(&"questlog")
+	print("Probe: %s – Peer %d, Questlog %s [%s], gewählt %s, Ziele „%s“, %s; Talente %s" % [label,
+			Network.get_local_peer_id(), "offen" if window.visible else "zu",
+			" | ".join(quest_log.get_list_texts()), quest_log.get_selected_id(),
+			quest_log.get_goals_text().replace("\n", " "), quest_log.get_count_text(),
+			"offen" if hud.is_window_open(&"talents") else "zu"])
+	var rect := tracker.get_global_rect()
+	print("Probe: %s – Zielverfolgung %s [%s] bei %s, Größe %s; Fenster %s bei %s" % [label,
+			"sichtbar" if tracker.is_visible_in_tree() else "unsichtbar", " | ".join(tracker.get_lines()),
+			rect.position.round(), rect.size.round(), window.size.round(), window.global_position.round()])
+	_quest_log(label, world)
+
+
+## Rückfrage „Quest abbrechen“ des HUD (MessageDialog), null ohne Dialog.
+func _quest_log_dialog(hud: Hud) -> MessageDialog:
+	for child in hud.get_children():
+		if child is MessageDialog and not child.is_queued_for_deletion():
+			return child
+	return null
+
+
+## Button der offenen Rückfrage drücken (wie ein Klick).
+func _quest_log_answer(hud: Hud, confirm: bool) -> void:
+	var dialog := _quest_log_dialog(hud)
+	if dialog == null:
+		print("Probe: keine Rückfrage offen")
+		return
+	var button := dialog.get_node(^"%ConfirmButton" if confirm else ^"%CancelButton") as Button
+	print("Probe: Rückfrage „%s“" % button.text)
+	button.pressed.emit()
+
+
+## Taste wie vom Spieler gedrückt (z. B. L), über die Eingabe des Spiels.
+func _quest_log_key(action: StringName) -> void:
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey:
+			var down := (event as InputEventKey).duplicate() as InputEventKey
+			down.pressed = true
+			Input.parse_input_event(down)
+			var up := down.duplicate() as InputEventKey
+			up.pressed = false
+			Input.parse_input_event(up)
+			print("Probe: Taste %s (%s)" % [InputLabels.for_action(action), action])
+			return
+
+
+## Bildschirmfoto-Tour (#121): Questlog leer, zwei Quests mit Fortschritt,
+## Zielverfolgung (auch unter Auren), Rückfrage beim Abbrechen, Questlog und
+## Talente abwechselnd, Hinweis „+N weitere“.
+func _run_quest_log_tour() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	_quest_watch(player)
+	quests.request_dev("reset", "")
+	player.get_experience().request_dev("set_level", 3)
+	await _bar_alive(players, 0.5)
+	hud.get_level_up_banner().visible = false
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	# Warten, bis die Gebietsnamen-Einblendung (über den Fenstern) weg ist.
+	await _bar_alive(players, 7.0)
+	_bar_mouse()
+	# 1. Questlog (Taste L) ohne Quests, keine Zielverfolgung.
+	_quest_log_key(&"toggle_quest_log")
+	await _bar_alive(players, 0.5)
+	_quest_log_state("Tour leer", world)
+	await _shot(_quest_log_name("01_questlog_leer"))
+	_quest_log_key(&"toggle_quest_log")
+	# 2. Zwei Quests mit Fortschritt: zwei Wölfe, zwei Zähne.
+	quests.request_dev("accept", "wolfsplage")
+	quests.request_dev("accept", "zaehne_fuers_dorf")
+	await _bar_alive(players, 0.5)
+	for i in 2:
+		await _loot_kill(manager, player, &"wolf_jung", 3, center + Vector3(-0.6 + i, 0, 0.8))
+	inventory.add_item(&"wolfszahn", 2)
+	await _bar_alive(players, 1.0)
+	hud.get_level_up_banner().visible = false
+	_quest_log_state("Tour Zielverfolgung", world)
+	await _shot(_quest_log_name("02_zielverfolgung_fortschritt"))
+	# 3. Questlog mit beiden Quests (die erste gewählt), dann die zweite.
+	_quest_log_key(&"toggle_quest_log")
+	await _bar_alive(players, 0.5)
+	_quest_log_state("Tour Questlog zwei Quests", world)
+	await _shot(_quest_log_name("03_questlog_zwei_quests"))
+	hud.get_quest_log().select(&"zaehne_fuers_dorf")
+	inventory.add_item(&"wolfszahn", 2)
+	await _bar_alive(players, 0.5)
+	_quest_log_state("Tour Questlog Zähne erfüllt", world)
+	await _shot(_quest_log_name("04_questlog_zaehne_erfuellt"))
+	# 5. Rückfrage „Quest abbrechen“; „Abbrechen“ ändert nichts.
+	hud.get_quest_log().select(&"wolfsplage")
+	await _bar_alive(players, 0.2)
+	hud.get_quest_log().get_abandon_button().pressed.emit()
+	await _bar_alive(players, 0.4)
+	_quest_log_state("Tour Rückfrage", world)
+	await _shot(_quest_log_name("05_rueckfrage_abbrechen"))
+	_quest_log_answer(hud, false)
+	await _bar_alive(players, 0.4)
+	_quest_log_state("Tour Rückfrage abgelehnt", world)
+	# 6. Bestätigen: Quest weg aus Questlog und Zielverfolgung, Log-Meldung.
+	hud.get_quest_log().get_abandon_button().pressed.emit()
+	await _bar_alive(players, 0.3)
+	_quest_log_answer(hud, true)
+	await _bar_alive(players, 0.8)
+	_quest_log_state("Tour abgebrochen", world)
+	await _shot(_quest_log_name("06_abgebrochen"))
+	# 7. Talente (N) schließen das Questlog, L schließt die Talente.
+	quests.request_dev("accept", "wolfsplage")
+	await _bar_alive(players, 0.4)
+	_quest_log_key(&"toggle_talents")
+	await _bar_alive(players, 0.5)
+	_quest_log_state("Tour Talente statt Questlog", world)
+	await _shot(_quest_log_name("07_talente_schliessen_questlog"))
+	_quest_log_key(&"toggle_quest_log")
+	await _bar_alive(players, 0.5)
+	_quest_log_state("Tour Questlog statt Talente", world)
+	await _shot(_quest_log_name("08_questlog_schliesst_talente"))
+	# 9. Questlog mit Charakterfenster und Zauberbuch (kein Überlappen).
+	hud.open_window(&"character")
+	hud.open_window(&"spellbook")
+	await _bar_alive(players, 0.5)
+	_quest_log_state("Tour mit Charakter und Zauberbuch", world)
+	await _shot(_quest_log_name("09_questlog_mit_charakter_zauberbuch"))
+	hud.close_all_windows()
+	# 10. Zielverfolgung rückt unter Buffs und Debuffs.
+	for aura_id in ["magischer_schild", "kampfschrei", "geschwaecht"]:
+		var data := load("res://data/auras/%s.tres" % aura_id) as AuraData
+		if data != null:
+			player.get_combat().apply_aura(data, player)
+	await _bar_alive(players, 0.6)
+	_quest_log_state("Tour unter Auren", world)
+	await _shot(_quest_log_name("10_zielverfolgung_unter_auren"))
+	# 11. Mehr Quests als Platz: hier mit Grenze 1 (nur drei Test-Quests).
+	var tracker := hud.get_quest_tracker()
+	tracker.limit = 1
+	tracker.refresh()
+	await _bar_alive(players, 0.4)
+	_quest_log_state("Tour weitere im Questlog", world)
+	await _shot(_quest_log_name("11_zielverfolgung_weitere"))
+	tracker.limit = QuestTracker.MAX_QUESTS
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#121), Host: wartet, bis der Client zwei Quests hat,
+## tötet zwei Junge Wölfe neben ihm (nur der Client zählt) und gibt dabei sein
+## eigenes, leeres Questlog und seine Zielverfolgung aus. Wartet, bis der
+## Client abgebrochen hat und gegangen ist.
+func _run_quest_log_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = world.get_all_players()
+	_quest_watch(player)
+	player.get_quests().request_dev("reset", "")
+	var client: PlayerCharacter = null
+	for other: PlayerCharacter in players:
+		if other != player:
+			client = other
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	await _bar_alive(players, 3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	var start := Time.get_ticks_msec()
+	while client != null and is_instance_valid(client) and client.get_quests().get_active_ids().size() < 2 \
+			and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 0.5)
+	hud.open_window(&"questlog")
+	await _bar_alive(players, 0.4)
+	_quest_log_state("Host, Client hat zwei Quests", world)
+	await _shot(_quest_log_name("host_1_questlog_leer"))
+	hud.close_window(&"questlog")
+	for i in 2:
+		await _loot_kill(manager, player, &"wolf_jung", 3, center + Vector3(-0.6 + i, 0, 0.8))
+	await _bar_alive(players, 1.0)
+	_quest_log_state("Host hat zwei Wölfe getötet", world)
+	await _shot(_quest_log_name("host_2_nach_kills_ohne_anzeige"))
+	start = Time.get_ticks_msec()
+	while client != null and is_instance_valid(client) and client.get_quests().is_active(&"wolfsplage") \
+			and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 0.5)
+	_quest_log_state("Host, Client hat Wolfsplage abgebrochen", world)
+	await _shot(_quest_log_name("host_3_client_abgebrochen"))
+	start = Time.get_ticks_msec()
+	while world.get_all_players().size() > 1 and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	_quest_log_state("Host, Client hat die Sitzung verlassen", world)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#121), Client: nimmt Wolfsplage und Zähne fürs Dorf
+## an (Wunsch an den Host), öffnet das Questlog mit L, wartet auf zwei Kills
+## des Hosts, sammelt Zähne, bricht Wolfsplage ab (erst „Abbrechen“, dann
+## bestätigt) und wechselt zwischen Questlog und Talenten.
+func _run_quest_log_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	_quest_watch(player)
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(-1.6, 0, -3.4), center + Vector3(-1.6, 0, 4))
+	await _wait(3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	quests.request_dev("reset", "")
+	await _wait(0.5)
+	_quest_log_state("Client vor der Annahme", world)
+	quests.request_dev("accept", "wolfsplage")
+	quests.request_dev("accept", "zaehne_fuers_dorf")
+	await _wait(1.0)
+	_quest_log_key(&"toggle_quest_log")
+	await _wait(0.5)
+	_quest_log_state("Client zwei Quests", world)
+	await _shot(_quest_log_name("client_1_questlog_zwei_quests"))
+	var start := Time.get_ticks_msec()
+	while quests.get_progress(&"wolfsplage", 0) < 2 and Time.get_ticks_msec() - start < 60000:
+		await get_tree().process_frame
+	inventory.add_item(&"wolfszahn", 3)
+	await _wait(1.0)
+	_quest_log_state("Client nach Kills des Hosts und drei Zähnen", world)
+	await _shot(_quest_log_name("client_2_fortschritt_durch_host"))
+	hud.get_quest_log().select(&"wolfsplage")
+	hud.get_quest_log().get_abandon_button().pressed.emit()
+	await _wait(0.4)
+	_quest_log_state("Client Rückfrage", world)
+	await _shot(_quest_log_name("client_3_rueckfrage"))
+	_quest_log_answer(hud, false)
+	await _wait(1.0)
+	_quest_log_state("Client Rückfrage abgelehnt", world)
+	hud.get_quest_log().get_abandon_button().pressed.emit()
+	await _wait(0.3)
+	_quest_log_answer(hud, true)
+	await _wait(1.0)
+	_quest_log_state("Client Wolfsplage abgebrochen", world)
+	await _shot(_quest_log_name("client_4_abgebrochen"))
+	_quest_log_key(&"toggle_talents")
+	await _wait(0.5)
+	_quest_log_state("Client Talente statt Questlog", world)
+	await _shot(_quest_log_name("client_5_talente"))
+	_quest_log_key(&"toggle_quest_log")
+	await _wait(0.5)
+	_quest_log_state("Client Questlog statt Talente", world)
+	await _shot(_quest_log_name("client_6_questlog"))
+	hud.close_all_windows()
 	await _wait(3.0)
 	get_tree().quit()
