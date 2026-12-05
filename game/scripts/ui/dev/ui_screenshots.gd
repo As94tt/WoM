@@ -317,6 +317,26 @@ extends Node
 ##                                        einmal, Nachfüllen; der Client verkauft,
 ##                                        kauft zurück, verkauft Plunder, „Nicht
 ##                                        genug Geld.“, Menge kaufen, geht weg
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-lehrer
+##                                        Klassenlehrer (#117): Zeiger „trainer“,
+##                                        Dialog, „Was werde ich noch lernen?“ mit
+##                                        Tooltip, nichts mehr zu lernen, Abweisung
+##                                        bei der Magierlehrerin, Talentfenster mit
+##                                        spezialisierung_nur_beim_lehrer = 1 fern
+##                                        vom Lehrer (deaktiviert, Ablehnung des
+##                                        Hosts) und am Lehrer (Wahl). Dateien
+##                                        lehrer_<Breite>x<Höhe>_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-lehrer-probe
+##   --join <IP> --class warrior --ui-screenshots=<Ordner> --ui-screenshots-lehrer-probe
+##                                        Zwei-Instanzen-Probe (#117), beide mit
+##                                        Konstante 1: Der Client wünscht die
+##                                        Spezialisierung fern vom Lehrer
+##                                        (abgelehnt), sieht „Was werde ich noch
+##                                        lernen?“, wählt am Kriegerlehrer, wird
+##                                        bei der Magierlehrerin abgewiesen und
+##                                        will fern vom Lehrer wechseln
+##                                        (abgelehnt); der Host gibt den
+##                                        übertragenen Stand aus („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -365,6 +385,8 @@ const ARG_QUEST_LOOT_PROBE := "--ui-screenshots-questbeute-probe"
 const ARG_PARTY := "--ui-screenshots-gruppe"
 const ARG_MERCHANT := "--ui-screenshots-haendler"
 const ARG_MERCHANT_PROBE := "--ui-screenshots-haendler-probe"
+const ARG_TRAINER := "--ui-screenshots-lehrer"
+const ARG_TRAINER_PROBE := "--ui-screenshots-lehrer-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -421,6 +443,8 @@ var _quest_loot_probe := false
 var _party_probe := false
 var _merchant_tour := false
 var _merchant_probe := false
+var _trainer_tour := false
+var _trainer_probe := false
 var _is_client := false
 
 
@@ -475,6 +499,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var party := false
 	var merchant := false
 	var merchant_probe := false
+	var trainer := false
+	var trainer_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -565,6 +591,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			merchant = true
 		elif arg == ARG_MERCHANT_PROBE:
 			merchant_probe = true
+		elif arg == ARG_TRAINER:
+			trainer = true
+		elif arg == ARG_TRAINER_PROBE:
+			trainer_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -616,6 +646,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._party_probe = party and (hud or join)
 	node._merchant_tour = merchant and hud
 	node._merchant_probe = merchant_probe and (hud or join)
+	node._trainer_tour = trainer and hud
+	node._trainer_probe = trainer_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -623,7 +655,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _merchant_probe:
+	if _trainer_probe:
+		if _is_client:
+			_run_trainer_probe_client()
+		else:
+			_run_trainer_probe_host()
+	elif _trainer_tour:
+		_run_trainer_tour()
+	elif _merchant_probe:
 		if _is_client:
 			_run_merchant_probe_client()
 		else:
@@ -6958,6 +6997,344 @@ func _run_merchant_probe_client() -> void:
 	await _wait(1.5)
 	_merchant_log("Client weggegangen", world, npc)
 	await _shot(_merchant_name("client_11_weg_fenster_zu"))
+	Network.leave_session()
+	await _wait(0.5)
+	get_tree().quit()
+
+
+# --- Klassenlehrer (#117) ----------------------------------------------------------
+
+const TRAINER_WARRIOR := &"kriegerlehrer"
+const TRAINER_MAGE := &"magierlehrerin"
+const TRAINER_LEARN_TEXT := "Was werde ich noch lernen?"
+const TRAINER_CHOOSE_TEXT := "Spezialisierung wählen"
+
+
+## Dateiname mit Fenstergröße: lehrer_1280x720_<label>.
+func _trainer_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "lehrer_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Spielkonstante spezialisierung_nur_beim_lehrer für diese Instanz setzen
+## (wie eine geänderte spielkonstanten.csv; nur dieses Werkzeug).
+func _trainer_constant(value: float) -> void:
+	var row := Data.row("spielkonstanten", TrainerRules.SPEC_ONLY_CONSTANT)
+	if row != null:
+		row.values["wert"] = value
+	print("Probe: Peer %d setzt %s = %d" % [Network.get_local_peer_id(), TrainerRules.SPEC_ONLY_CONSTANT, int(value)])
+
+
+## Inhalt des Talentfensters.
+func _trainer_panel(hud: Hud) -> TalentPanel:
+	var area := hud.get_hud_window(&"talents").get_content_area()
+	return area.get_child(0) as TalentPanel if area.get_child_count() > 0 else null
+
+
+## Offene Rückfrage (MessageDialog) des HUD oder null.
+func _trainer_message(hud: Hud) -> MessageDialog:
+	for child in hud.get_children():
+		if child is MessageDialog and not child.is_queued_for_deletion():
+			return child
+	return null
+
+
+## Stand von Dialog, Talenten und Talentfenster im Log („Probe:“).
+func _trainer_log(label: String, world: Node) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	var hud: Hud = world.get_hud()
+	var talents := player.get_talents()
+	var interaction := player.get_interaction()
+	var dialog := hud.get_npc_dialog()
+	var dialog_text := "zu"
+	if interaction.is_talking():
+		var rows: PackedStringArray = []
+		for entry in dialog.get_ability_entries():
+			rows.append("%s (%s)" % [entry.get_ability().display_name, (entry.get_node(^"%InfoLabel") as Label).text])
+		dialog_text = "„%s“ Seite %s, Text „%s“, Zeilen [%s], Antworten [%s]" % [
+				interaction.get_npc().get_unit_name(), dialog.get_page(), dialog.get_text(), ", ".join(rows),
+				" | ".join(dialog.get_button_texts())]
+	var panel := _trainer_panel(hud)
+	var panel_text := "zu"
+	if panel != null and hud.is_window_open(&"talents"):
+		var buttons := panel.get_buttons()
+		var choose: Button = buttons["choose"]
+		var switch: Button = buttons["switch"]
+		panel_text = "Wählen %s%s, Wechseln %s%s, Hinweise „%s“" % [
+				"sichtbar" if choose.visible else "–", " (aus: %s)" % choose.tooltip_text if choose.disabled else "",
+				"sichtbar" if switch.visible else "–", " (aus: %s)" % switch.tooltip_text if switch.disabled else "",
+				panel.get_status_text().replace("\n", " / ")]
+	print("Probe: %s – Peer %d, Stufe %d, Spezialisierung „%s“, Konstante %d, Dialog %s, Talentfenster %s" % [label,
+			Network.get_local_peer_id(), player.get_level(), talents.get_spec_id(),
+			int(Data.konstante(TrainerRules.SPEC_ONLY_CONSTANT)), dialog_text, panel_text])
+
+
+## Meldungen des Hosts zu Talenten auch in der Konsole ausgeben.
+func _trainer_watch(player: PlayerCharacter) -> void:
+	player.get_talents().request_failed.connect(func(reason: String) -> void:
+		print("Probe: Peer %d Ablehnung des Hosts „%s“" % [Network.get_local_peer_id(), reason]))
+	_npc_watch(player)
+
+
+## Lehrer ansprechen (Rechtsklick wie mit der Maus).
+func _trainer_talk(world: Node, npc: Npc, side: float, players: Array) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	_npc_place(world, npc, 3.0, side, 1.4)
+	await _bar_alive(players, 1.5)
+	_npc_right_click(player, npc)
+	await _bar_alive(players, 0.8)
+
+
+## Tooltip-Text an einem Button zeigen (wie beim Überfahren mit der Maus).
+func _trainer_tip(hud: Hud, button: Button) -> PanelContainer:
+	var label := Label.new()
+	label.theme_type_variation = &"BodyText"
+	label.text = button.tooltip_text
+	var tip := await _show_tooltip(hud, label, button)
+	var rect := button.get_global_rect()
+	tip.position = Vector2(rect.position.x, rect.position.y - tip.size.y - 8.0)
+	return tip
+
+
+## Bildschirmfoto-Tour (#117): Zeiger, Dialog, „Was werde ich noch lernen?“
+## mit Tooltip, nichts mehr zu lernen, Abweisung bei der Magierlehrerin,
+## Talentfenster mit Konstante 1 fern vom Lehrer und am Lehrer.
+func _run_trainer_tour() -> void:
+	var world := await _await_world()
+	var npc: Npc = (await _npc_find(TRAINER_WARRIOR)) if world != null else null
+	var mage_npc: Npc = (await _npc_find(TRAINER_MAGE)) if world != null else null
+	if world == null or npc == null or mage_npc == null:
+		push_error("UiScreenshots: Spielwelt oder Lehrer nicht gefunden")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var talents := player.get_talents()
+	var input := player.get_node(^"PlayerInput") as PlayerInput
+	var players: Array = [player]
+	var dialog := hud.get_npc_dialog()
+	_trainer_watch(player)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 117
+	dialog.set_rng(rng)
+	talents.request_dev("reset_spec")
+	player.get_experience().request_dev("set_level", 1)
+	await _bar_alive(players, 0.5)
+	hud.get_level_up_banner().visible = false
+	# 1. Zeiger „trainer“ über dem Kriegerlehrer.
+	_npc_place(world, npc, 6.0, 0.3, 1.0)
+	await _bar_alive(players, 3.0)
+	await _npc_mouse_on(npc, input)
+	print("Probe: Zeiger über dem Kriegerlehrer: %s" % input.get_world_cursor())
+	await _shot(_trainer_name("01_zeiger_trainer"))
+	_npc_cursor_hide()
+	# 2. Dialog: Begrüßung und „Was werde ich noch lernen?“ (Stufe 1).
+	await _trainer_talk(world, npc, 0.5, players)
+	_bar_mouse()
+	_trainer_log("Tour Dialog Stufe 1", world)
+	await _shot(_trainer_name("02_dialog_start"))
+	# 3. Seite mit den kommenden Fähigkeiten.
+	dialog.choose_text(TRAINER_LEARN_TEXT)
+	await _bar_alive(players, 0.5)
+	_trainer_log("Tour Was werde ich noch lernen", world)
+	await _shot(_trainer_name("03_was_werde_ich_lernen"))
+	# 4. Tooltip der ersten Fähigkeit.
+	var entries := dialog.get_ability_entries()
+	if not entries.is_empty():
+		var entry := entries[0]
+		var entry_tip := await _show_tooltip(hud, entry._make_custom_tooltip("") as Control, entry)
+		entry_tip.position.x = entry.get_global_rect().end.x + 12.0
+		await _bar_alive(players, 0.3)
+		await _shot(_trainer_name("04_tooltip_faehigkeit"))
+		entry_tip.queue_free()
+	# 5. Stufe 9: nichts mehr zu lernen.
+	player.get_experience().request_dev("set_level", 9)
+	await _bar_alive(players, 0.5)
+	hud.get_level_up_banner().visible = false
+	dialog.choose_text("Zurück")
+	dialog.choose_text(TRAINER_LEARN_TEXT)
+	await _bar_alive(players, 0.5)
+	_trainer_log("Tour nichts mehr zu lernen", world)
+	await _shot(_trainer_name("05_nichts_mehr_zu_lernen"))
+	dialog.choose_text("Auf Wiedersehen.")
+	# 6. Magierlehrerin weist den Krieger ab.
+	await _trainer_talk(world, mage_npc, -0.5, players)
+	_bar_mouse()
+	_trainer_log("Tour Abweisung", world)
+	await _shot(_trainer_name("06_abweisung_fremde_klasse"))
+	dialog.choose_text("Auf Wiedersehen.")
+	# 7. Stufe 12, Konstante 1, fern vom Lehrer: Talentfenster deaktiviert.
+	player.get_experience().request_dev("set_level", 12)
+	_trainer_constant(1.0)
+	_npc_place(world, npc, 16.0, 0.2, 1.0)
+	await _bar_alive(players, 1.5)
+	hud.get_level_up_banner().visible = false
+	hud.open_window(&"talents")
+	var panel := _trainer_panel(hud)
+	panel._refresh_state()
+	await _bar_alive(players, 0.5)
+	_trainer_log("Tour fern vom Lehrer", world)
+	var choose: Button = panel.get_buttons()["choose"]
+	var tip := await _trainer_tip(hud, choose)
+	await _bar_alive(players, 0.3)
+	await _shot(_trainer_name("07_talente_nur_beim_lehrer"))
+	tip.queue_free()
+	# 8. Wunsch trotzdem an den Host: abgelehnt.
+	talents.request_choose_spec(&"warrior_bollwerk")
+	await _bar_alive(players, 0.3)
+	_trainer_log("Tour Ablehnung fern vom Lehrer", world)
+	await _shot(_trainer_name("08_ablehnung_fern"))
+	hud.close_window(&"talents")
+	# 9. Am Lehrer: „Spezialisierung wählen“ öffnet das Talentfenster.
+	await _bar_alive(players, 2.0)
+	await _trainer_talk(world, npc, 0.5, players)
+	_bar_mouse()
+	await _shot(_trainer_name("09_dialog_spezialisierung"))
+	dialog.choose_text(TRAINER_CHOOSE_TEXT)
+	await _bar_alive(players, 0.5)
+	_trainer_log("Tour Talentfenster am Lehrer", world)
+	await _shot(_trainer_name("10_talente_am_lehrer"))
+	# 10. Wählen mit Rückfrage, dann gewählt.
+	panel.press_choose()
+	await _bar_alive(players, 0.4)
+	await _shot(_trainer_name("11_rueckfrage"))
+	var message := _trainer_message(hud)
+	if message != null:
+		(message.get_node(^"%ConfirmButton") as Button).pressed.emit()
+	await _bar_alive(players, 0.6)
+	_trainer_log("Tour gewählt", world)
+	await _shot(_trainer_name("12_gewaehlt"))
+	# Aufräumen: Wahl aufheben (am Lehrer), Konstante zurück.
+	talents.request_clear_spec()
+	await _bar_alive(players, 0.3)
+	_trainer_constant(0.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#117), Host (Krieger): Konstante 1, steht beim
+## Kriegerlehrer und gibt aus, was er vom Client sieht (Gesprächspartner,
+## übertragene Spezialisierung), bis der Client geht.
+func _run_trainer_probe_host() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	_trainer_constant(1.0)
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var npc := await _npc_find(TRAINER_WARRIOR)
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = world.get_all_players()
+	_trainer_watch(player)
+	player.get_experience().request_dev("set_level", 12)
+	player.get_talents().request_dev("reset_spec")
+	await _trainer_talk(world, npc, 0.7, players)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	var last := ""
+	var start := Time.get_ticks_msec()
+	var shots := 0
+	while world.get_all_players().size() > 1 and Time.get_ticks_msec() - start < 180000:
+		var parts: PackedStringArray = []
+		for other in world.get_all_players():
+			if other != player:
+				parts.append("Peer %d Stufe %d Spezialisierung „%s“, am Lehrer (Host) %s" % [other.peer_id,
+						other.get_level(), other.get_talents().get_spec_id(), TrainerRules.host_is_at_trainer(other)])
+		var line := "; ".join(parts) + " · Gesprächspartner %s" % [npc.get_talker_peers()]
+		if line != last:
+			print("Probe: Host sieht %s" % line)
+			last = line
+			if shots < 6:
+				shots += 1
+				await _shot(_trainer_name("host_%d" % shots))
+		await _bar_alive(players, 0.2)
+	print("Probe: Host, Client hat verlassen")
+	_trainer_constant(0.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#117), Client (Krieger): Konstante 1; sieht „Was
+## werde ich noch lernen?“, wünscht die Spezialisierung fern vom Lehrer
+## (abgelehnt), wählt am Kriegerlehrer, wird bei der Magierlehrerin
+## abgewiesen, will fern vom Lehrer wechseln (abgelehnt) und verlässt die
+## Sitzung.
+func _run_trainer_probe_client() -> void:
+	var world := await _await_world()
+	var npc: Npc = (await _npc_find(TRAINER_WARRIOR)) if world != null else null
+	var mage_npc: Npc = (await _npc_find(TRAINER_MAGE)) if world != null else null
+	if world == null or npc == null or mage_npc == null:
+		print("Probe: Client sieht keine Lehrer")
+		get_tree().quit(1)
+		return
+	_trainer_constant(1.0)
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var talents := player.get_talents()
+	var dialog := hud.get_npc_dialog()
+	var players: Array = [player]
+	_trainer_watch(player)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 117
+	dialog.set_rng(rng)
+	await _wait(3.0)
+	talents.request_dev("reset_spec")
+	player.get_experience().request_dev("set_level", 4)
+	await _wait(1.5)
+	hud.get_level_up_banner().visible = false
+	# 1. „Was werde ich noch lernen?“ auf Stufe 4.
+	await _trainer_talk(world, npc, -0.6, players)
+	dialog.choose_text(TRAINER_LEARN_TEXT)
+	await _wait(0.5)
+	_bar_mouse()
+	_trainer_log("Client Was werde ich noch lernen", world)
+	await _shot(_trainer_name("client_1_was_werde_ich_lernen"))
+	dialog.choose_text("Auf Wiedersehen.")
+	# 2. Stufe 12, fern vom Lehrer: Wunsch abgelehnt.
+	player.get_experience().request_dev("set_level", 12)
+	_npc_place(world, npc, 16.0, -0.2, 1.0)
+	await _wait(2.0)
+	hud.get_level_up_banner().visible = false
+	hud.open_window(&"talents")
+	await _wait(0.3)
+	talents.request_choose_spec(&"warrior_berserker")
+	await _wait(1.0)
+	_trainer_log("Client fern vom Lehrer", world)
+	await _shot(_trainer_name("client_2_ablehnung_fern"))
+	hud.close_window(&"talents")
+	# 3. Am Lehrer wählen.
+	await _trainer_talk(world, npc, -0.6, players)
+	dialog.choose_text(TRAINER_CHOOSE_TEXT)
+	await _wait(0.5)
+	_trainer_log("Client Talentfenster am Lehrer", world)
+	talents.request_choose_spec(&"warrior_berserker")
+	await _wait(1.0)
+	_trainer_log("Client gewählt", world)
+	await _shot(_trainer_name("client_3_gewaehlt_am_lehrer"))
+	hud.close_window(&"talents")
+	dialog.choose_text("Auf Wiedersehen.")
+	# 4. Magierlehrerin weist ab.
+	await _trainer_talk(world, mage_npc, -0.6, players)
+	_bar_mouse()
+	_trainer_log("Client Abweisung", world)
+	await _shot(_trainer_name("client_4_abweisung"))
+	dialog.choose_text("Auf Wiedersehen.")
+	# 5. Fern vom Lehrer wechseln: abgelehnt.
+	_npc_place(world, npc, 16.0, -0.2, 1.0)
+	await _wait(1.5)
+	talents.request_clear_spec()
+	await _wait(1.0)
+	_trainer_log("Client Wechseln fern vom Lehrer", world)
+	await _shot(_trainer_name("client_5_wechseln_abgelehnt"))
+	# Aufräumen am Lehrer, dann die Sitzung verlassen.
+	await _trainer_talk(world, npc, -0.6, players)
+	talents.request_clear_spec()
+	await _wait(1.0)
+	_trainer_log("Client aufgeräumt", world)
 	Network.leave_session()
 	await _wait(0.5)
 	get_tree().quit()
