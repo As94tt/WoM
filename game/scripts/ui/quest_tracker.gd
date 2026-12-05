@@ -7,7 +7,7 @@ extends VBoxContainer
 ## z. B. „Junge Wölfe: 3/6“, erfüllt „Junge Wölfe: 6/6 (erfüllt)“).
 ##
 ## Höchstens MAX_QUESTS Quests, die zuletzt angenommenen (in der Reihenfolge
-## der Annahme); bei mehr eine Zeile „+2 weitere im Questlog (L)“ (HintText).
+## der Annahme); bei mehr eine Zeile „+2 weitere im Questlog (L)“ (TrackerText).
 ## Ohne aktive Quest unsichtbar. Kein Fenster, nicht per Taste schaltbar,
 ## fängt keine Mausklicks ab.
 ##
@@ -91,7 +91,7 @@ func refresh() -> void:
 	if more > 0:
 		var key := InputLabels.for_action(QUEST_LOG_ACTION)
 		var title := "%s (%s)" % [QUEST_LOG_TITLE, key] if key != "" else QUEST_LOG_TITLE
-		add_child(_label(TEXT_MORE % [more, title], &"HintText"))
+		add_child(_label(TEXT_MORE % [more, title], &"TrackerText"))
 	visible = not shown.is_empty()
 
 
