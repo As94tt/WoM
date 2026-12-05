@@ -1,9 +1,10 @@
 ﻿# Eine Zeile pro Eintrag; gleiche Spalte „tabelle“ = eine Beutetabelle. tabelle:<id> verschachtelt Tabellen. Jede Tabelle wird je Kill höchstens einmal gewürfelt (#38).
-# gruppe: Zeilen mit gleicher Gruppe = genau einer davon (chance ist das Gewicht, Summe 100 = garantiert einer). bedingung: stufe>=N, stufe<=N (Gegnerstufe), klasse=<id> (Klasse des Plündernden), quest=<id> (vorbereitet, gilt bis #103 als nicht erfüllt).
+# gruppe: Zeilen mit gleicher Gruppe = genau einer davon (chance ist das Gewicht, Summe 100 = garantiert einer). bedingung: stufe>=N, stufe<=N (Gegnerstufe), klasse=<id> (Klasse des Plündernden), quest=<id> (Questbeute #103, aktiv: nur mit aktiver Quest des Plündernden und solange vom Gegenstand noch etwas fehlt; der Eintrag sollte ein Sammelziel der Quest sein).
 tabelle;eintrag;chance;anzahl_min;anzahl_max;gruppe;bedingung;notiz
 # Testbeute (#38). Weltbeute und Geld kommen automatisch dazu (weltbeute.csv, familien.csv gibt_geld).
 wolf_jung;wolfspelz_zerrissen;60;1;1;;;Plunder
-wolf_jung;wolfszahn;30;1;2;;;Material
+wolf_jung;wolfszahn;30;1;2;;quest=zaehne_fuers_dorf;Questgegenstand (#103)
+wolf_jung;wolfsfell_zaeh;40;1;1;;quest=felle_fuer_den_schmied;Questgegenstand (#103)
 banditen;leinenstoff;40;1;2;;;Material, für Bandit, Banditenschütze und Banditenhexer
 banditen;brot_hart;15;1;1;;;Verbrauchsgut
 grizzly_alt;baerenfell_dick;100;1;1;;;Material, garantiert

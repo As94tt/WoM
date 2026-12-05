@@ -66,7 +66,7 @@ description = "Einträge mit gleicher Gruppe: genau einer davon fällt (chance =
 script = ExtResource("1_yrf8l")
 name = "bedingung"
 choices = PackedStringArray()
-description = "Höchstens eine Bedingung (leer = immer): stufe>=N bzw. stufe<=N (Stufe des Gegners), klasse=<id> (Klasse des Plündernden, aus res://data/classes/), quest=<id> (vorbereitet für Quests, gilt bis dahin als nicht erfüllt). Andere Schreibweisen meldet die Datenprüfung als Fehler."
+description = "Höchstens eine Bedingung (leer = immer): stufe>=N bzw. stufe<=N (Stufe des Gegners), klasse=<id> (Klasse des Plündernden, aus res://data/classes/), quest=<id> (Questbeute, #103: nur mit aktiver Quest des Plündernden und solange vom Gegenstand noch etwas fehlt; der Eintrag sollte ein Sammelziel der Quest sein, bei tabelle:<id> genügt die aktive Quest). Andere Schreibweisen meldet die Datenprüfung als Fehler."
 
 [resource]
 script = ExtResource("2_ot4o2")

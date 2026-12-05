@@ -67,7 +67,7 @@ Nur eine Sammlung: `--tests=hit_formulas`. Die Tests liegen in `game/scripts/tes
 
 1. Das Gebiet muss in `gebiete.csv` stehen (die ID wie in `game/data/zones/`, z. B. `wolfswiese`).
 2. In `spawngruppen.csv` eine Gruppe anlegen:
-   `wolfswiese_alte;wolfswiese;wolf_alt:1;3;4;2;240;nein;;0;0;0;0;`
+   `wolfswiese_alte;wolfswiese;wolf_alt:1;3;4;2;240;nein;;0;0;0;0;;`
    Das heißt: Alte Wölfe der Stufe 3–4, zwei gleichzeitig, jeder erscheint 240 s nach seinem Tod neu (eigener Timer je Gegner), sie greifen nicht gemeinsam an. Die Stufe wird bei jedem Erscheinen zufällig zwischen `stufe_min` und `stufe_max` gewürfelt. Mehrere Gegnertypen mischt man mit Gewichtung, z. B. `wolf_jung:3|wolf_alt:1` (drei von vier sind junge Wölfe).
 3. **Seltene Gegner** stehen nicht in der Gewichtung, sondern in `selten_gegner` (höchstens einer gleichzeitig je Spawnbereich, Stufe aus `selten_stufe`, 0 = wie die Gruppe). Zwei Regeln:
    - `selten_chance` (Prozent): Bei jedem Erscheinen ersetzt er mit dieser Chance einen normalen Gegner.
@@ -76,7 +76,8 @@ Nur eine Sammlung: `--tests=hit_formulas`. Die Tests liegen in `game/scripts/tes
    - `radius` > 0: Die Gegner erscheinen an zufälligen Stellen im Kreis auf begehbarem Boden.
    - **Feste Punkte:** `Marker3D`-Kinder des Bereichs. Je Punkt steht ein Gegner (die `anzahl` der Gruppe gilt dann nicht), er blickt in Richtung des Punkts. So stehen Wachen und Bosse; ein Boss bekommt eine eigene Gruppe mit langer `respawn_s`.
 5. Steht beim Wiedererscheinen ein lebender Spieler näher als `respawn_naehe_radius` (15 m), wartet der Gegner `respawn_verschiebung_s` (10 s) und prüft dann erneut. Die Leiche bleibt `leiche_dauer` (120 s) liegen, unabhängig vom Respawn.
-6. Die Farbe des Platzhalters kommt aus `familien.csv` (Spalte `farbe` in `gegner.csv` überschreibt sie), die Größe aus `groesse`.
+6. **Beute der Spawngruppe** (#103): Die optionale Spalte `beutetabelle` nennt eine Beutetabelle, die alle hier erscheinenden Gegner zusätzlich würfeln (nach eigener und Familienbeute, vor der Gebietsbeute), z. B. Questbeute nur für diesen Ort (siehe „Eine Quest anlegen“).
+7. Die Farbe des Platzhalters kommt aus `familien.csv` (Spalte `farbe` in `gegner.csv` überschreibt sie), die Größe aus `groesse`.
 
 ### Einen neuen Gegenstand anlegen und in eine Beutetabelle aufnehmen
 
@@ -90,9 +91,9 @@ Nur eine Sammlung: `--tests=hit_formulas`. Die Tests liegen in `game/scripts/tes
    `banditenhauptmann;hauptmann_klinge;50;1;1;waffe;;`
    `banditenhauptmann;hauptmann_stab;50;1;1;waffe;;`
    `banditenhauptmann;leuchtkristall;20;1;1;;klasse=mage;nur für Magier`
-   Bedingungen (höchstens eine je Zeile): `stufe>=N`, `stufe<=N` (Stufe des Gegners), `klasse=<id>` (Klasse des Plündernden), `quest=<id>` (vorbereitet, gilt bis zu den Quests als nicht erfüllt). Fällt eine Zeile der Gruppe wegen ihrer Bedingung weg, bleibt die Chance der übrigen gleich.
-4. Welche Tabellen ein Gegner würfelt: Spalte `beutetabelle` in `gegner.csv` (leer = Tabelle mit der Gegner-ID, falls es sie gibt), dazu `familienbeute.csv`, die `gebietsbeute` seines Gebiets (`gebiete.csv`) und die Weltbeute seines Rangs (`weltbeute.csv`); jede Tabelle höchstens einmal je Kill. Geld kommt aus `gegner_stufenwerte.csv` (`geld_min`/`geld_max`) × `geld_faktor` des Rangs, nur wenn die Familie `gibt_geld` hat. Jeder Berechtigte würfelt getrennt.
-5. Verteilung prüfen: `godot --headless --path game -- --beute-simulieren=wolf_jung,anzahl=10000` (weitere Angaben: `stufe=N`, `klasse=<id>`, `seed=N`; statt eines Gegners `tabelle:<id>`). Dasselbe im Entwickler-Panel, Abschnitt „Beute“.
+   Bedingungen (höchstens eine je Zeile): `stufe>=N`, `stufe<=N` (Stufe des Gegners), `klasse=<id>` (Klasse des Plündernden), `quest=<id>` (Questbeute, #103: nur mit aktiver Quest des Plündernden, solange vom Gegenstand noch etwas fehlt). Fällt eine Zeile der Gruppe wegen ihrer Bedingung weg, bleibt die Chance der übrigen gleich.
+4. Welche Tabellen ein Gegner würfelt: Spalte `beutetabelle` in `gegner.csv` (leer = Tabelle mit der Gegner-ID, falls es sie gibt), dazu `familienbeute.csv`, die `beutetabelle` seiner Spawngruppe (`spawngruppen.csv`, #103), die `gebietsbeute` seines Gebiets (`gebiete.csv`) und die Weltbeute seines Rangs (`weltbeute.csv`); jede Tabelle höchstens einmal je Kill. Geld kommt aus `gegner_stufenwerte.csv` (`geld_min`/`geld_max`) × `geld_faktor` des Rangs, nur wenn die Familie `gibt_geld` hat. Jeder Berechtigte würfelt getrennt.
+5. Verteilung prüfen: `godot --headless --path game -- --beute-simulieren=wolf_jung,anzahl=10000` (weitere Angaben: `stufe=N`, `klasse=<id>`, `quest=<id>` (Quest aktiv, noch nichts gesammelt), `seed=N`; statt eines Gegners `tabelle:<id>`). Dasselbe im Entwickler-Panel, Abschnitt „Beute“.
 
 ### Einen Zauber schneller oder stärker machen
 
@@ -161,6 +162,7 @@ Testen: Im Spiel C drücken, im Charakterfenster „»“ klicken und im Entwick
 1. In `quests.csv` eine Zeile ergänzen: `id`, `name`, Texte (`text`, optional `fortschritt_text`, `abschluss_text`; Platzhalter `{name}` und `{klasse}`), Questgeber `geber` (ID aus `npcs.csv`), optional Abgabe-NPC `abgabe` (leer = beim Questgeber), `mindeststufe`, optional `vorgaenger` und die Belohnung: `erfahrung`, `geld` (Kupfer), feste Gegenstände `belohnung_gegenstaende` als `id:anzahl|…` und eine Auswahl `auswahl_gegenstaende` als `id|id|…` (der Spieler wählt einen).
 2. In `quest_ziele.csv` je Ziel eine Zeile: `quest`, `art` (`toeten_gegner` mit Gegner-ID, `toeten_familie` mit Familie aus `familien.csv`, `sammeln` mit Gegenstands-ID), `anzahl`, optional `anzeige` (z. B. „Junge Wölfe“) und `reihenfolge` (1, 2, …).
 3. `--daten-pruefen` ausführen. Fehler: Ziel passt nicht zur Art, Quest ohne Ziel, Vorgänger-Schleife, unbekannter Platzhalter, doppelte Auswahl und (sobald es die Rolle mit #120 gibt) Questgeber bzw. Abgabe-NPC ohne Rolle „questgeber“. Warnung: Quest ohne Belohnung.
+4. **Questgegenstände und Questbeute (#103):** Ein Gegenstand mit `typ = questgegenstand` in `gegenstaende.csv` belegt normale Taschenplätze, ist nicht verkaufbar (`verkaufswert` 0, sonst Warnung) und wird bei der Abgabe entfernt; bricht man die Quest ab, bleibt er im Inventar. Damit er nur mit Quest fällt, in `beutetabellen.csv` eine Zeile mit `bedingung = quest=<id>` anlegen, z. B. `wolf_jung;wolfszahn;30;1;2;;quest=zaehne_fuers_dorf;` (eigene Beute des Gegners) oder in einer Tabelle, die über die Spalte `beutetabelle` einer Spawngruppe gilt. Gewürfelt wird für jeden Berechtigten einzeln und nur, solange die Quest aktiv ist und vom Gegenstand noch etwas fehlt (die gewürfelte Anzahl wird nicht gekappt). Prüfung: unbekannte Quest = Fehler, Gegenstand kein Sammelziel der Quest = Warnung (die Zeile fiele nie). Questketten über `vorgaenger`, z. B. `felle_fuer_den_schmied` nach `zaehne_fuers_dorf`.
 - **Konstante:** `quest_max_aktiv` in `spielkonstanten.csv` (Abschnitt „Quests (#102)“) begrenzt die gleichzeitig angenommenen Quests.
 - **Testen:** Entwickler-Panel (F10), Abschnitt „Quests“: Quest wählen, annehmen, Ziele erfüllen, abgeben. Die Reihenfolge der Ziele nicht nachträglich umstellen, sonst passt gespeicherter Fortschritt nicht mehr zu den Zielen.
 
@@ -407,6 +409,7 @@ Eindeutig: `id`.
 | `selten_chance` | Kommazahl |  | 0 | 0 bis 100 | Chance in Prozent, dass bei einem Erscheinen statt des normalen Gegners der seltene erscheint (0 = nicht genutzt). |
 | `selten_zeit_min_s` | Kommazahl |  | 0 | ab 0 | Alternativ: Der seltene Gegner erscheint zusätzlich nach einer zufälligen Zeit zwischen selten_zeit_min_s und selten_zeit_max_s (ab Start bzw. ab seinem Tod). 0 = nicht genutzt. |
 | `selten_zeit_max_s` | Kommazahl |  | 0 | ab 0 | Größte Zeit in Sekunden bis zum Erscheinen des seltenen Gegners (siehe selten_zeit_min_s). |
+| `beutetabelle` | Verweis |  |  | Beutetabelle aus `beutetabellen.csv` (Spalte `tabelle`) | Optionale Beutetabelle für alle Gegner, die hier erscheinen (#103), zusätzlich zu eigener, Familien- und Gebietsbeute (z. B. Questbeute mit bedingung quest=<id>). |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
 ### Beute
@@ -425,7 +428,7 @@ Eindeutig: keine Vorgabe (mehrere Zeilen mit gleichen Werten erlaubt).
 | `anzahl_min` | Ganzzahl |  | 1 | ab 1 | Kleinste Anzahl. |
 | `anzahl_max` | Ganzzahl |  | 1 | ab 1 | Größte Anzahl. |
 | `gruppe` | ID |  |  |  | Einträge mit gleicher Gruppe: genau einer davon fällt (chance = Gewicht, Summe höchstens 100). |
-| `bedingung` | Text |  |  |  | Höchstens eine Bedingung (leer = immer): stufe>=N bzw. stufe<=N (Stufe des Gegners), klasse=<id> (Klasse des Plündernden, aus res://data/classes/), quest=<id> (vorbereitet für Quests, gilt bis dahin als nicht erfüllt). Andere Schreibweisen meldet die Datenprüfung als Fehler. |
+| `bedingung` | Text |  |  |  | Höchstens eine Bedingung (leer = immer): stufe>=N bzw. stufe<=N (Stufe des Gegners), klasse=<id> (Klasse des Plündernden, aus res://data/classes/), quest=<id> (Questbeute, #103: nur mit aktiver Quest des Plündernden und solange vom Gegenstand noch etwas fehlt; der Eintrag sollte ein Sammelziel der Quest sein, bei tabelle:<id> genügt die aktive Quest). Andere Schreibweisen meldet die Datenprüfung als Fehler. |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
 #### familienbeute.csv – Familienbeute
