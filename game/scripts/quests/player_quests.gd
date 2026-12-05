@@ -28,6 +28,14 @@ extends Node
 ##   alles, wie es war – und antwortet (_rpc_turn_in_result). Erst bei ok
 ##   schließt der Host die Quest ab und gewährt die Erfahrung
 ##   (PlayerExperience.host_grant, SOURCE_QUEST).
+## - Questbeute (#103): Der Host würfelt Beute mit quest=<id> nur, solange
+##   die Quest aktiv ist und vom Gegenstand noch etwas fehlt
+##   (host_loot_context). Den Bestand kennt nur der Besitzer; er meldet ihn
+##   dem Host (_rpc_report_stock: Anzahl je Gegenstand seiner aktiven
+##   Sammelziele), sobald er sich ändert – nach jeder Inventaränderung und
+##   nach jedem Stand vom Host (Annehmen, Abgeben, Abbrechen, Beitritt). Bis
+##   zur ersten Meldung gilt „Bestand unbekannt = 0“. Eine falsche Meldung
+##   betrifft nur die Beute des Melders.
 ## - Gespeichert wird beim Besitzer (CharacterData.quests), sobald ein Stand
 ##   vom Host ankommt; nach einer gelungenen Abgabe schon vorher, damit eine
 ##   abgegebene Quest nach einem Abbruch der Verbindung nicht erneut belohnt
@@ -56,6 +64,8 @@ const EVENT_PROGRESS := "progress"
 const EVENT_COMPLETED := "completed"
 const EVENT_ABANDONED := "abandoned"
 const EVENT_RESET := "reset"
+## Höchstens so viele Einträge nimmt der Host in einer Bestandsmeldung an.
+const MAX_STOCK_ENTRIES := 256
 
 var _player: PlayerCharacter = null
 ## Host: maßgeblicher Stand; Besitzer: zuletzt bestätigter Stand.
@@ -76,6 +86,13 @@ var _initial: Dictionary = {}
 var _owner_ready := false
 ## Ausstehende Abgaben: Quest-ID → gewählter Gegenstand.
 var _pending: Dictionary = {}
+## Vom Besitzer gemeldeter Bestand der Sammelziele: Gegenstands-ID (String) →
+## Anzahl (#103).
+var _stock: Dictionary = {}
+
+# --- nur Besitzer (Bestandsmeldung) ---
+## Zuletzt gemeldeter Bestand (null = noch nie gemeldet).
+var _stock_sent: Variant = null
 
 
 func _enter_tree() -> void:
@@ -161,6 +178,29 @@ func get_goal_lines(quest_id: StringName) -> PackedStringArray:
 	for i in goals.size():
 		lines.append(QuestRules.goal_text(goals[i], get_progress(quest_id, i)))
 	return lines
+
+
+## Host: Questkontext für die Beute (LootConditions quest=): aktive Quests
+## mit der fehlenden Anzahl je Sammelziel, {Quest-ID: {Gegenstands-ID:
+## fehlende Anzahl}} (Quests ohne Sammelziel mit leerem Eintrag). Grundlage
+## ist der gemeldete Bestand (unbekannt = 0).
+func host_loot_context() -> Dictionary:
+	var result: Dictionary = {}
+	for quest_id in get_active_ids():
+		var missing: Dictionary = {}
+		for goal: TableRow in Data.quest_ziele(quest_id):
+			if not QuestRules.is_collect(goal):
+				continue
+			var item := StringName(str(goal.get_value("ziel", "")))
+			var left := maxi(0, int(goal.get_value("anzahl", 1)) - int(_stock.get(String(item), 0)))
+			missing[item] = maxi(left, int(missing.get(item, 0)))
+		result[quest_id] = missing
+	return result
+
+
+## Host: zuletzt gemeldeter Bestand (Gegenstands-ID → Anzahl), Kopie.
+func get_reported_stock() -> Dictionary:
+	return _stock.duplicate()
 
 
 ## Host: läuft für diese Quest gerade eine Abgabe?
@@ -265,6 +305,12 @@ func _rpc_dev(action: String, value: String) -> void:
 		_host_answer(host_dev(action, value))
 
 
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_report_stock(stock: Dictionary) -> void:
+	if _is_from_owner():
+		host_set_stock(stock)
+
+
 # --- Host --------------------------------------------------------------------
 
 ## Host: Stand eines Charakters übernehmen (Beitreten), bereinigt.
@@ -277,6 +323,20 @@ func host_load(data: Dictionary) -> void:
 	_state = result["state"]
 	_pending.clear()
 	_send([])
+
+
+## Host: Bestand der Sammelziele übernehmen (Meldung des Besitzers). Nur
+## Gegenstände, die in einem Sammelziel vorkommen, Anzahl ab 0.
+func host_set_stock(stock: Dictionary) -> void:
+	if not Network.is_host() or stock.size() > MAX_STOCK_ENTRIES:
+		return
+	var clean: Dictionary = {}
+	for key: Variant in stock:
+		var item := str(key)
+		if Data.gegenstand(StringName(item)) == null or not _is_collect_item(StringName(item)):
+			continue
+		clean[item] = maxi(0, int(stock[key]))
+	_stock = clean
 
 
 ## Host: Quest annehmen. npc_path leer = ohne NPC (nur Entwickler-Panel).
@@ -496,6 +556,7 @@ func _receive(state: Dictionary, events: Array) -> void:
 			EVENT_ABANDONED:
 				quest_abandoned.emit(quest_id)
 	_remember_collect()
+	_report_stock()
 	quests_changed.emit()
 
 
@@ -528,6 +589,7 @@ func _apply_turn_in(quest_id: StringName, items: Array, money: int) -> void:
 func _on_inventory_changed() -> void:
 	if not _confirmed:
 		return
+	_report_stock()
 	for quest_id in get_active_ids():
 		if _turning_in.has(String(quest_id)):
 			continue
@@ -541,6 +603,33 @@ func _on_inventory_changed() -> void:
 				_collect_seen[key] = progress
 				quest_progress.emit(quest_id, i, progress, int(goals[i].get_value("anzahl", 1)))
 				quests_changed.emit()
+
+
+## Besitzer: Bestand der Gegenstände aller aktiven Sammelziele, ID (String)
+## → Anzahl im Inventar.
+func get_collect_stock() -> Dictionary:
+	var stock: Dictionary = {}
+	for quest_id in get_active_ids():
+		for goal: TableRow in Data.quest_ziele(quest_id):
+			if QuestRules.is_collect(goal):
+				var item := StringName(str(goal.get_value("ziel", "")))
+				stock[String(item)] = _inventory.count_item(item) if _inventory != null else 0
+	return stock
+
+
+## Besitzer: Bestand dem Host melden, wenn er sich seit der letzten Meldung
+## geändert hat (Questbeute, #103).
+func _report_stock() -> void:
+	if _player == null or not _player.is_local() or not _confirmed or not is_inside_tree():
+		return
+	var stock := get_collect_stock()
+	if _stock_sent is Dictionary and _stock_sent == stock:
+		return
+	_stock_sent = stock
+	if Network.is_host():
+		host_set_stock(stock)
+	else:
+		_rpc_report_stock.rpc_id(1, stock)
 
 
 ## Besitzer: aktuellen Stand der Sammelziele merken (ohne Meldung).
@@ -584,6 +673,14 @@ func _is_from_owner() -> bool:
 
 func _level() -> int:
 	return _player.level if _player != null else 1
+
+
+## Kommt der Gegenstand in irgendeinem Sammelziel vor?
+func _is_collect_item(item: StringName) -> bool:
+	for goal: TableRow in Data.rows_where("quest_ziele", "ziel", item):
+		if QuestRules.is_collect(goal):
+			return true
+	return false
 
 
 func _count_callable() -> Callable:

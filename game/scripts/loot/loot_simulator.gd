@@ -7,10 +7,12 @@ extends RefCounted
 ##
 ## Startparameter (headless, wie --daten-pruefen, Rückgabewert 0; 1 bei
 ## falscher Angabe):
-##   --beute-simulieren=<gegner_id|tabelle:<id>>[,stufe=N][,anzahl=N][,klasse=<id>][,seed=N]
+##   --beute-simulieren=<gegner_id|tabelle:<id>>[,stufe=N][,anzahl=N][,klasse=<id>][,quest=<id>][,seed=N]
 ## Beispiel: godot --headless --path game -- --beute-simulieren=banditenhauptmann,anzahl=10000
 ## Ohne stufe gilt bei Gegnern die mittlere Stufe ihrer Spawngruppe (sonst 1),
-## ohne klasse wird die Weltbeute nicht nach Klasse gefiltert. Ein Gegner
+## ohne klasse wird die Weltbeute nicht nach Klasse gefiltert. quest=<id>
+## (#103, mehrfach erlaubt) würfelt so, als wäre die Quest aktiv und noch
+## nichts gesammelt (Questbeute); ohne fällt keine Questbeute. Ein Gegner
 ## würfelt alles wie ein Kill (eigene, Familien-, Gebietsbeute ohne Gebiet,
 ## Weltbeute, Geld), „tabelle:<id>“ nur diese Tabelle.
 ## Dasselbe gibt es im Entwickler-Panel (Abschnitt „Beute“, LootDevSection).
@@ -29,7 +31,7 @@ static func parse_spec(text: String) -> Dictionary:
 		return {"error": "Kein Gegner angegeben (z. B. %s=wolf_jung)." % ARG}
 	var target := parts[0].strip_edges()
 	var spec := {"target": target, "is_table": target.begins_with(LootRoller.TABLE_PREFIX),
-			"level": -1, "count": DEFAULT_COUNT, "class_id": &"", "seed": 1}
+			"level": -1, "count": DEFAULT_COUNT, "class_id": &"", "seed": 1, "quests": {}}
 	if spec["is_table"]:
 		var table := StringName(target.substr(LootRoller.TABLE_PREFIX.length()))
 		if Data.beutetabelle(table).is_empty():
@@ -57,15 +59,29 @@ static func parse_spec(text: String) -> Dictionary:
 				if Data.klassenausruestung(StringName(value)) == null:
 					return {"error": "Klasse ‚%s‘ gibt es nicht." % value}
 				spec["class_id"] = StringName(value)
+			"quest":
+				if Data.quest(StringName(value)) == null:
+					return {"error": "Quest ‚%s‘ gibt es nicht (quests.csv)." % value}
+				(spec["quests"] as Dictionary).merge(quest_context(StringName(value)))
 			"seed":
 				if not value.is_valid_int():
 					return {"error": "seed muss eine Zahl sein."}
 				spec["seed"] = int(value)
 			_:
-				return {"error": "Unbekannte Angabe „%s“ (stufe, anzahl, klasse, seed)." % pair[0]}
+				return {"error": "Unbekannte Angabe „%s“ (stufe, anzahl, klasse, quest, seed)." % pair[0]}
 	if int(spec["level"]) < 1:
 		spec["level"] = 1 if spec["is_table"] else typical_level(spec["target"])
 	return spec
+
+
+## Questkontext wie PlayerQuests.host_loot_context für eine frisch
+## angenommene Quest (alle Sammelziele fehlen ganz).
+static func quest_context(quest_id: StringName) -> Dictionary:
+	var missing: Dictionary = {}
+	for goal: TableRow in Data.quest_ziele(quest_id):
+		if QuestRules.is_collect(goal):
+			missing[StringName(str(goal.get_value("ziel", "")))] = int(goal.get_value("anzahl", 1))
+	return {quest_id: missing}
 
 
 ## Mittlere Stufe eines Gegners aus den Spawngruppen (seltene: selten_stufe),
@@ -93,9 +109,11 @@ static func simulate(spec: Dictionary) -> Dictionary:
 	for i in kills:
 		var loot: Dictionary
 		if spec.get("is_table", false):
-			loot = LootRules.roll_single_table(spec["target"], int(spec["level"]), spec["class_id"], rng)
+			loot = LootRules.roll_single_table(spec["target"], int(spec["level"]), spec["class_id"], rng,
+					spec.get("quests", {}))
 		else:
-			loot = LootRules.roll_for(spec["target"], int(spec["level"]), &"", spec["class_id"], rng)
+			loot = LootRules.roll_for(spec["target"], int(spec["level"]), &"", spec["class_id"], rng,
+					spec.get("quests", {}))
 		var money := int(loot["money"])
 		var items: Array = loot["items"]
 		stats["money_total"] = int(stats["money_total"]) + money

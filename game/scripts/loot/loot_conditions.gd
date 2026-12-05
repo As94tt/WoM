@@ -7,14 +7,18 @@ extends RefCounted
 ##   stufe>=N      Stufe des Gegners mindestens N
 ##   stufe<=N      Stufe des Gegners höchstens N
 ##   klasse=<id>   Klasse des Plündernden (ID aus res://data/classes/)
-##   quest=<id>    nur mit aktiver Quest <id>. Vorbereitet: Bis es Quests gibt
-##                 (#103), gilt sie als nicht erfüllt. #103 setzt dafür
-##                 Kontext „quests“ (Liste aktiver Quest-IDs) und ändert nur
-##                 is_met.
+##   quest=<id>    Questbeute (#103): nur mit aktiver Quest <id> des
+##                 Plündernden, solange für den Gegenstand der Zeile noch
+##                 etwas fehlt (Sammelziel nicht erfüllt). Bei tabelle:<id>
+##                 genügt „Quest aktiv“. Ist der Gegenstand kein Sammelziel
+##                 der Quest, gilt sie als nicht erfüllt (Datenprüfung warnt).
 ##
 ## Kontext (Dictionary) beim Würfeln: „level“ (Stufe des Gegners, int),
 ## „class_id“ (Klasse des Plündernden, StringName; leer = unbekannt, dann gilt
-## klasse= als nicht erfüllt).
+## klasse= als nicht erfüllt), „quests“ (aktive Quests des Plündernden:
+## {Quest-ID: {Gegenstands-ID: fehlende Anzahl}}, PlayerQuests.host_loot_context;
+## fehlt = keine Quest aktiv) und „item“ (Eintrag der gerade geprüften Zeile,
+## setzt LootRoller).
 
 const KIND_LEVEL_MIN := &"stufe_min"
 const KIND_LEVEL_MAX := &"stufe_max"
@@ -70,9 +74,30 @@ static func is_met(text: String, context: Dictionary) -> bool:
 		KIND_CLASS:
 			return StringName(context.get("class_id", &"")) == condition["value"]
 		KIND_QUEST:
-			# Haken für Quests (#103): bis dahin nie erfüllt.
-			return false
+			return _quest_met(condition["value"], context)
 	return false
+
+
+## quest=<id>: Quest aktiv und (außer bei tabelle:<id>) für „item“ fehlt
+## noch etwas.
+static func _quest_met(quest_id: StringName, context: Dictionary) -> bool:
+	var quests: Variant = context.get("quests", {})
+	if not quests is Dictionary:
+		return false
+	var missing: Variant = _get_id(quests as Dictionary, quest_id)
+	if not missing is Dictionary:
+		return false
+	var item := str(context.get("item", ""))
+	if item.begins_with(LootRoller.TABLE_PREFIX):
+		return true
+	return int(_get_id(missing as Dictionary, StringName(item), 0)) > 0
+
+
+## Wert zu einer ID, egal ob als StringName oder String gespeichert.
+static func _get_id(values: Dictionary, id: StringName, default: Variant = null) -> Variant:
+	if values.has(id):
+		return values[id]
+	return values.get(String(id), default)
 
 
 static func _is_id(value: String) -> bool:

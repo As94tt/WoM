@@ -16,10 +16,12 @@ extends RefCounted
 ##   Gegenstand; zwei Gegenstände würden sich beim Ablegen stören)
 ## Warnungen (der Stand bleibt gültig): leere Rüstung bei Rüstungsteilen und
 ## Schilden, leerer Waffenschaden bei Waffen – beides zählt 0, die Berechnung
-## folgt mit #71.
+## folgt mit #71. Questgegenstand mit verkaufswert über 0 (#103: nicht
+## verkaufbar, der Wert gilt nie).
 
 const TABLE := "gegenstaende"
 const EQUIPMENT_TYPE := "ausruestung"
+const QUEST_TYPE := "questgegenstand"
 const AURA_DIR := "res://data/auras/"
 
 
@@ -29,6 +31,10 @@ static func check(data_set: DataSet) -> void:
 	for row: TableRow in data_set.get_rows(TABLE):
 		var slot := str(row.get_value("slot", ""))
 		var is_equipment := str(row.get_value("typ", "")) == EQUIPMENT_TYPE
+		if str(row.get_value("typ", "")) == QUEST_TYPE and int(row.get_value("verkaufswert", 0)) > 0:
+			data_set.add_warning(file, row.line, "verkaufswert",
+					"Questgegenstände sind nicht verkaufbar; verkaufswert %d gilt nie (0 eintragen)." % int(
+					row.get_value("verkaufswert", 0)))
 		if not is_equipment:
 			if slot != "":
 				data_set.add_error(file, row.line, "slot", "Slot nur bei Ausrüstung.")

@@ -98,6 +98,9 @@ var ability_ids := PackedStringArray()
 ## Host (#38): Gebiet, in dem der Gegner erschienen ist (Spalte gebiet der
 ## Spawngruppe), für die Gebietsbeute. Leer bei frei erzeugten Gegnern.
 var zone_id: StringName = &""
+## Host (#103): Spawngruppe, aus der der Gegner erschienen ist (Spalte
+## beutetabelle der Spawngruppe, z. B. Questbeute). Leer bei frei erzeugten.
+var spawn_group_id: StringName = &""
 
 var _row: TableRow = null
 ## Host: Zufall für das Ziehen der Fähigkeiten (#79).

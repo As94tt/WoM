@@ -8,9 +8,11 @@ extends RefCounted
 ## 1. eigene Beute: gegner.csv Spalte beutetabelle; leer = die Tabelle mit der
 ##    Gegner-ID, falls es sie gibt,
 ## 2. Familienbeute (familienbeute.csv),
-## 3. Gebietsbeute des Gebiets, in dem der Gegner erschienen ist (gebiete.csv,
+## 3. Beute der Spawngruppe, aus der der Gegner erschienen ist
+##    (spawngruppen.csv, Spalte beutetabelle; #103, z. B. Questbeute),
+## 4. Gebietsbeute des Gebiets, in dem der Gegner erschienen ist (gebiete.csv,
 ##    Spalte gebietsbeute; Gebiet aus der Spawngruppe),
-## 4. Weltbeute des Rangs (weltbeute.csv) für alle Gegner automatisch.
+## 5. Weltbeute des Rangs (weltbeute.csv) für alle Gegner automatisch.
 ##
 ## Weltbeute (world_loot): je Zeile von weltbeute.csv (Rang, Seltenheit) ein
 ## eigener Wurf mit chance. Ein Treffer wählt zufällig eine Ausrüstung dieser
@@ -24,7 +26,9 @@ extends RefCounted
 ## geld_faktor des Rangs (gegner_raenge.csv), gerundet, mindestens 1 Kupfer.
 ##
 ## roll_for würfelt alles zusammen für einen Plündernden; jeder Berechtigte
-## würfelt getrennt (LootService).
+## würfelt getrennt (LootService), mit seinem Questkontext (quests:
+## {Quest-ID: {Gegenstands-ID: fehlende Anzahl}}, PlayerQuests.host_loot_context)
+## für die Bedingung quest=<id> (#103).
 
 const TYPE_EQUIPMENT := &"ausruestung"
 const SLOT_TALISMAN := &"talisman"
@@ -35,9 +39,11 @@ static var _candidate_cache: Dictionary = {}
 static var _cache_checksum := ""
 
 
-## Tabellen-IDs für einen Gegner in der Reihenfolge eigene, Familie, Gebiet
-## (ohne doppelte). Die Weltbeute ist keine Tabelle (world_loot).
-static func tables_for(enemy_id: StringName, zone_id: StringName = &"") -> Array[StringName]:
+## Tabellen-IDs für einen Gegner in der Reihenfolge eigene, Familie,
+## Spawngruppe, Gebiet (ohne doppelte). Die Weltbeute ist keine Tabelle
+## (world_loot).
+static func tables_for(enemy_id: StringName, zone_id: StringName = &"",
+		spawn_group_id: StringName = &"") -> Array[StringName]:
 	var result: Array[StringName] = []
 	var row := Data.gegner(enemy_id)
 	if row != null:
@@ -48,6 +54,10 @@ static func tables_for(enemy_id: StringName, zone_id: StringName = &"") -> Array
 		var family := Data.familienbeute(str(row.get_value("familie", "")))
 		if family != null:
 			_append_unique(result, StringName(str(family.get_value("beutetabelle", ""))))
+	if spawn_group_id != &"":
+		var group := Data.spawngruppe(spawn_group_id)
+		if group != null:
+			_append_unique(result, StringName(str(group.get_value("beutetabelle", ""))))
 	if zone_id != &"":
 		var zone := Data.gebiet(zone_id)
 		if zone != null:
@@ -115,16 +125,17 @@ static func world_candidates(rarity: StringName, level: int, class_id: StringNam
 
 
 ## Alles für einen Plündernden: {"money": int, "items": [{"id", "count"}]}.
-## enemy_id/level/zone_id beschreiben den Gegner, class_id den Plündernden.
+## enemy_id/level/zone_id/spawn_group_id beschreiben den Gegner, class_id und
+## quests (Questkontext, siehe oben; leer = keine Quest) den Plündernden.
 static func roll_for(enemy_id: StringName, level: int, zone_id: StringName, class_id: StringName,
-		rng: RandomNumberGenerator) -> Dictionary:
+		rng: RandomNumberGenerator, quests: Dictionary = {}, spawn_group_id: StringName = &"") -> Dictionary:
 	var row := Data.gegner(enemy_id)
 	var rank := str(row.get_value("rang", "normal")) if row != null else "normal"
 	var family := StringName(str(row.get_value("familie", ""))) if row != null else &""
-	var context := {"level": level, "class_id": class_id}
+	var context := {"level": level, "class_id": class_id, "quests": quests}
 	var rolled: Dictionary = {}
 	var items: Array[Dictionary] = []
-	for table in tables_for(enemy_id, zone_id):
+	for table in tables_for(enemy_id, zone_id, spawn_group_id):
 		items.append_array(LootRoller.roll_table(table, context, rng, rolled))
 	items.append_array(world_loot(rank, level, class_id, rng))
 	return {"money": money_for(level, rank, family, rng), "items": LootRoller.merge(items)}
@@ -133,8 +144,9 @@ static func roll_for(enemy_id: StringName, level: int, zone_id: StringName, clas
 ## Würfelt eine einzelne Tabelle wie bei einem Kill (Prüfwerkzeug
 ## „tabelle:<id>“): ohne Weltbeute und Geld.
 static func roll_single_table(table_id: StringName, level: int, class_id: StringName,
-		rng: RandomNumberGenerator) -> Dictionary:
-	var items := LootRoller.roll_table(table_id, {"level": level, "class_id": class_id}, rng, {})
+		rng: RandomNumberGenerator, quests: Dictionary = {}) -> Dictionary:
+	var items := LootRoller.roll_table(table_id, {"level": level, "class_id": class_id, "quests": quests},
+			rng, {})
 	return {"money": 0, "items": LootRoller.merge(items)}
 
 
