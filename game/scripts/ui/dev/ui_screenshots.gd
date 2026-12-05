@@ -357,6 +357,21 @@ extends Node
 ##                                        und sammelt denselben Busch; nach 120 s
 ##                                        sammelt der Client ihn erneut und
 ##                                        verlässt die Sitzung („Probe:“)
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-bau
+##                                        Bau-Modus (#105, Editor-Start): F12 in der
+##                                        Sitzung zeigt „gesperrt“; danach verlässt
+##                                        die Instanz die Sitzung (offline) und
+##                                        schaltet ein: Werkzeugleiste mit pausierter
+##                                        Welt, Flugkamera an anderer Stelle (schräg
+##                                        über dem Dorf), zurück im Spiel mit der
+##                                        Spielerkamera. Dateien bau_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-bau-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-bau-probe
+##                                        Zwei-Instanzen-Probe (#105): Der Host
+##                                        wartet auf den Client; beide drücken F12
+##                                        in der Sitzung (gesperrt, Meldung), der
+##                                        Client verlässt die Sitzung, danach
+##                                        läuft beim Host die Tour wie oben weiter
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -409,6 +424,8 @@ const ARG_TRAINER := "--ui-screenshots-lehrer"
 const ARG_TRAINER_PROBE := "--ui-screenshots-lehrer-probe"
 const ARG_GATHER := "--ui-screenshots-sammeln"
 const ARG_GATHER_PROBE := "--ui-screenshots-sammeln-probe"
+const ARG_BUILD := "--ui-screenshots-bau"
+const ARG_BUILD_PROBE := "--ui-screenshots-bau-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -469,6 +486,8 @@ var _trainer_tour := false
 var _trainer_probe := false
 var _gather_tour := false
 var _gather_probe := false
+var _build_tour := false
+var _build_probe := false
 var _is_client := false
 
 
@@ -527,6 +546,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var trainer_probe := false
 	var gather := false
 	var gather_probe := false
+	var build := false
+	var build_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -625,6 +646,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			gather = true
 		elif arg == ARG_GATHER_PROBE:
 			gather_probe = true
+		elif arg == ARG_BUILD:
+			build = true
+		elif arg == ARG_BUILD_PROBE:
+			build_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -680,6 +705,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._trainer_probe = trainer_probe and (hud or join)
 	node._gather_tour = gather and hud
 	node._gather_probe = gather_probe and (hud or join)
+	node._build_tour = build and hud
+	node._build_probe = build_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -687,7 +714,11 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _gather_probe:
+	if _build_probe and _is_client:
+		_run_build_probe_client()
+	elif _build_tour or _build_probe:
+		_run_build_tour()
+	elif _gather_probe:
 		if _is_client:
 			_run_gather_probe_client()
 		else:
@@ -7701,6 +7732,119 @@ func _run_gather_probe_client() -> void:
 	await _shot(_gather_name("client_6_erneut_gesammelt"))
 	quests.request_dev("reset", "")
 	inventory.clear()
+	await _wait(1.0)
+	Network.leave_session()
+	await _wait(0.5)
+	get_tree().quit()
+
+
+# --- Bau-Modus (#105) ----------------------------------------------------------------
+
+## Dateiname mit Fenstergröße: bau_1280x720_<label>.
+func _build_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand im Log („Probe:“): Sitzung, Bau-Modus, Pause, aktive Kamera, Figur.
+func _build_log(label: String, world: Node, mode: BuildMode) -> void:
+	var camera := get_viewport().get_camera_3d()
+	var player: PlayerCharacter = world.get_local_player()
+	print("Probe: %s – online %s, Bau-Modus %s, pausiert %s, Kamera %s %s, Figur %s, Status „%s“" % [label,
+			Network.is_online(), mode.is_active(), get_tree().paused, camera.name if camera != null else "–",
+			camera.global_position if camera != null else Vector3.ZERO,
+			player.global_position if player != null else Vector3.ZERO, mode.get_status_text()])
+
+
+## Bildschirmfoto-Tour (#105): gesperrt in der Sitzung, Bau-Modus mit
+## Werkzeugleiste, Flugkamera an anderer Stelle, zurück im Spiel.
+func _run_build_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	if mode == null:
+		push_error("UiScreenshots: Spielwelt oder Bau-Modus fehlen")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	var hud: Hud = world.get_hud()
+	mode.message_shown.connect(func(message: String) -> void: print("Probe: Meldung „%s“" % message))
+	if _build_probe:
+		# Zwei-Instanzen-Probe: auf den Client warten.
+		for i in 240:
+			if world.get_all_players().size() >= 2:
+				break
+			await _wait(0.5)
+		print("Probe: Client ist da (%d Spieler)" % world.get_all_players().size())
+	await _bar_alive(players, 3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	# 1. In der Sitzung (gehostet): F12 zeigt nur die Meldung.
+	var f12 := InputEventAction.new()
+	f12.action = BuildMode.TOGGLE_ACTION
+	f12.pressed = true
+	Input.parse_input_event(f12)
+	await _bar_alive(players, 0.6)
+	_build_log("Tour in der Sitzung", world, mode)
+	await _shot(_build_name("01_gesperrt_in_sitzung"))
+	if _build_probe:
+		# Warten, bis der Client die Sitzung verlassen hat.
+		for i in 240:
+			if world.get_all_players().size() < 2:
+				break
+			await _wait(0.5)
+		_build_log("Host, Client hat verlassen", world, mode)
+	# Sitzung verlassen: offline, dieselbe Welt läuft weiter.
+	Network.leave_session()
+	await _bar_alive(players, 3.5)
+	var start_position := player.global_position
+	var player_camera := get_viewport().get_camera_3d()
+	# 2. F12 offline: Bau-Modus mit Werkzeugleiste, Welt pausiert.
+	Input.parse_input_event(f12)
+	await _wait(0.6)
+	_build_log("Tour Bau-Modus an", world, mode)
+	await _shot(_build_name("02_bau_modus_werkzeugleiste"))
+	# 3. Flugkamera an anderer Stelle: schräg über dem Dorf, Blick auf die
+	# pausierte Figur; dann eine Sekunde vorwärts geflogen.
+	var camera := mode.get_camera()
+	var from := start_position + Vector3(34, 26, 30)
+	var dir := start_position - from
+	camera.set_pose(from, atan2(-dir.x, -dir.z), atan2(dir.y, Vector2(dir.x, dir.z).length()))
+	camera.fly(1.0, Vector3(0, 0, -1), false, false)
+	await _wait(0.6)
+	_build_log("Tour Flugkamera", world, mode)
+	await _shot(_build_name("03_flugkamera_andere_stelle"))
+	# 4. F12: zurück im Spiel, Spielerkamera, Figur unverändert.
+	Input.parse_input_event(f12)
+	await _bar_alive(players, 0.8)
+	_build_log("Tour zurück im Spiel", world, mode)
+	print("Probe: Spielerkamera wieder aktiv %s, Figur bewegt %.2f m" % [
+			get_viewport().get_camera_3d() == player_camera, player.global_position.distance_to(start_position)])
+	await _shot(_build_name("04_zurueck_im_spiel"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#105), Client: F12 in der Sitzung ist gesperrt
+## (Meldung, Welt läuft, keine Flugkamera), dann Sitzung verlassen.
+func _run_build_probe_client() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	if mode == null:
+		print("Probe: Client hat keinen Bau-Modus")
+		get_tree().quit(1)
+		return
+	mode.message_shown.connect(func(message: String) -> void: print("Probe: Client-Meldung „%s“" % message))
+	await _wait(3.0)
+	world.get_hud().get_level_up_banner().visible = false
+	_bar_mouse()
+	var f12 := InputEventAction.new()
+	f12.action = BuildMode.TOGGLE_ACTION
+	f12.pressed = true
+	Input.parse_input_event(f12)
+	await _wait(0.6)
+	_build_log("Client F12 in der Sitzung", world, mode)
+	print("Probe: Client – start() direkt: %s" % mode.start())
+	await _shot(_build_name("client_01_gesperrt"))
 	await _wait(1.0)
 	Network.leave_session()
 	await _wait(0.5)

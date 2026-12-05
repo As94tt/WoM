@@ -13,6 +13,7 @@ const SCENES := [
 	"res://scenes/ui/hud/talent_panel.tscn",
 	"res://scenes/ui/hud/inventory_panel.tscn",
 	"res://scenes/ui/hud/item_slot.tscn",
+	"res://scenes/ui/build/build_toolbar.tscn",
 ]
 const SCRIPTS := [
 	"res://scripts/world/game_world.gd",
@@ -25,6 +26,9 @@ const SCRIPTS := [
 	"res://scripts/ui/talent_panel.gd",
 	"res://scripts/items/inventory_dev_section.gd",
 	"res://scripts/ui/split_stack_dialog.gd",
+	"res://scripts/bau/build_mode.gd",
+	"res://scripts/bau/build_camera.gd",
+	"res://scripts/bau/build_tool.gd",
 ]
 
 

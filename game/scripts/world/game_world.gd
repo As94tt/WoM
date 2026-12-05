@@ -100,6 +100,9 @@ extends Node3D
 ##   dem Host über das Sammeln an den GatherNodes der Gebiete. Für die eigene
 ##   Figur verbindet _setup_gather PlayerGather mit dem Inventar und den
 ##   Meldungen (Log „Ihr sammelt: …“ bzw. oben in der Mitte).
+## - Bau-Modus (#105, nur Debug-Builds): Kindknoten „BuildMode“ (F12), nur im
+##   Editor-Start und ohne Sitzung verfügbar; pausiert die Welt und fliegt mit
+##   eigener Kamera. Abschnitt „Bau-Modus“ im Entwickler-Panel.
 ##
 ## Multiplayer (#30): Alle Spieler laden dieselbe Szene; Gelände, Wald und
 ## Berge entstehen auf jeder Instanz gleich aus denselben Daten. Die
@@ -170,6 +173,8 @@ var _loot_service: LootService = null
 var _gather_service: GatherService = null
 ## Kill-Fortschritt der Quests (#102).
 var _quest_service: QuestService = null
+## Bau-Modus des Weltenbauers (#105), nur in Debug-Builds.
+var _build_mode: BuildMode = null
 ## Gegner der Spawnbereiche (#36).
 var _enemy_spawns: EnemySpawnManager = null
 ## Freundliche NPCs der Gebiete (#28).
@@ -244,6 +249,7 @@ func _ready() -> void:
 	_setup_map()
 	_start_autosave()
 	if OS.is_debug_build():
+		_setup_build_mode()
 		_setup_dev_panel()
 	_bake_navigation.call_deferred()
 	if multiplayer.is_server():
@@ -907,6 +913,16 @@ func get_hud() -> Hud:
 	return _hud
 
 
+## Bau-Modus (#105) oder null (Release-Build).
+func get_build_mode() -> BuildMode:
+	return _build_mode
+
+
+## HUD samt Entwickler-Panel ein- oder ausblenden (Bau-Modus, #105).
+func set_hud_visible(on: bool) -> void:
+	%HudLayer.visible = on
+
+
 func _exit_tree() -> void:
 	# Ausstehendes Speichern nicht verlieren (Welt verlassen, Spiel beenden).
 	if _inventory_saver != null:
@@ -1010,6 +1026,29 @@ func _replace_csg_collisions(node: Node) -> void:
 	csg.use_collision = false
 
 
+# --- Bau-Modus (#105) ---------------------------------------------------------
+
+## Bau-Modus anlegen (nur Debug-Builds; ob er startet, entscheidet BuildMode:
+## Editor-Start und keine Sitzung). Werkzeuge melden sich später dort an.
+func _setup_build_mode() -> void:
+	_build_mode = BuildMode.new()
+	add_child(_build_mode)
+	_build_mode.setup(self)
+
+
+## Abschnitt „Bau-Modus“ im Entwickler-Panel: Ein/Aus und warum gesperrt.
+func _setup_build_dev_section(panel: DevPanel) -> void:
+	if _build_mode == null:
+		return
+	var section := panel.add_section("Bau-Modus")
+	panel.add_button(section, "Bau-Modus ein/aus (%s)" % InputLabels.for_action(BuildMode.TOGGLE_ACTION),
+			_build_mode.toggle)
+	var status := panel.add_info(section, _build_mode.get_status_text())
+	var update := func() -> void: status.text = _build_mode.get_status_text()
+	_build_mode.availability_changed.connect(update)
+	_build_mode.active_changed.connect(func(_active: bool) -> void: update.call())
+
+
 # --- Entwickler-Panel --------------------------------------------------------
 
 func _setup_dev_panel() -> void:
@@ -1049,6 +1088,8 @@ func _setup_dev_panel() -> void:
 	var data := panel.add_section("Daten")
 	panel.add_button(data, "Tabellen neu laden (%s)" % InputLabels.for_action(Data.RELOAD_ACTION),
 			func() -> void: Data.reload_tables())
+
+	_setup_build_dev_section(panel)
 
 	_setup_stat_dev_section(panel)
 
