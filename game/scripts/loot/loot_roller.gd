@@ -10,6 +10,7 @@ extends RefCounted
 ##   sich die schon gewürfelten), auch wenn sie über eigene Beute, Familie,
 ##   Gebiet oder einen Verweis mehrfach vorkommt.
 ## - Zeilen, deren Bedingung nicht erfüllt ist (LootConditions), fallen weg.
+##   Der Eintrag der Zeile steht dabei als „item“ im Kontext (quest=, #103).
 ## - Zeilen ohne gruppe: einzeln gegen chance (Prozent; 100 = immer).
 ## - Zeilen mit gleicher gruppe: „genau einer davon“. Ein Wurf von 0 bis 100;
 ##   chance ist das Gewicht. Summe 100 = garantiert einer, darunter mit dem
@@ -37,7 +38,7 @@ static func roll_table(table_id: StringName, context: Dictionary, rng: RandomNum
 	var rows: Array = lookup.call(table_id) if lookup.is_valid() else Data.beutetabelle(table_id)
 	var groups_done: Dictionary = {}
 	for row: TableRow in rows:
-		if not LootConditions.is_met(str(row.get_value("bedingung", "")), context):
+		if not row_met(row, context):
 			continue
 		var group := str(row.get_value("gruppe", ""))
 		if group == "":
@@ -49,13 +50,22 @@ static func roll_table(table_id: StringName, context: Dictionary, rng: RandomNum
 		groups_done[group] = true
 		var members: Array[TableRow] = []
 		for other: TableRow in rows:
-			if str(other.get_value("gruppe", "")) == group \
-					and LootConditions.is_met(str(other.get_value("bedingung", "")), context):
+			if str(other.get_value("gruppe", "")) == group and row_met(other, context):
 				members.append(other)
 		var chosen := pick_from_group(members, rng)
 		if chosen != null:
 			result.append_array(_take(chosen, context, rng, rolled, lookup, depth))
 	return result
+
+
+## Bedingung einer Zeile erfüllt? Setzt „item“ im Kontext auf den Eintrag der
+## Zeile (Questbeute, LootConditions quest=).
+static func row_met(row: TableRow, context: Dictionary) -> bool:
+	var condition := str(row.get_value("bedingung", ""))
+	if condition == "":
+		return true
+	context["item"] = StringName(str(row.get_value("eintrag", "")))
+	return LootConditions.is_met(condition, context)
 
 
 ## true mit chance Prozent Wahrscheinlichkeit (100 und mehr = immer, 0 = nie).

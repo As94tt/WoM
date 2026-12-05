@@ -8,7 +8,9 @@ extends Node
 ## wie bei der Erfahrung (ExperienceService.get_eligible: Töter ist eine
 ## Spielfigur, lebende Mitglieder seiner Gruppe im Umkreis
 ## gruppe_erfahrung_radius; bis #74/#104 ist die Gruppe die ganze Sitzung).
-## Für jeden wird getrennt gewürfelt (LootRules.roll_for, mit seiner Klasse).
+## Für jeden wird getrennt gewürfelt (LootRules.roll_for, mit seiner Klasse
+## und seinen Quests: Questbeute nur bei aktiver Quest und unerfülltem
+## Sammelziel, Bestand laut Meldung des Besitzers, PlayerQuests, #103).
 ## Die Beute liegt je Leiche und Peer in einem CorpseLoot (Schlüssel: Pfad der
 ## Leiche). Jeder Berechtigte mit Beute erfährt nur von seiner eigenen
 ## (PlayerLoot.host_send_state); wer nach dem Tod beitritt, hat nichts.
@@ -84,7 +86,10 @@ func host_roll_corpse(victim: Unit, killer: Unit) -> CorpseLoot:
 		return null
 	var loot := CorpseLoot.new()
 	for player in get_eligible(victim, killer):
-		var rolled := LootRules.roll_for(enemy.enemy_id, enemy.level, enemy.zone_id, player.class_id, _rng)
+		var quests := player.get_quests()
+		var quest_context := quests.host_loot_context() if quests != null else {}
+		var rolled := LootRules.roll_for(enemy.enemy_id, enemy.level, enemy.zone_id, player.class_id, _rng,
+				quest_context, enemy.spawn_group_id)
 		var items: Array[Dictionary] = []
 		items.assign(rolled["items"])
 		loot.set_loot(player.peer_id, int(rolled["money"]), items)

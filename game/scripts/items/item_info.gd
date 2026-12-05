@@ -13,6 +13,9 @@ extends RefCounted
 
 ## Typ-ID, an der das Inventar Taschen erkennt.
 const BAG_TYPE := &"tasche"
+## Typ-ID der Questgegenstände (#103): normale Taschenplätze, nicht
+## verkaufbar, zerstörbar; die Abgabe der Quest entfernt sie.
+const QUEST_TYPE := &"questgegenstand"
 const RARITY_THEME_TYPE := &"RarityColors"
 const COPPER_PER_SILVER := 100
 const COPPER_PER_GOLD := 10000
@@ -51,6 +54,17 @@ static func type_id(id: StringName) -> StringName:
 
 static func is_bag(id: StringName) -> bool:
 	return type_id(id) == BAG_TYPE
+
+
+## Questgegenstand (#103, typ = questgegenstand)?
+static func is_quest_item(id: StringName) -> bool:
+	return type_id(id) == QUEST_TYPE
+
+
+## Darf beim Händler verkauft werden? Questgegenstände nicht (#103; genutzt
+## vom Händler mit #116). Unbekannte Gegenstände auch nicht.
+static func is_sellable(id: StringName) -> bool:
+	return exists(id) and not is_quest_item(id)
 
 
 ## Plätze einer Tasche (0 bei anderen Gegenständen).

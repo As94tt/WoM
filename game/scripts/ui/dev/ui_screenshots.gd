@@ -278,6 +278,21 @@ extends Node
 ##                                        wechselt Questlog und Talente. Beide
 ##                                        geben Questlog und Zielverfolgung aus
 ##                                        („Probe:“); beim Host bleiben sie leer
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-questbeute
+##                                        Questgegenstände und Questbeute (#103)
+##                                        auf der Wolfswiese: ohne Quest kein
+##                                        Wolfszahn, mit Quest Zähne bis 4, danach
+##                                        keine mehr, Abgabe, „!“ beim Schmied,
+##                                        Folgequest mit zähen Fellen.
+##                                        Dateien questbeute_<Breite>x<Höhe>_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-questbeute-probe
+##   --join <IP> --class mage --ui-screenshots=<Ordner> --ui-screenshots-questbeute-probe
+##                                        Zwei-Instanzen-Probe (#103): Nur der
+##                                        Client nimmt Zähne fürs Dorf an, der Host
+##                                        tötet Wölfe neben ihm; nur der Client
+##                                        bekommt Zähne, ab 4 keine mehr; nach der
+##                                        Abgabe ist die Folgequest beim Client
+##                                        verfügbar, beim Host gesperrt („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -321,6 +336,8 @@ const ARG_GIVER := "--ui-screenshots-questgeber"
 const ARG_GIVER_PROBE := "--ui-screenshots-questgeber-probe"
 const ARG_QUEST_LOG := "--ui-screenshots-questlog"
 const ARG_QUEST_LOG_PROBE := "--ui-screenshots-questlog-probe"
+const ARG_QUEST_LOOT := "--ui-screenshots-questbeute"
+const ARG_QUEST_LOOT_PROBE := "--ui-screenshots-questbeute-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -372,6 +389,8 @@ var _giver_tour := false
 var _giver_probe := false
 var _quest_log_tour := false
 var _quest_log_probe := false
+var _quest_loot_tour := false
+var _quest_loot_probe := false
 var _is_client := false
 
 
@@ -421,6 +440,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var giver_probe := false
 	var quest_log := false
 	var quest_log_probe := false
+	var quest_loot := false
+	var quest_loot_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -501,6 +522,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			quest_log = true
 		elif arg == ARG_QUEST_LOG_PROBE:
 			quest_log_probe = true
+		elif arg == ARG_QUEST_LOOT:
+			quest_loot = true
+		elif arg == ARG_QUEST_LOOT_PROBE:
+			quest_loot_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -547,6 +572,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._giver_probe = giver_probe and (hud or join)
 	node._quest_log_tour = hud and quest_log
 	node._quest_log_probe = quest_log_probe and (hud or join)
+	node._quest_loot_tour = hud and quest_loot
+	node._quest_loot_probe = quest_loot_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -554,7 +581,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _quest_log_probe:
+	if _quest_loot_probe:
+		if _is_client:
+			_run_quest_loot_probe_client()
+		else:
+			_run_quest_loot_probe_host()
+	elif _quest_loot_tour:
+		_run_quest_loot_tour()
+	elif _quest_log_probe:
 		if _is_client:
 			_run_quest_log_probe_client()
 		else:
@@ -5965,5 +5999,309 @@ func _run_quest_log_probe_client() -> void:
 	_quest_log_state("Client Questlog statt Talente", world)
 	await _shot(_quest_log_name("client_6_questlog"))
 	hud.close_all_windows()
+	await _wait(3.0)
+	get_tree().quit()
+
+
+# --- Questgegenstände und Questbeute (#103) ------------------------------------------
+
+## Dateiname mit Fenstergröße: questbeute_1280x720_<label>.
+func _quest_loot_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "questbeute_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Eigener Stand im Log („Probe:“): Zähne und Felle im Inventar, Status der
+## Kette, auf dem Host zusätzlich Questkontext und gemeldeter Bestand je Peer.
+func _quest_loot_log(label: String, world: Node) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	print("Probe: %s – Peer %d: Wolfszahn %d, Zähes Wolfsfell %d; Status Zähne %s, Felle %s; Zahn verkaufbar %s" % [
+			label, Network.get_local_peer_id(), inventory.count_item(&"wolfszahn"),
+			inventory.count_item(&"wolfsfell_zaeh"), QuestRules.Status.keys()[quests.get_status(&"zaehne_fuers_dorf")],
+			QuestRules.Status.keys()[quests.get_status(&"felle_fuer_den_schmied")],
+			ItemInfo.is_sellable(&"wolfszahn")])
+	if Network.is_host():
+		for other: PlayerCharacter in world.get_all_players():
+			print("Probe: %s – Host: Peer %d Questkontext %s, gemeldeter Bestand %s" % [label, other.peer_id,
+					other.get_quests().host_loot_context(), other.get_quests().get_reported_stock()])
+	_quest_log(label, world)
+
+
+## Alle eigenen Leichen mit Beute in Reichweite plündern (wie Rechtsklick).
+func _quest_loot_take(player: PlayerCharacter) -> int:
+	var taken := 0
+	for corpse in player.get_loot().get_lootable_corpses():
+		if player.get_loot().is_in_loot_range(corpse) and player.get_loot().request_take_all(corpse) == "":
+			taken += 1
+	return taken
+
+
+## Host: Wolf töten und die Beute je Peer zählen: {Peer: {Gegenstand: Anzahl}}.
+func _quest_loot_kill(manager: EnemySpawnManager, world: Node, player: PlayerCharacter, at: Vector3) -> Dictionary:
+	var wolf := await _loot_kill(manager, player, &"wolf_jung", 2, at)
+	var result: Dictionary = {}
+	if wolf == null:
+		return result
+	var corpse_loot: CorpseLoot = (world.get_loot_service() as LootService).get_corpse_loot(wolf.get_path())
+	if corpse_loot != null:
+		for peer in corpse_loot.get_peers():
+			var items: Dictionary = {}
+			for entry in corpse_loot.get_items(peer):
+				items[entry["id"]] = int(items.get(entry["id"], 0)) + int(entry["count"])
+			result[peer] = items
+	return result
+
+
+## Bildschirmfoto-Tour (#103): ohne Quest kein Zahn, mit Quest Zähne, ab 4
+## keine mehr, Abgabe beim Schmied, Folgequest mit Fellen.
+func _run_quest_loot_tour() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	var smith := await _npc_find(&"schmied")
+	if world == null or manager == null or smith == null:
+		push_error("UiScreenshots: Spielwelt, Gegner oder Schmied fehlen")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	_quest_watch(player)
+	_loot_watch(player)
+	(world.get_loot_service() as LootService).set_seed(103)
+	quests.request_dev("reset", "")
+	inventory.clear()
+	player.get_experience().request_dev("set_level", 3)
+	await _bar_alive(players, 0.5)
+	hud.get_level_up_banner().visible = false
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	await _bar_alive(players, 7.0)
+	_bar_mouse()
+	# 1. Ohne Quest: fünf Wölfe, kein Wolfszahn.
+	for i in 5:
+		await _quest_loot_kill(manager, world, player, center + Vector3(-1.0 + i * 0.5, 0, 0.8))
+		_quest_loot_take(player)
+	await _bar_alive(players, 0.8)
+	hud.open_window(&"bags")
+	await _bar_alive(players, 0.5)
+	_quest_loot_log("Tour ohne Quest", world)
+	await _shot(_quest_loot_name("01_ohne_quest_kein_zahn"))
+	hud.close_all_windows()
+	# 2. Mit Quest: Wölfe, bis 4 Zähne da sind.
+	quests.request_dev("accept", "zaehne_fuers_dorf")
+	await _bar_alive(players, 0.5)
+	var kills := 0
+	while inventory.count_item(&"wolfszahn") < 4 and kills < 30:
+		await _quest_loot_kill(manager, world, player, center + Vector3(-1.0 + (kills % 5) * 0.5, 0, 0.8))
+		_quest_loot_take(player)
+		await _bar_alive(players, 0.3)
+		kills += 1
+	print("Probe: Tour %d Kills bis %d Zähne" % [kills, inventory.count_item(&"wolfszahn")])
+	hud.open_window(&"bags")
+	await _bar_alive(players, 0.8)
+	hud.get_level_up_banner().visible = false
+	_quest_loot_log("Tour Zähne gesammelt", world)
+	await _shot(_quest_loot_name("02_mit_quest_zaehne"))
+	hud.close_all_windows()
+	# 3. Ziel erfüllt: acht weitere Wölfe ohne Zahn.
+	var before := inventory.count_item(&"wolfszahn")
+	for i in 8:
+		await _quest_loot_kill(manager, world, player, center + Vector3(-1.0 + (i % 5) * 0.5, 0, 0.8))
+		_quest_loot_take(player)
+	await _bar_alive(players, 0.8)
+	print("Probe: Tour nach erfülltem Ziel %d → %d Zähne" % [before, inventory.count_item(&"wolfszahn")])
+	hud.open_window(&"bags")
+	await _bar_alive(players, 0.5)
+	_quest_loot_log("Tour Ziel erfüllt", world)
+	await _shot(_quest_loot_name("03_ziel_erfuellt_kein_zahn"))
+	hud.close_all_windows()
+	# 4. Abgabe beim Schmied (Dialog), danach „!“ für die Folgequest.
+	_npc_place(world, smith, 3.5, 0.8, 1.6)
+	await _bar_alive(players, 2.0)
+	await _giver_talk(player, smith, players)
+	_giver_choose(hud, "Abgabe: Zähne fürs Dorf")
+	await _bar_alive(players, 0.4)
+	_giver_choose(hud, "Quest abschließen")
+	await _bar_alive(players, 1.5)
+	hud.get_level_up_banner().visible = false
+	player.get_interaction().close_dialog()
+	_npc_place(world, smith, 7.0, 0.3, 1.2)
+	await _bar_alive(players, 2.0)
+	_quest_loot_log("Tour Zähne abgegeben", world)
+	await _shot(_quest_loot_name("04_schmied_folgequest"))
+	# 5. Questseite der Folgequest, annehmen.
+	_npc_place(world, smith, 3.5, 0.8, 1.6)
+	await _bar_alive(players, 1.5)
+	await _giver_talk(player, smith, players)
+	_giver_choose(hud, "Neue Quest: Felle für den Schmied")
+	await _bar_alive(players, 0.4)
+	await _shot(_quest_loot_name("05_questseite_felle"))
+	_giver_choose(hud, "Annehmen")
+	await _bar_alive(players, 0.8)
+	# 6. Zurück zu den Wölfen: Felle bis 3.
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	await _bar_alive(players, 2.0)
+	kills = 0
+	while inventory.count_item(&"wolfsfell_zaeh") < 3 and kills < 30:
+		await _quest_loot_kill(manager, world, player, center + Vector3(-1.0 + (kills % 5) * 0.5, 0, 0.8))
+		_quest_loot_take(player)
+		await _bar_alive(players, 0.3)
+		kills += 1
+	print("Probe: Tour %d Kills bis %d Felle" % [kills, inventory.count_item(&"wolfsfell_zaeh")])
+	hud.open_window(&"bags")
+	await _bar_alive(players, 0.8)
+	hud.get_level_up_banner().visible = false
+	_quest_loot_log("Tour Felle gesammelt", world)
+	await _shot(_quest_loot_name("06_felle_gesammelt"))
+	hud.close_all_windows()
+	quests.request_dev("turn_in", "felle_fuer_den_schmied")
+	await _bar_alive(players, 1.0)
+	hud.get_level_up_banner().visible = false
+	_quest_loot_log("Tour Kette abgeschlossen", world)
+	await _shot(_quest_loot_name("07_kette_abgeschlossen"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#103), Host: hat selbst keine Quest, tötet Wölfe
+## neben dem Client, bis dieser 4 Zähne gemeldet hat, dann acht weitere, und
+## gibt die Beute je Peer aus. Wartet auf die Abgabe des Clients.
+func _run_quest_loot_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = world.get_all_players()
+	var inventory: Inventory = world.get_local_inventory()
+	_quest_watch(player)
+	_loot_watch(player)
+	(world.get_loot_service() as LootService).set_seed(103)
+	# Beute je Peer direkt beim Würfeln (der Client plündert sofort).
+	(world.get_loot_service() as LootService).loot_rolled.connect(
+			func(_corpse: Unit, peer: int, _money: int, items: Array) -> void:
+				var entries: PackedStringArray = []
+				for entry: Dictionary in items:
+					entries.append("%s ×%d" % [entry["id"], entry["count"]])
+				print("Probe: Host würfelt für Peer %d: [%s]" % [peer, ", ".join(entries)]))
+	player.get_quests().request_dev("reset", "")
+	inventory.clear()
+	var client: PlayerCharacter = null
+	for other: PlayerCharacter in players:
+		if other != player:
+			client = other
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	await _bar_alive(players, 3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	var start := Time.get_ticks_msec()
+	while client != null and is_instance_valid(client) and not client.get_quests().is_active(&"zaehne_fuers_dorf") \
+			and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 1.0)
+	_quest_loot_log("Host, Client hat Zähne fürs Dorf", world)
+	var totals := {}
+	var kills := 0
+	while client != null and is_instance_valid(client) \
+			and int(client.get_quests().get_reported_stock().get("wolfszahn", 0)) < 4 and kills < 40:
+		var rolled := await _quest_loot_kill(manager, world, player, center + Vector3(-1.0 + (kills % 5) * 0.5, 0, 0.8))
+		for peer: int in rolled:
+			var items: Dictionary = rolled[peer]
+			print("Probe: Host Kill %d – Peer %d bekommt %s" % [kills + 1, peer, items])
+			for id: StringName in items:
+				var key := "%d:%s" % [peer, id]
+				totals[key] = int(totals.get(key, 0)) + int(items[id])
+		kills += 1
+		await _bar_alive(players, 1.0)
+	print("Probe: Host nach %d Kills bis Ziel erfüllt – Summen %s" % [kills, totals])
+	_quest_loot_log("Host, Client hat 4 Zähne", world)
+	await _shot(_quest_loot_name("host_1_kein_zahn_ohne_quest"))
+	var after := {}
+	for i in 8:
+		var rolled := await _quest_loot_kill(manager, world, player, center + Vector3(-1.0 + (i % 5) * 0.5, 0, 0.8))
+		for peer: int in rolled:
+			var items: Dictionary = rolled[peer]
+			print("Probe: Host Kill nach Ziel %d – Peer %d bekommt %s" % [i + 1, peer, items])
+			for id: StringName in items:
+				var key := "%d:%s" % [peer, id]
+				after[key] = int(after.get(key, 0)) + int(items[id])
+		await _bar_alive(players, 0.6)
+	print("Probe: Host acht Kills nach erfülltem Ziel – Summen %s" % [after])
+	start = Time.get_ticks_msec()
+	while client != null and is_instance_valid(client) and not client.get_quests().is_done(&"zaehne_fuers_dorf") \
+			and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 1.0)
+	_quest_loot_log("Host, Client hat abgegeben", world)
+	await _shot(_quest_loot_name("host_2_client_abgegeben"))
+	start = Time.get_ticks_msec()
+	while world.get_all_players().size() > 1 and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	_quest_loot_log("Host, Client hat die Sitzung verlassen", world)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#103), Client: nimmt Zähne fürs Dorf an, plündert
+## seine Leichen, bis 4 Zähne da sind, plündert danach weiter (keine Zähne
+## mehr) und gibt ab; die Folgequest ist danach verfügbar.
+func _run_quest_loot_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var quests := player.get_quests()
+	var inventory: Inventory = world.get_local_inventory()
+	_quest_watch(player)
+	_loot_watch(player)
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(-1.6, 0, -3.4), center + Vector3(-1.6, 0, 4))
+	await _wait(3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	quests.request_dev("reset", "")
+	inventory.clear()
+	await _wait(0.5)
+	_quest_loot_log("Client vor der Annahme", world)
+	quests.request_dev("accept", "zaehne_fuers_dorf")
+	await _wait(1.0)
+	var start := Time.get_ticks_msec()
+	while inventory.count_item(&"wolfszahn") < 4 and Time.get_ticks_msec() - start < 120000:
+		_quest_loot_take(player)
+		await _wait(0.3)
+	await _wait(1.0)
+	hud.get_level_up_banner().visible = false
+	hud.open_window(&"bags")
+	await _wait(0.5)
+	_quest_loot_log("Client hat 4 Zähne", world)
+	await _shot(_quest_loot_name("client_1_vier_zaehne"))
+	hud.close_all_windows()
+	# Weiter plündern, während der Host acht Wölfe tötet: keine Zähne mehr.
+	var teeth := inventory.count_item(&"wolfszahn")
+	start = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 14000:
+		_quest_loot_take(player)
+		await _wait(0.3)
+	print("Probe: Client nach erfülltem Ziel %d → %d Zähne" % [teeth, inventory.count_item(&"wolfszahn")])
+	_quest_loot_log("Client nach weiteren Kills", world)
+	quests.request_dev("turn_in", "zaehne_fuers_dorf")
+	await _wait(1.5)
+	hud.get_level_up_banner().visible = false
+	_quest_loot_log("Client hat abgegeben", world)
+	await _shot(_quest_loot_name("client_2_abgegeben_folgequest_verfuegbar"))
 	await _wait(3.0)
 	get_tree().quit()

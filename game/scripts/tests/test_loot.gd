@@ -2,7 +2,8 @@ extends TestSuite
 ## Tests für Erfahrung und Beute getöteter Gegner (Ticket #38), ohne Netzwerk
 ## (die eigene Instanz ist der Host). Zufall immer mit festem Seed
 ## (Combat._random in before_all, eigener RandomNumberGenerator je Test).
-## - Bedingungen (LootConditions): Schreibweise, Auswertung, quest= als Haken
+## - Bedingungen (LootConditions): Schreibweise, Auswertung (quest= mit
+##   Questkontext: test_quest_items.gd, #103)
 ## - Würfeln (LootRoller): Chance, Anzahl, Gruppe „genau einer“, Verweise,
 ##   jede Tabelle höchstens einmal, Bedingungen beim Würfeln
 ## - Regeln (LootRules): Tabellen je Gegner, Geld nach Stufe und Rang (Tiere
@@ -155,7 +156,7 @@ func test_bedingungen_auswerten() -> void:
 	check(LootConditions.is_met("stufe<=5", ctx) and not LootConditions.is_met("stufe<=4", ctx), "stufe<=")
 	check(LootConditions.is_met("klasse=mage", ctx), "Klasse passt")
 	check(not LootConditions.is_met("klasse=warrior", ctx), "andere Klasse")
-	check(not LootConditions.is_met("quest=wolfsplage", ctx), "quest= gilt bis #103 als nicht erfüllt")
+	check(not LootConditions.is_met("quest=wolfsplage", ctx), "quest= ohne Questkontext nicht erfüllt (#103)")
 	check(not LootConditions.is_met("unsinn", ctx), "falsche Schreibweise = nicht erfüllt")
 
 
@@ -257,9 +258,10 @@ func test_testbeute_aller_test_gegner() -> void:
 	var wolf := {}
 	for row: TableRow in Data.beutetabelle(&"wolf_jung"):
 		wolf[row.get_value("eintrag")] = row.get_value("chance")
-	check_equal(wolf, {"wolfspelz_zerrissen": 60.0, "wolfszahn": 30.0}, "Junger Wolf: Pelz 60 %, Zahn 30 %")
+	check_equal(wolf, {"wolfspelz_zerrissen": 60.0, "wolfszahn": 30.0, "wolfsfell_zaeh": 40.0},
+			"Junger Wolf: Pelz 60 %, Zahn 30 % und zähes Fell 40 % (beide nur mit Quest, #103)")
 	check_equal(ItemInfo.type_id(&"wolfspelz_zerrissen"), &"plunder", "Zerrissener Wolfspelz ist Plunder")
-	check_equal(ItemInfo.type_id(&"wolfszahn"), &"material", "Wolfszahn ist Material")
+	check_equal(ItemInfo.type_id(&"wolfszahn"), &"questgegenstand", "Wolfszahn ist Questgegenstand (#103)")
 	var bandits := {}
 	for row: TableRow in Data.beutetabelle(&"banditen"):
 		bandits[row.get_value("eintrag")] = row.get_value("chance")
