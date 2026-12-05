@@ -108,3 +108,4 @@ test_kette_ungewoehnlich;Test-Kette (ungewöhnlich);;;ausruestung;kette;ungewoeh
 test_ring_selten;Test-Ring (selten);;;ausruestung;ring;selten;2;1;;;;;;;;;1;;;2;;;;;;;;;;;nein;nein;beim_anlegen;1;40;;;;Platzhalter #38: Weltbeute Gegnerstufe 1–4
 test_kette_selten;Test-Kette (selten);;;ausruestung;kette;selten;5;1;;;;;;;;;;;;2;;2;;;;;;;;;nein;nein;beim_anlegen;1;90;;;;Platzhalter #38: Weltbeute Gegnerstufe 3–7
 test_kette_episch;Test-Kette (episch);;;ausruestung;kette;episch;10;8;;;;;;;;;;;;4;;;;3;;;;;;;nein;nein;beim_anlegen;1;400;;;;Platzhalter #38: Weltbeute für den Boss (Gegnerstufe 8–12)
+wiesenkraut;Wiesenkraut;Riecht würzig und ein wenig nach Regen.;res://assets/ui/icons/items/glowing_crystal.png;questgegenstand;;gewoehnlich;1;1;;;;;;;;;;;;;;;;;;;;;;;nein;nein;keine;20;0;;;;Questgegenstand #125: Sammelobjekt wiesenkraut_busch, nur mit kraeuter_fuer_alma (Icon und Text Platzhalter)

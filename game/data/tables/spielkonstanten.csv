@@ -142,3 +142,5 @@ haendler_rueckkauf_plaetze;12;So viele verkaufte Stapel kann ein Spieler zurück
 haendler_reservierung_s;10;Host: Antwortet der Käufer so viele Sekunden nicht auf einen gewährten Kauf, gibt der Host die reservierte Ware an den Vorrat zurück
 # Quests (#102)
 quest_max_aktiv;10;So viele Quests kann ein Charakter gleichzeitig angenommen haben (Platzhalter), darüber „Questlog ist voll.“
+# Sammelobjekte (#125)
+sammel_reichweite;3;Sammeln (Rechtsklick, Taste F) geht bis zu dieser Entfernung in Metern, waagerecht von Figurmitte zu Objektmitte, je Sammelobjekt überschreibbar (sammelobjekte.csv, Spalte reichweite)

@@ -1,0 +1,3 @@
+﻿# Sammelobjekte in der Welt (#125). Platziert über gather_node.tscn (object_id) in der Gebietsszene. Sammelbar nur mit aktiver Quest und unerfülltem Sammelziel.
+id;name;gegenstand;anzahl_min;anzahl_max;quest;respawn_s;reichweite;farbe;notiz
+wiesenkraut_busch;Wiesenkrautbusch;wiesenkraut;1;1;kraeuter_fuer_alma;120;;#5f8f4a;Test-Sammelobjekt #125 (Platzhalter), vier Büsche auf der Wolfswiese
