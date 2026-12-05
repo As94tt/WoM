@@ -78,6 +78,13 @@ extends Control
 ## verbindet es mit PlayerInteraction der eigenen Figur. Esc schließt es wie
 ## alle Fenster und beendet damit das Gespräch.
 ##
+## Quests (#121): Fenster „questlog“ (Taste L, Menüleisten-Button „Questlog
+## (L)“) mittig im selben Platz wie die Talente; beide haben shared_place
+## „center“, das Öffnen des einen schließt das andere (open_window). Inhalt
+## QuestLog, Abbrechen fragt über ask() nach. Zielverfolgung (QuestTracker)
+## oben rechts unter den eigenen Auren. setup_quests() verbindet beide mit
+## den Quests der eigenen Figur; rein lokal, Stand vom Host.
+##
 ## Eingabe: Tastenkürzel laufen über _unhandled_input, damit ein Textfeld mit
 ## Fokus (später der Chat) sie zuerst bekommt; zusätzlich sind sie gesperrt,
 ## solange ein Textfeld den Fokus hat oder hotkeys_enabled false ist. Solange
@@ -92,6 +99,7 @@ const MICRO_MENU_WINDOWS := {
 	&"CharacterButton": &"character",
 	&"SpellbookButton": &"spellbook",
 	&"TalentsButton": &"talents",
+	&"QuestLogButton": &"questlog",
 	&"MapButton": &"map",
 }
 const GAME_MENU_ACTION := &"game_menu"
@@ -106,6 +114,9 @@ const ERROR_MESSAGES_GAP := 8.0
 ## NPC-Dialog (#28): Fenster und Inhalt.
 const NPC_DIALOG_WINDOW := &"npc_dialog"
 const NPC_DIALOG_SCENE := preload("res://scenes/ui/hud/npc_dialog.tscn")
+## Questlog (#121): Fenster und Inhalt.
+const QUEST_LOG_WINDOW := &"questlog"
+const QUEST_LOG_SCENE := preload("res://scenes/ui/hud/quest_log.tscn")
 
 ## Tastenkürzel des HUD an- oder abschalten (z. B. später für den Chat).
 var hotkeys_enabled := true
@@ -120,6 +131,8 @@ var _inventory: Inventory = null
 ## NPC-Dialog (#28) und Ansprechen der eigenen Figur.
 var _npc_dialog: NpcDialog = null
 var _interaction: PlayerInteraction = null
+## Inhalt des Questlogs (#121).
+var _quest_log: QuestLog = null
 
 @onready var _game_menu: GameMenu = %GameMenu
 @onready var _action_bar_1: ActionBar = %ActionBar1
@@ -129,7 +142,7 @@ var _interaction: PlayerInteraction = null
 
 func _ready() -> void:
 	for window: HudWindow in [%NpcDialogWindow, %CharacterWindow, %SpellbookWindow, %TalentWindow,
-			%MapWindow, %BagWindow]:
+			%QuestLogWindow, %MapWindow, %BagWindow]:
 		_windows[window.window_id] = window
 		window.visible = false
 		window.close_requested.connect(close_window.bind(window.window_id))
@@ -159,6 +172,10 @@ func _ready() -> void:
 	_npc_dialog = NPC_DIALOG_SCENE.instantiate()
 	%NpcDialogWindow.set_content(_npc_dialog)
 	_npc_dialog.close_requested.connect(close_window.bind(NPC_DIALOG_WINDOW))
+	# Questlog (#121): Inhalt einsetzen, Abbrechen fragt nach.
+	_quest_log = QUEST_LOG_SCENE.instantiate()
+	_quest_log.confirm_handler = ask
+	%QuestLogWindow.set_content(_quest_log)
 	window_toggled.connect(_on_window_toggled)
 	_update_layout()
 
@@ -181,6 +198,23 @@ func setup_interaction(interaction: PlayerInteraction, player: PlayerCharacter) 
 ## Inhalt des NPC-Dialogs (#28).
 func get_npc_dialog() -> NpcDialog:
 	return _npc_dialog
+
+
+## Questlog und Zielverfolgung (#121) mit den Quests der eigenen Figur
+## verbinden (GameWorld._setup_quests).
+func setup_quests(quests: PlayerQuests, player: PlayerCharacter = null) -> void:
+	_quest_log.setup(quests, player)
+	(%QuestTracker as QuestTracker).setup(quests)
+
+
+## Inhalt des Questlogs (#121).
+func get_quest_log() -> QuestLog:
+	return _quest_log
+
+
+## Zielverfolgung oben rechts (#121).
+func get_quest_tracker() -> QuestTracker:
+	return %QuestTracker
 
 
 func _on_window_toggled(window_id: StringName, is_open: bool) -> void:
@@ -495,9 +529,13 @@ func open_window(window_id: StringName) -> void:
 	var window := get_hud_window(window_id)
 	if window == null or window.visible:
 		return
-	# Exklusive Fenster (Karte) teilen sich den Bildschirm mit keinem anderen.
+	# Exklusive Fenster (Karte) teilen sich den Bildschirm mit keinem anderen;
+	# Fenster mit demselben Platz (#121: Talente, Questlog) schließen einander.
 	for other: HudWindow in _windows.values():
-		if other.visible and (window.exclusive or other.exclusive):
+		if not other.visible:
+			continue
+		var same_place := window.shared_place != &"" and other.shared_place == window.shared_place
+		if window.exclusive or other.exclusive or same_place:
 			_set_window_open(other, false)
 	_set_window_open(window, true)
 	_update_layout()

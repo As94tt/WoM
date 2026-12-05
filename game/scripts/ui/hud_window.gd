@@ -23,6 +23,10 @@ signal close_requested
 ## Exklusive Fenster (Karte) schließen beim Öffnen alle anderen; öffnet sich
 ## ein anderes Fenster, schließt sich das exklusive.
 @export var exclusive := false
+## Fenster mit demselben (nicht leeren) Platz teilen sich eine Stelle des
+## Bildschirms (#121: Talente und Questlog in der Mitte); öffnet sich eins,
+## schließt sich das andere.
+@export var shared_place: StringName = &""
 
 
 func _ready() -> void:

@@ -764,8 +764,8 @@ static func loot_messages(items: Array, money: int) -> PackedStringArray:
 
 ## Eigene Figur ist da: Sammelziele und Abgabe nutzen das eigene Inventar,
 ## Meldungen im Log („Quest angenommen: …“, „Junge Wölfe: 3/6“, „Quest
-## abgeschlossen: …“) bzw. oben in der Mitte (z. B. „Questlog ist voll.“).
-## Questlog und Zielverfolgung folgen mit #121.
+## abgeschlossen: …“) bzw. oben in der Mitte (z. B. „Questlog ist voll.“),
+## Questlog und Zielverfolgung im HUD (#121).
 func _setup_quests(player: PlayerCharacter) -> void:
 	var quests := player.get_quests()
 	if quests == null or _inventory == null:
@@ -785,6 +785,7 @@ func _setup_quests(player: PlayerCharacter) -> void:
 	quests.rewards_received.connect(func(items: Array, money: int) -> void:
 		for line in quest_reward_messages(items, money):
 			_hud.add_log_message(line))
+	_hud.setup_quests(quests, player)
 
 
 ## Log-Zeilen für eine Questbelohnung (#102, Klartext wie bei der Beute).
