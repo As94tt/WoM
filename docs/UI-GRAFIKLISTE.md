@@ -71,6 +71,7 @@ Das Paket des Projektverantwortlichen beantwortet diese Liste (220 Dateien, Mani
 | Seltenheitsrahmen (`ItemRarityFrame`) | Taschen, später Ausrüstung | 48 / 40 | 1 | **weiß** liefern, wird je Seltenheit eingefärbt |
 | Abklingzeit (`CooldownSweep`) | Aktionsslot | 48 × 48 | 1 | optional: Textur für die Uhrzeiger-Abdunklung (wird heute gezeichnet) |
 | Einheitenrahmen (`UnitFramePanel`) | Spieler-/Zielrahmen oben links | 340 × ca. 90 | Spieler, Ziel | Platz für 64-px-Porträt links und Balken rechts |
+| Gruppenrahmen (`PartyFrame`, #104, neu, offen) | links unter dem Spielerrahmen, bis 4 untereinander | 220 × 56 | 1 (abgedunkelt/tot färbt das Spiel per Tönung) | heute Graubox-`StyleBoxFlat`; Platz für 40-px-Porträt links (x = 8, y = 8), Kopfzeile 22 px, Lebensbalken 18 px und Ressourcenleiste 8 px rechts (x = 56–212) |
 | Porträtrahmen (`UnitPortrait`) | im Einheitenrahmen | 64 × 64 | 1 | heute Anfangsbuchstabe; echte Porträts siehe 3.4 |
 | Kennzeichen (`UnitBadge`) | „Elite“, „Selten“, „Boss“, „Im Kampf“, „Schild“ an Zauberleiste | ca. 20 px hoch | 1 | Text liegt darauf; **kein Drache** (Styleguide, auch wenn #36 ihn nennt) |
 | Namensplakette Ziel (`NameplateTargetPanel`) | über Einheiten | ca. 140 × 40 | normal, Ziel, Warnung, Ziel+Warnung | dezent, über 3D-Welt lesbar |
