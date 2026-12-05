@@ -370,6 +370,12 @@ func npc_rollen(id: StringName) -> Array[TableRow]:
 	return result
 
 
+## Alle Zeilen aus npc_rollen.csv mit dieser Rolle in Tabellenreihenfolge,
+## z. B. alle Lehrer (#117).
+func npc_rollen_mit(rolle: StringName) -> Array[TableRow]:
+	return rows_where("npc_rollen", "rolle", rolle)
+
+
 ## Gesprächszeilen eines NPCs (#28) aus npc_gespraeche.csv in
 ## Tabellenreihenfolge (NpcConversation baut daraus die Seiten).
 func npc_seiten(id: StringName) -> Array[TableRow]:

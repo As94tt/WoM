@@ -19,14 +19,14 @@ name = "rolle"
 type = 1
 required = true
 choices = PackedStringArray()
-description = "Rolle: „einfach“ (Gespräch), „questgeber“ (bietet Quests an und nimmt sie ab; welche, steht in quests.csv unter geber und abgabe, keine Parameterspalte; #120); später „haendler“, „lehrer“. Jede Rolle ist ein Skript, registriert in scripts/npc/npc_roles.gd (unbekannte Rollen meldet --daten-pruefen)."
+description = "Rolle: „einfach“ (Gespräch), „questgeber“ (bietet Quests an und nimmt sie ab; welche, steht in quests.csv unter geber und abgabe, keine Parameterspalte; #120), „haendler“ (verkauft und kauft, parameter = Händler-ID; #116), „lehrer“ (Klassenlehrer, parameter = Klassen-ID, text = Ablehnung fremder Klassen; #117). Jede Rolle ist ein Skript, registriert in scripts/npc/npc_roles.gd (unbekannte Rollen meldet --daten-pruefen)."
 
 [sub_resource type="Resource" id="Resource_parameter"]
 script = ExtResource("1_col")
 name = "parameter"
 type = 1
 choices = PackedStringArray()
-description = "Verweis für die Rolle, z. B. Händler-ID (haendler.csv) oder Klassen-ID beim Lehrer; leer = keiner."
+description = "Verweis für die Rolle, z. B. Händler-ID (haendler.csv) oder Klassen-ID beim Lehrer (z. B. warrior, #117); leer = keiner."
 
 [sub_resource type="Resource" id="Resource_text"]
 script = ExtResource("1_col")

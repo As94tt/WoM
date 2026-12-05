@@ -103,6 +103,7 @@ fehlermeldung_dauer;2;Sekunden, die eine Fehlermeldung oben in der Mitte sichtba
 spezialisierung_ab_stufe;10;Stufe, ab der ein Charakter eine Spezialisierung wählen kann
 talentpunkt_ab_stufe;11;Stufe, auf der es den ersten Talentpunkt gibt
 talentpunkte_je_stufe;1;Talentpunkte je Stufe ab talentpunkt_ab_stufe (Stufe 30 = 20 Punkte)
+spezialisierung_nur_beim_lehrer;0;1 = Spezialisierung wählen und wechseln nur im Gespräch mit dem eigenen Klassenlehrer (#117), 0 = überall im Talentfenster. Gilt nur für Klassen mit einem Lehrer-NPC (npc_rollen.csv, Rolle lehrer), der Host prüft
 # Inventar (#18)
 rucksack_plaetze;16;Plätze im Rucksack (immer vorhanden, nicht entfernbar)
 # Zaubereffekte (#77), reine Darstellung

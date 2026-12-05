@@ -13,9 +13,13 @@ extends RefCounted
 ##   Begrüßungen, Seiten, Optionen und Rollentexten
 ## - Händler (#116): Rolle „haendler“ ohne parameter bzw. ohne Zeile in
 ##   haendler.csv; Ware ohne preis, deren Gegenstand keinen Verkaufswert hat
+## - Lehrer (#117): Rolle „lehrer“ ohne parameter bzw. mit einer Klassen-ID,
+##   die es in res://data/classes/ nicht gibt (je NPC höchstens eine
+##   Lehrer-Rolle, Schlüssel npc + rolle)
 ## Warnungen (der Stand bleibt gültig):
 ## - NPC ohne Rolle (Dialog zeigt nur die Begrüßung)
 ## - Gesprächsseiten bei einem NPC ohne Rolle „einfach“ (werden nicht gezeigt)
+## - Lehrer ohne Ablehnungstext (Spalte text; es gilt der Standardtext)
 
 const NPCS := "npcs"
 const ROLES := "npc_rollen"
@@ -39,6 +43,8 @@ static func check(data_set: DataSet) -> void:
 		_check_placeholders(data_set, ROLES, row, "text")
 		if role_id == MerchantRules.ROLE_ID:
 			_check_merchant_role(data_set, row)
+		elif role_id == TrainerRules.ROLE_ID:
+			_check_trainer_role(data_set, row)
 	var rows_by_npc: Dictionary = {}  # npc → Array[TableRow]
 	for row: TableRow in data_set.get_rows(PAGES):
 		var npc := str(row.get_value("npc", ""))
@@ -79,6 +85,25 @@ static func _check_merchant_role(data_set: DataSet, row: TableRow) -> void:
 	elif data_set.get_rows_where(MERCHANTS, "haendler", merchant).is_empty():
 		data_set.add_error(ROLES + ".csv", row.line, "parameter",
 				"Händler ‚%s‘ hat keine Waren in haendler.csv." % merchant)
+
+
+## Rolle „lehrer“ (#117): parameter nennt eine vorhandene Klasse.
+static func _check_trainer_role(data_set: DataSet, row: TableRow) -> void:
+	var class_id := str(row.get_value("parameter", ""))
+	if class_id == "":
+		data_set.add_error(ROLES + ".csv", row.line, "parameter",
+				"Rolle „lehrer“ braucht als parameter eine Klassen-ID (z. B. warrior).")
+		return
+	if GameData.get_class_data(StringName(class_id)) == null:
+		var ids: PackedStringArray = []
+		for class_data in GameData.get_classes():
+			ids.append(String(class_data.id))
+		data_set.add_error(ROLES + ".csv", row.line, "parameter",
+				"Klasse ‚%s‘ gibt es nicht (vorhanden: %s)." % [class_id, ", ".join(ids)])
+		return
+	if str(row.get_value("text", "")) == "":
+		data_set.add_warning(ROLES + ".csv", row.line, "text",
+				"Lehrer ohne Ablehnungstext; Spieler anderer Klassen sehen den Standardtext.")
 
 
 ## Waren (#116): Preis muss sich ergeben; Nachfüllen nur mit Vorrat.

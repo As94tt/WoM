@@ -4,3 +4,5 @@ dorfbewohnerin;einfach;;;1;
 dorfbewohnerin;questgeber;;;2;Test-Questgeberin #120 (Hauptrolle bleibt einfach)
 schmied;questgeber;;;1;Abgabe-NPC von zaehne_fuers_dorf (#120)
 haendlerin;haendler;dorfhaendler;;1;Test-Händlerin #116, Waren aus haendler.csv
+magierlehrerin;lehrer;mage;Ich kann Euch nichts beibringen, {name}. Sucht einen Lehrer für Euer Handwerk als {klasse}.;1;Klassenlehrerin Magier #117 (Text Platzhalter)
+kriegerlehrer;lehrer;warrior;Ich kann Euch nichts beibringen, {name}. Sucht einen Lehrer für Euer Handwerk als {klasse}.;1;Klassenlehrer Krieger #117 (Text Platzhalter)
