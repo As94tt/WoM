@@ -253,6 +253,51 @@ static func reward_experience(quest_id: StringName) -> int:
 	return maxi(0, int(row.get_value("erfahrung", 0))) if row != null else 0
 
 
+# --- Anzeigetexte (#121) -----------------------------------------------------
+# Gemeinsam für Questseiten im NPC-Dialog (QuestGiverRole, #120) und das
+# Questlog (QuestLog, #121), damit beide dasselbe Format zeigen.
+
+const TEXT_GOALS := "Ziele:"
+const TEXT_REWARDS := "Belohnung:"
+const TEXT_EXPERIENCE := "%d Erfahrung"
+const TEXT_CHOICE := "Eine Belohnung zur Wahl: %s"
+const TEXT_LIST_ITEM := "– "
+
+
+## „Ziele:“ und je Ziel eine Zeile, z. B. aus PlayerQuests.get_goal_lines
+## („– Junge Wölfe: 3/6“). Ohne Ziele "".
+static func goals_text(goal_lines: PackedStringArray) -> String:
+	if goal_lines.is_empty():
+		return ""
+	var lines: PackedStringArray = [TEXT_GOALS]
+	for line in goal_lines:
+		lines.append(TEXT_LIST_ITEM + line)
+	return "\n".join(lines)
+
+
+## „Belohnung:“ mit Erfahrung, Geld, festen Gegenständen und der Auswahl.
+## Ohne Belohnung "".
+static func rewards_text(quest_id: StringName) -> String:
+	var lines: PackedStringArray = [TEXT_REWARDS]
+	var experience := reward_experience(quest_id)
+	if experience > 0:
+		lines.append(TEXT_LIST_ITEM + TEXT_EXPERIENCE % experience)
+	var money := reward_money(quest_id)
+	if money > 0:
+		lines.append(TEXT_LIST_ITEM + ItemInfo.money_text(money))
+	for item: Dictionary in reward_items(quest_id, &""):
+		var count := int(item["count"])
+		var item_name := ItemInfo.display_name(item["id"])
+		lines.append(TEXT_LIST_ITEM + (item_name if count <= 1 else "%s ×%d" % [item_name, count]))
+	var choices := reward_choices(quest_id)
+	if not choices.is_empty():
+		var names: PackedStringArray = []
+		for item_id in choices:
+			names.append(ItemInfo.display_name(item_id))
+		lines.append(TEXT_CHOICE % ", ".join(names))
+	return "\n".join(lines) if lines.size() > 1 else ""
+
+
 ## Sammelziele einer Quest als [{"id", "count"}] (werden bei der Abgabe entfernt).
 static func collect_items(quest_id: StringName) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
