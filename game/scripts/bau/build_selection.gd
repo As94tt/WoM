@@ -1,0 +1,253 @@
+class_name BuildSelection
+extends RefCounted
+## Regeln für Auswahl und Bewegung im Bau-Modus (Ticket #131, W1b), als
+## statische Hilfen ohne eigenen Zustand (BuildMode hält die Auswahl).
+##
+## Auswählbar sind nur Knoten der Gebiets-Szene selbst (node.owner ist die
+## Gebietswurzel WorldZone), die direkt unter einem der Sammelknoten
+## COLLECTIONS hängen. Damit fallen Teile von Unterszenen (z. B. die Krone des
+## großen Baums) und zur Laufzeit erzeugte Knoten (Lehrer-Pfähle der
+## ClassTrainers-Reihe, Spawn-Anzeigen, Gegner, NPCs, Spielfiguren) heraus;
+## Enemies/Dummies (Training), Hills, Bounds, Wege und Gelände sind keine
+## Sammelknoten dieser Liste.
+##
+## Angeklickt wird per Strahl gegen die Hüllbox der sichtbaren Meshes eines
+## Knotens (ohne Spawn-Fläche „Area“, Glitzern und Beschriftung), keine
+## Physik. Knoten ohne sichtbares Mesh (Teleport-, Start-, Wiedereinstiegs-
+## und NPC-Punkte) bekommen im Bau-Modus eine Markierung (BuildOverlay); ihr
+## Klickbereich ist ein Würfel um diese Markierung.
+##
+## Werte: Position X/Z und Drehung um die Hochachse in den lokalen
+## Koordinaten des Elternknotens (siehe BuildChanges). Die Höhe bleibt, wie
+## sie ist; Knoten mit Geländeanpassung (GroundSnap, PlaceholderPost mit
+## snap_to_ground, GatherNode) setzen sie nach einer Bewegung neu.
+
+## Sammelknoten, deren direkte Kinder auswählbar sind.
+const COLLECTIONS: Array[StringName] = [&"Buildings", &"Placeholders", &"Gather", &"Points", &"Npcs"]
+## Teile eines Knotens, die nicht zur Hüllbox zählen (Spawn-Fläche der
+## Platzhalter, Glitzern der Sammelobjekte, Umriss der Spawnbereiche).
+const SKIP_NAMES: Array[StringName] = [&"Area", &"LootSparkle", &"DebugArea"]
+## Hinweis im Infofeld bei Objekten, denen Navigation, Karte oder NPCs erst
+## nach Speichern und Neustart folgen.
+const RESTART_HINT := "Navigation, Karte und NPCs erst nach Speichern und Neustart."
+const RESTART_COLLECTIONS: Array[StringName] = [&"Buildings", &"Npcs"]
+
+
+## Gebiet, zu dessen Szene node gehört, oder null.
+static func zone_of(node: Node) -> WorldZone:
+	return node.owner as WorldZone if node != null else null
+
+
+## node gehört zur Gebiets-Szene und hängt direkt unter einem Sammelknoten.
+static func is_selectable(node: Node) -> bool:
+	if not node is Node3D:
+		return false
+	var zone := zone_of(node)
+	if zone == null:
+		return false
+	var parent := node.get_parent()
+	return parent != null and parent.get_parent() == zone and COLLECTIONS.has(parent.name)
+
+
+## Auswählbar und sichtbar (im Entwickler-Panel ausgeblendete Platzhalter
+## sind nicht anklickbar).
+static func is_pickable(node: Node) -> bool:
+	return is_selectable(node) and (node as Node3D).is_visible_in_tree()
+
+
+## Alle auswählbaren Knoten aller Gebiete im Baum.
+static func collect(tree: SceneTree) -> Array[Node3D]:
+	var result: Array[Node3D] = []
+	for zone in tree.get_nodes_in_group(WorldZone.GROUP):
+		for collection in COLLECTIONS:
+			var parent := zone.get_node_or_null(NodePath(String(collection)))
+			if parent == null:
+				continue
+			for child in parent.get_children():
+				if is_selectable(child):
+					result.append(child)
+	return result
+
+
+## Gebiets-Szene als Schlüssel, z. B. „res://scenes/world/zones/wolfswiese.tscn“.
+static func zone_path_of(node: Node) -> String:
+	var zone := zone_of(node)
+	return zone.scene_file_path if zone != null else ""
+
+
+## Knotenpfad relativ zur Gebietswurzel, z. B. „Placeholders/Spawn2“.
+static func node_path_of(node: Node) -> String:
+	var zone := zone_of(node)
+	return String(zone.get_path_to(node)) if zone != null else ""
+
+
+## Drehung um die Hochachse (Bogenmaß) einer Basis, auch mit Skalierung.
+static func yaw_of(basis: Basis) -> float:
+	return atan2(basis.z.x, basis.z.z)
+
+
+## Wert {x, z, yaw} des Knotens in den Koordinaten seines Elternknotens.
+static func get_value(node: Node3D) -> Dictionary:
+	return BuildChanges.make_value(node.position.x, node.position.z, yaw_of(node.transform.basis))
+
+
+## Wert setzen: X/Z, Drehung um die Hochachse (Skalierung und Neigung
+## bleiben), danach die Höhe ans Gelände anpassen, wo der Knoten das tut.
+static func apply_value(node: Node3D, value: Dictionary) -> void:
+	var t := node.transform
+	var delta := angle_difference(yaw_of(t.basis), float(value["yaw"]))
+	t.basis = Basis(Vector3.UP, delta) * t.basis
+	t.origin.x = float(value["x"])
+	t.origin.z = float(value["z"])
+	node.transform = t
+	snap_height(node)
+
+
+## Höhe ans Gelände anpassen wie beim Start (GroundSnap, PlaceholderPost mit
+## snap_to_ground, GatherNode); andere Knoten behalten ihre Höhe.
+static func snap_height(node: Node3D) -> void:
+	if node is GroundSnap:
+		GroundSnap.snap(node, (node as GroundSnap).height_offset)
+	elif node is PlaceholderPost:
+		if (node as PlaceholderPost).snap_to_ground:
+			GroundSnap.snap(node)
+	elif node is GatherNode:
+		GroundSnap.snap(node)
+
+
+## Welt-XZ → Wert-XZ (Koordinaten des Elternknotens).
+static func world_to_local_xz(node: Node3D, world_xz: Vector2) -> Vector2:
+	var parent := node.get_parent() as Node3D
+	if parent == null:
+		return world_xz
+	var p := parent.global_transform.affine_inverse() * Vector3(world_xz.x, node.global_position.y, world_xz.y)
+	return Vector2(p.x, p.z)
+
+
+## Wert-XZ → Welt-XZ.
+static func local_to_world_xz(node: Node3D, local_xz: Vector2) -> Vector2:
+	var parent := node.get_parent() as Node3D
+	if parent == null:
+		return local_xz
+	var p := parent.global_transform * Vector3(local_xz.x, node.position.y, local_xz.y)
+	return Vector2(p.x, p.z)
+
+
+## Punkt in Welt-XZ an den Rand von rect klemmen.
+static func clamp_to_rect(rect: Rect2, world_xz: Vector2) -> Vector2:
+	return Vector2(clampf(world_xz.x, rect.position.x, rect.end.x), clampf(world_xz.y, rect.position.y, rect.end.y))
+
+
+## Wert für node mit neuer Welt-XZ-Position (an der Gebietsgrenze
+## geklemmt), Drehung unverändert.
+static func value_at_world(node: Node3D, world_xz: Vector2) -> Dictionary:
+	var zone := zone_of(node)
+	if zone != null:
+		world_xz = clamp_to_rect(zone.get_rect(), world_xz)
+	var local := world_to_local_xz(node, world_xz)
+	return BuildChanges.make_value(local.x, local.y, yaw_of(node.transform.basis))
+
+
+## Hüllbox der sichtbaren Meshes in den Koordinaten von node; Größe null,
+## wenn es keine gibt (unsichtbarer Punkt).
+static func local_visual_aabb(node: Node3D) -> AABB:
+	var inverse := node.global_transform.affine_inverse()
+	var result := AABB()
+	var found := false
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var current: Node = stack.pop_back()
+		if current != node:
+			if SKIP_NAMES.has(current.name):
+				continue
+			if current is Node3D and not (current as Node3D).visible:
+				continue
+		var box := _visual_box(current)
+		if box.size != Vector3.ZERO:
+			var local := inverse * (current as Node3D).global_transform * box
+			result = local if not found else result.merge(local)
+			found = true
+		# CSG-Kinder stecken schon in der Hüllbox der CSG-Wurzel.
+		if not current is CSGShape3D:
+			stack.append_array(current.get_children())
+	return result
+
+
+## Knoten hat sichtbare Meshes (sonst bekommt er eine Markierung).
+static func has_visual(node: Node3D) -> bool:
+	return local_visual_aabb(node).size != Vector3.ZERO
+
+
+## Wo die Markierung eines unsichtbaren Punkts steht: an seiner Position,
+## mindestens auf Geländehöhe (Punkte stehen in der Datei oft auf Höhe 0).
+static func marker_position(node: Node3D) -> Vector3:
+	var p := node.global_position
+	var terrain := WorldTerrain.find_in(node.get_tree()) if node.is_inside_tree() else null
+	if terrain != null:
+		p.y = maxf(p.y, terrain.get_surface_height(p.x, p.z))
+	return p
+
+
+## Klickbereich in Weltkoordinaten: Hüllbox der Meshes bzw. Würfel um die
+## Markierung.
+static func pick_box(node: Node3D, settings: BuildEditSettings) -> AABB:
+	var local := local_visual_aabb(node)
+	if local.size != Vector3.ZERO:
+		return node.global_transform * local
+	var size := maxf(settings.marker_size * 2.0, settings.marker_arrow_length * 2.0)
+	var center := marker_position(node) + Vector3.UP * settings.marker_size * 0.5
+	return AABB(center - Vector3.ONE * size * 0.5, Vector3.ONE * size)
+
+
+## Nächster anklickbarer Knoten auf dem Strahl (from, dir) oder null.
+static func pick(nodes: Array, from: Vector3, dir: Vector3, settings: BuildEditSettings) -> Node3D:
+	var best: Node3D = null
+	var best_distance := INF
+	for node: Node3D in nodes:
+		if not is_instance_valid(node) or not is_pickable(node):
+			continue
+		var box := pick_box(node, settings)
+		var hit: Variant = box.intersects_ray(from, dir)
+		if hit == null:
+			continue
+		var distance := from.distance_to(hit)
+		# Gleich weit (z. B. Kamera in einer Hüllbox): das kleinere Objekt.
+		if distance < best_distance - 0.001 or (absf(distance - best_distance) <= 0.001 \
+				and best != null and box.get_volume() < pick_box(best, settings).get_volume()):
+			best = node
+			best_distance = distance
+	return best
+
+
+## Hinweis „erst nach Neustart“ für Gebäude, NPC-Punkte und Spawns.
+static func needs_restart_hint(node: Node) -> bool:
+	var parent := node.get_parent()
+	if parent != null and RESTART_COLLECTIONS.has(parent.name):
+		return true
+	if node is PlaceholderPost and (node as PlaceholderPost).spawn_group_id != &"":
+		return true
+	return node is EnemySpawnArea
+
+
+## Zeilen fürs Infofeld, z. B.
+## „Auswahl: Spawn2 · Wolfswiese · Placeholders/Spawn2“ und
+## „X −70,0 · Z −55,0 · Drehung 0°“ (lokale Gebietskoordinaten).
+static func describe(node: Node3D) -> PackedStringArray:
+	var zone := zone_of(node)
+	var value := get_value(node)
+	var lines: PackedStringArray = [
+		"Auswahl: %s · %s · %s" % [node.name, zone.get_display_name() if zone != null else "–", node_path_of(node)],
+		"X %s · Z %s · Drehung %s°" % [StatFormat.number(float(value["x"]), 2), StatFormat.number(float(value["z"]), 2),
+				roundi(rad_to_deg(float(value["yaw"])))],
+	]
+	if needs_restart_hint(node):
+		lines.append(RESTART_HINT)
+	return lines
+
+
+static func _visual_box(node: Node) -> AABB:
+	if node is CSGShape3D:
+		return (node as CSGShape3D).get_aabb() if (node as CSGShape3D).is_root_shape() else AABB()
+	if node is MeshInstance3D or node is MultiMeshInstance3D:
+		return (node as VisualInstance3D).get_aabb()
+	return AABB()

@@ -1029,11 +1029,13 @@ func _replace_csg_collisions(node: Node) -> void:
 # --- Bau-Modus (#105) ---------------------------------------------------------
 
 ## Bau-Modus anlegen (nur Debug-Builds; ob er startet, entscheidet BuildMode:
-## Editor-Start und keine Sitzung). Werkzeuge melden sich später dort an.
+## Editor-Start und keine Sitzung). Werkzeuge melden sich dort an: seit #131
+## das Werkzeug „Auswahl“ (auswählen, verschieben, drehen).
 func _setup_build_mode() -> void:
 	_build_mode = BuildMode.new()
 	add_child(_build_mode)
 	_build_mode.setup(self)
+	_build_mode.register_tool(BuildSelectTool.new())
 
 
 ## Abschnitt „Bau-Modus“ im Entwickler-Panel: Ein/Aus und warum gesperrt.

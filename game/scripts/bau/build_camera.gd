@@ -14,6 +14,12 @@ extends Camera3D
 ##
 ## Eingaben bekommt die Kamera nur über handle_input von BuildMode (nach dem
 ## aktiven Werkzeug); sie hat kein eigenes _unhandled_input.
+##
+## Tastenkürzel mit Strg (Strg+Z, Strg+Y, später Strg+S): Strg allein heißt
+## „langsamer“, die Buchstabentaste kann aber eine Flugtaste sein (Strg+S =
+## langsam zurück). BuildMode meldet ein verbrauchtes Kürzel mit
+## block_actions_for; die Flugaktionen dieser Taste bleiben dann gesperrt,
+## bis sie losgelassen wird.
 
 const ACTION_FORWARD := &"move_forward"
 const ACTION_BACK := &"move_backward"
@@ -26,6 +32,8 @@ const ACTION_FASTER := &"camera_zoom_in"
 const ACTION_SLOWER := &"camera_zoom_out"
 const FAST_KEY := KEY_SHIFT
 const SLOW_KEY := KEY_CTRL
+const MOVE_ACTIONS: Array[StringName] = [ACTION_FORWARD, ACTION_BACK, ACTION_LEFT, ACTION_RIGHT,
+		ACTION_DOWN, ACTION_UP]
 
 @export var settings: BuildCameraSettings = preload("res://data/camera/build_camera.tres")
 
@@ -39,6 +47,8 @@ var pitch := 0.0
 
 var _looking := false
 var _cursor_position := Vector2.ZERO
+## Flugaktionen, die bis zum Loslassen gesperrt sind (Tastenkürzel).
+var _blocked: Array[StringName] = []
 
 
 func _init() -> void:
@@ -79,16 +89,45 @@ func _notification(what: int) -> void:
 
 
 func _process(delta: float) -> void:
+	_release_blocks()
 	if not flying:
 		return
 	fly(delta, read_direction(), Input.is_physical_key_pressed(FAST_KEY),
 			Input.is_physical_key_pressed(SLOW_KEY))
 
 
-## Richtung aus den gehaltenen Tasten (x rechts, y hoch, z zurück).
+## Richtung aus den gehaltenen Tasten (x rechts, y hoch, z zurück);
+## gesperrte Aktionen zählen nicht.
 func read_direction() -> Vector3:
-	return Vector3(Input.get_axis(ACTION_LEFT, ACTION_RIGHT), Input.get_axis(ACTION_DOWN, ACTION_UP),
-			Input.get_axis(ACTION_FORWARD, ACTION_BACK))
+	return Vector3(_axis(ACTION_LEFT, ACTION_RIGHT), _axis(ACTION_DOWN, ACTION_UP),
+			_axis(ACTION_FORWARD, ACTION_BACK))
+
+
+## Ein Tastenkürzel (z. B. Strg+S) wurde verbraucht: Flugaktionen, die auf
+## derselben Taste liegen, bis zum Loslassen sperren.
+func block_actions_for(event: InputEvent) -> void:
+	if not event is InputEventKey:
+		return
+	for action in MOVE_ACTIONS:
+		if InputMap.has_action(action) and event.is_action(action) and not _blocked.has(action):
+			_blocked.append(action)
+
+
+func is_action_blocked(action: StringName) -> bool:
+	return _blocked.has(action)
+
+
+func _axis(negative: StringName, positive: StringName) -> float:
+	var low := 0.0 if _blocked.has(negative) else Input.get_action_strength(negative)
+	var high := 0.0 if _blocked.has(positive) else Input.get_action_strength(positive)
+	return high - low
+
+
+## Sperren aufheben, sobald die Taste losgelassen ist.
+func _release_blocks() -> void:
+	for i in range(_blocked.size() - 1, -1, -1):
+		if not Input.is_action_pressed(_blocked[i]):
+			_blocked.remove_at(i)
 
 
 ## Einen Schritt fliegen: direction wie read_direction, fast/slow wie Umschalt/Strg.
