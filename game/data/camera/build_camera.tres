@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BuildCameraSettings" format=3]
+
+[ext_resource type="Script" path="res://scripts/bau/build_camera_settings.gd" id="1_build"]
+
+[resource]
+script = ExtResource("1_build")
+base_speed = 12.0
+min_speed = 1.0
+max_speed = 120.0
+speed_step_factor = 1.25
+fast_factor = 4.0
+slow_factor = 0.25
+mouse_sensitivity_deg = 0.2
+min_pitch_deg = -89.0
+max_pitch_deg = 89.0
+far = 1000.0

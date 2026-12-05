@@ -346,6 +346,12 @@ func _update_cursor() -> void:
 		get_viewport().warp_mouse(_cursor_position)
 
 
+## Gehaltene Maustasten loslassen und den Zeiger freigeben (z. B. beim
+## Wechsel in den Bau-Modus, #105, während die Figur pausiert).
+func release_mouse_buttons() -> void:
+	_release_mouse_buttons()
+
+
 func _release_mouse_buttons() -> void:
 	if not (_look_held or _steer_held):
 		return
