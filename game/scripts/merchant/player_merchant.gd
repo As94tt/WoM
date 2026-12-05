@@ -69,6 +69,8 @@ var _host_buyback: Array[Dictionary] = []
 ## Host: offene Gewährungen, Kennung → {"kind", "path", "index", "count",
 ## "item", "price", "uid", "entries", "left"}.
 var _pending: Dictionary = {}
+## Host: verfallene Kaufgewährungen (Kennung → Daten) für späte Antworten.
+var _expired: Dictionary = {}
 var _next_token := 1
 var _next_uid := 1
 
@@ -355,7 +357,10 @@ func host_buyback(npc_path: NodePath, uid: int) -> String:
 
 ## Host: Antwort des Besitzers (Kennung → Result je Eintrag).
 func host_result(token: int, results: Dictionary) -> void:
-	if not Network.is_host() or not _pending.has(token):
+	if not Network.is_host():
+		return
+	if not _pending.has(token):
+		_host_late_result(token, results)
 		return
 	var pending: Dictionary = _pending[token]
 	_pending.erase(token)
@@ -413,10 +418,25 @@ func _host_expire(token: int) -> void:
 			var stock := _stock_at(pending["path"])
 			if stock != null:
 				stock.release(int(pending["index"]), int(pending["count"]))
+			_expired[token] = pending
+			while _expired.size() > 32:
+				_expired.erase(_expired.keys()[0])
 		KIND_BUYBACK:
 			var entry := _find(_host_buyback, int(pending["uid"]))
 			if not entry.is_empty():
 				entry["busy"] = false
+
+
+## Host: Antwort auf eine schon verfallene Kaufgewährung. Hat der Besitzer
+## doch gebucht, wird die Menge nachträglich vom Vorrat abgezogen (soweit da).
+func _host_late_result(token: int, results: Dictionary) -> void:
+	var expired: Dictionary = _expired.get(token, {})
+	_expired.erase(token)
+	if expired.is_empty() or int(results.get(0, Result.UNKNOWN)) != Result.OK:
+		return
+	var stock := _stock_at(expired["path"])
+	if stock != null and stock.reserve(int(expired["index"]), int(expired["count"])):
+		stock.commit(int(expired["index"]), int(expired["count"]))
 
 
 func _host_add_buyback(item_id: StringName, count: int, price: int) -> void:

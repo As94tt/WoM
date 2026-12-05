@@ -323,6 +323,11 @@ func test_letzte_ware_und_reservierung() -> void:
 	remote.host_advance(1.0)
 	check_equal(remote.host_pending_count(), 0, "Gewährung verfallen")
 	check_equal(stock.get_amount(sword), 1, "Ware zurück im Vorrat")
+	# Kommt die Antwort „ok“ doch noch, zieht der Host die Ware nachträglich ab.
+	remote.host_result(1, {0: PlayerMerchant.Result.OK})
+	check(stock.is_sold_out(sword), "späte Antwort ok: nachträglich abgezogen")
+	stock.host_advance(30.0)
+	check_equal(stock.get_amount(sword), 1, "nach 30 s wieder eins da")
 	# Spieler verlässt die Welt mit offener Reservierung: Host gibt sie zurück.
 	remote.host_buy(npc.get_path(), &"schwert_rostig", 1)
 	check(stock.is_sold_out(sword), "erneut reserviert")
