@@ -7,7 +7,7 @@ extends Node
 ## Tod eines Gegners (GameWorld.unit_died): Berechtigt sind dieselben Spieler
 ## wie bei der Erfahrung (ExperienceService.get_eligible: Töter ist eine
 ## Spielfigur, lebende Mitglieder seiner Gruppe im Umkreis
-## gruppe_erfahrung_radius; bis #74/#104 ist die Gruppe die ganze Sitzung).
+## gruppe_erfahrung_radius; die Gruppe ist seit #104 die Sitzung, Party).
 ## Für jeden wird getrennt gewürfelt (LootRules.roll_for, mit seiner Klasse
 ## und seinen Quests: Questbeute nur bei aktiver Quest und unerfülltem
 ## Sammelziel, Bestand laut Meldung des Besitzers, PlayerQuests, #103).
