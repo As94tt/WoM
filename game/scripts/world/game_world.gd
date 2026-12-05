@@ -645,6 +645,7 @@ func _setup_talents(player: PlayerCharacter) -> void:
 	# Klassenlehrer (#117): „Spezialisierung wählen“ öffnet das Talentfenster.
 	talents.window_requested.connect(_hud.open_window.bind(&"talents"))
 	talents.talents_changed.connect(_update_talent_hint.bind(talents))
+	talents.talents_changed.connect(_refresh_npc_dialog)
 	player.get_stats().level_changed.connect(_on_local_level_changed.bind(talents))
 	_update_talent_hint(talents)
 
@@ -661,6 +662,15 @@ func _update_talent_hint(talents: PlayerTalents) -> void:
 ## beide sich nicht überdecken.
 func _on_local_level_changed(_level: int, _previous: int, talents: PlayerTalents) -> void:
 	_update_talent_hint(talents)
+	_refresh_npc_dialog()
+
+
+## Offenen NPC-Dialog neu aufbauen (Klassenlehrer, #117: „Spezialisierung
+## wählen“ wird nach der Wahl zu „wechseln“, die kommenden Fähigkeiten folgen
+## der Stufe).
+func _refresh_npc_dialog() -> void:
+	if _hud != null and _hud.is_window_open(Hud.NPC_DIALOG_WINDOW):
+		_hud.get_npc_dialog().refresh()
 
 
 # --- Stufen und Erfahrung (#27) ----------------------------------------------

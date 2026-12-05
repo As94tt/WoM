@@ -306,7 +306,7 @@ func test_spezialisierung_am_lehrer() -> void:
 	check(hud.is_window_open(&"npc_dialog") and interaction.is_talking() and npc.is_talking_with(1),
 			"Dialog und Gespräch bleiben offen")
 	check_equal(talents.host_request("choose", "warrior_bollwerk"), "", "Wahl am Lehrer")
-	dialog.show_page(NpcConversation.START)
+	dialog.refresh()
 	check(dialog.get_button_texts().has("Spezialisierung wechseln"), "mit Wahl: Spezialisierung wechseln")
 	check_equal(talents.host_request("clear", null), "", "Wechseln am Lehrer")
 	hud.free()

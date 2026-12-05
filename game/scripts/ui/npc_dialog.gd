@@ -95,6 +95,13 @@ func show_page(page: StringName) -> void:
 	_add_button(NpcOption.create(GOODBYE_TEXT))
 
 
+## Aktuelle Seite neu aufbauen, z. B. wenn sich Stufe oder Spezialisierung
+## geändert haben (Klassenlehrer, #117); die Begrüßung bleibt.
+func refresh() -> void:
+	if get_npc() != null:
+		show_page(_page)
+
+
 ## Optionen der aktuellen Seite (ohne „Auf Wiedersehen.“), Rollen in ihrer Reihenfolge.
 func get_options() -> Array[NpcOption]:
 	var result: Array[NpcOption] = []
