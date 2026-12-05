@@ -39,6 +39,15 @@ extends Node
 ## Reichweite vor der Figur. Über NPCs zeigt der Mauszeiger das Symbol ihrer
 ## Hauptrolle (Npc.get_cursor, „Sprechen“ beim einfachen NPC), auch außer
 ## Reichweite.
+##
+## Sammelobjekte (#125): Rechtsklick (als Klick) auf ein für die eigene Figur
+## sammelbares Objekt sammelt es (PlayerGather.pick_at, eigener Strahl auf
+## Physikebene 4; zu weit weg: „Außer Reichweite.“). Rechtsklick prüft in der
+## Reihenfolge Leiche → Sammelobjekt → NPC. Taste F: Aufhelfen, Plündern, dann
+## das nächste sammelbare Objekt in Reichweite (ohne Blickwinkel), dann der
+## NPC. Über sammelbaren Objekten zeigt der Mauszeiger vorläufig „Plündern“;
+## Objekte ohne passende Quest lassen den Zeiger auf „Standard“, Linksklick
+## und Tab wählen sie nie an.
 
 ## Kamera der Figur.
 @export var camera: PlayerCamera
@@ -170,6 +179,9 @@ func _input(event: InputEvent) -> void:
 		# Plündern (#38): Rechtsklick auf eine Leiche mit eigener Beute.
 		if click and right and _try_loot_at(click_position):
 			return
+		# Sammelobjekt (#125): Rechtsklick sammelt das getroffene Objekt.
+		if click and right and _try_gather_at(click_position):
+			return
 		# NPC ansprechen (#28): Rechtsklick wählt ihn und öffnet den Dialog.
 		if click and right and _try_talk_at(click_position):
 			return
@@ -214,16 +226,20 @@ func _physics_process(_delta: float) -> void:
 # --- Plündern (#38) ----------------------------------------------------------
 
 ## Taste F: Aufhelfen hat Vorrang (toter Mitspieler in Reichweite), sonst die
-## nächste Leiche mit eigener Beute in Plünder-Reichweite, dann (#28) der
-## nächste NPC in Reichweite vor der Figur; gibt es nichts davon, bleibt es
-## beim Aufhelfen (Meldung „niemand zum Aufhelfen“).
+## nächste Leiche mit eigener Beute in Plünder-Reichweite, dann (#125) das
+## nächste sammelbare Objekt in Reichweite, dann (#28) der nächste NPC in
+## Reichweite vor der Figur; gibt es nichts davon, bleibt es beim Aufhelfen
+## (Meldung „niemand zum Aufhelfen“).
 func _interact() -> void:
 	var abilities := _player.get_abilities()
 	var loot := _player.get_loot()
+	var gather := _player.get_gather()
 	var interaction := _player.get_interaction()
 	if abilities != null and abilities.has_help_target():
 		abilities.start_help_up()
 	elif loot != null and loot.take_all_nearest():
+		return
+	elif gather != null and gather.gather_nearest():
 		return
 	elif interaction != null and interaction.interact_nearest():
 		return
@@ -245,6 +261,20 @@ func _try_loot_at(screen_position: Vector2) -> bool:
 	return true
 
 
+## Rechtsklick an screen_position (#125): Liegt dort ein für die eigene Figur
+## sammelbares Objekt, wird es gesammelt (außer Reichweite: Meldung). true =
+## Klick verbraucht.
+func _try_gather_at(screen_position: Vector2) -> bool:
+	var gather := _player.get_gather()
+	if gather == null or not gather.has_any_gatherable():
+		return false
+	var node := gather.pick_at(screen_position)
+	if node == null:
+		return false
+	gather.request_gather(node)
+	return true
+
+
 ## Rechtsklick an screen_position (#28): Steht dort ein NPC, wird er Ziel
 ## und angesprochen (außer Reichweite: Meldung). true = Klick verbraucht.
 func _try_talk_at(screen_position: Vector2) -> bool:
@@ -261,12 +291,12 @@ func _try_talk_at(screen_position: Vector2) -> bool:
 
 
 ## Mauszeiger in der Spielwelt (nur ohne gehaltene Maustaste; sonst Standard):
-## „Plündern“ über einer Leiche mit eigener Beute (#38), über einem NPC das
-## Symbol seiner Hauptrolle (#28).
+## „Plündern“ über einer Leiche mit eigener Beute (#38) und über einem
+## sammelbaren Objekt (#125), über einem NPC das Symbol seiner Hauptrolle (#28).
 func _update_world_cursor() -> void:
 	var shape := &"standard"
 	if not (_look_held or _steer_held) and _player.get_targeting() != null:
-		shape = cursor_for(_player.get_targeting().unit_at_screen_position(get_viewport().get_mouse_position()))
+		shape = cursor_at(get_viewport().get_mouse_position())
 	if shape != _world_cursor:
 		_world_cursor = shape
 		MouseCursors.set_world_cursor(get_tree(), shape)
@@ -282,6 +312,21 @@ func cursor_for(unit: Unit) -> StringName:
 	if npc != null and not npc.is_dead() and npc.is_visible_to(_player):
 		return npc.get_cursor()
 	return &"standard"
+
+
+## Mauszeiger an screen_position in der Reihenfolge des Rechtsklicks: Leiche
+## mit eigener Beute (&"loot"), sammelbares Objekt (&"loot", #125), NPC,
+## sonst &"standard".
+func cursor_at(screen_position: Vector2) -> StringName:
+	var targeting := _player.get_targeting()
+	var unit := targeting.unit_at_screen_position(screen_position) if targeting != null else null
+	var shape := cursor_for(unit)
+	if shape == &"loot":
+		return shape
+	var gather := _player.get_gather()
+	if gather != null and gather.has_any_gatherable() and gather.pick_at(screen_position) != null:
+		return &"loot"
+	return shape
 
 
 ## Aktuell gesetzter Mauszeiger in der Spielwelt.

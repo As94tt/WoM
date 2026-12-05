@@ -7,6 +7,7 @@
 [ext_resource type="Resource" path="res://data/world/placeholders/spawn.tres" id="5_spawn"]
 [ext_resource type="Script" path="res://scripts/world/world_zone.gd" id="6_world_zone"]
 [ext_resource type="Resource" path="res://data/zones/wolfswiese.tres" id="7_wolfswiese"]
+[ext_resource type="PackedScene" path="res://scenes/world/props/gather_node.tscn" id="8_gather_node"]
 
 [sub_resource type="BoxShape3D" id="BoxShape_bounds"]
 size = Vector3(420, 80, 190)
@@ -31,6 +32,8 @@ shape = SubResource("BoxShape_bounds")
 [node name="Points" type="Node3D" parent="."]
 
 [node name="Placeholders" type="Node3D" parent="."]
+
+[node name="Gather" type="Node3D" parent="."]
 
 [node name="BigTree" parent="Buildings" instance=ExtResource("1_big_tree")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, -15)
@@ -99,3 +102,19 @@ kind = ExtResource("5_spawn")
 text = "Junge Wölfe (1–3), Rudel"
 spawn_group_id = &"wolfswiese_junge_woelfe"
 area_radius = 12
+
+[node name="Wiesenkraut1" parent="Gather" instance=ExtResource("8_gather_node")]
+position = Vector3(-32, 0, 48)
+object_id = &"wiesenkraut_busch"
+
+[node name="Wiesenkraut2" parent="Gather" instance=ExtResource("8_gather_node")]
+position = Vector3(-28, 0, 52)
+object_id = &"wiesenkraut_busch"
+
+[node name="Wiesenkraut3" parent="Gather" instance=ExtResource("8_gather_node")]
+position = Vector3(-24, 0, 47)
+object_id = &"wiesenkraut_busch"
+
+[node name="Wiesenkraut4" parent="Gather" instance=ExtResource("8_gather_node")]
+position = Vector3(-29, 0, 43)
+object_id = &"wiesenkraut_busch"
