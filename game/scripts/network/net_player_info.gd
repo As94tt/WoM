@@ -27,6 +27,11 @@ var talents: Dictionary = {}
 ## gibt sie der Figur beim Erzeugen mit (PlayerEquipment.host_load prüft sie);
 ## danach gilt der Stand der Figur.
 var equipment: Dictionary = {}
+## Quests des mitgebrachten Charakters (#102, Format QuestRules). Nur beim
+## Host: geht nicht in die Spielerliste an alle (to_dict(false)), damit
+## Mitspieler fremde Quests nicht erhalten. Der Host gibt sie der Figur beim
+## Erzeugen mit (PlayerQuests.host_load bereinigt sie).
+var quests: Dictionary = {}
 ## true, sobald der Spieler die Welt geladen hat und seine Figur existiert.
 var in_world := false
 ## Round-Trip-Zeit zum Host in Millisekunden (vom Host gemessen, 0 beim Host).
@@ -46,6 +51,7 @@ static func from_character(id: int, c: CharacterData) -> NetPlayerInfo:
 	info.experience = c.experience
 	info.talents = c.get_talent_dict()
 	info.equipment = c.get_equipment_dict()
+	info.quests = c.get_quest_dict()
 	return info
 
 
@@ -61,8 +67,9 @@ func get_race() -> RaceData:
 	return GameData.get_race(race_id)
 
 
-func to_dict() -> Dictionary:
-	return {
+## with_private = false für die Spielerliste an alle (ohne Quests).
+func to_dict(with_private := true) -> Dictionary:
+	var result := {
 		"peer_id": peer_id,
 		"character_name": character_name,
 		"display_name": display_name,
@@ -76,6 +83,9 @@ func to_dict() -> Dictionary:
 		"in_world": in_world,
 		"ping_ms": ping_ms,
 	}
+	if with_private:
+		result["quests"] = quests.duplicate(true)
+	return result
 
 
 static func from_dict(data: Dictionary) -> NetPlayerInfo:
@@ -91,6 +101,8 @@ static func from_dict(data: Dictionary) -> NetPlayerInfo:
 	var talent_data: Variant = data.get("talents", {})
 	info.talents = talent_data.duplicate(true) if talent_data is Dictionary else {}
 	info.equipment = CharacterData.clean_equipment(data.get("equipment", {}))
+	# Quests nur, wenn sie mitgeschickt wurden (nie in der Spielerliste an alle).
+	info.quests = CharacterData.clean_quests(data["quests"]) if data.has("quests") else {}
 	info.in_world = bool(data.get("in_world", false))
 	info.ping_ms = int(data.get("ping_ms", 0))
 	return info

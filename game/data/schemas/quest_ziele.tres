@@ -1,0 +1,66 @@
+[gd_resource type="Resource" script_class="TableSchema" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tables/column_schema.gd" id="1_col"]
+[ext_resource type="Script" path="res://scripts/data/tables/table_schema.gd" id="2_tab"]
+
+[sub_resource type="Resource" id="Resource_quest"]
+script = ExtResource("1_col")
+name = "quest"
+type = 6
+required = true
+choices = PackedStringArray()
+ref_table = "quests"
+ref_label = "Quest"
+description = "Quest, zu der das Ziel gehört."
+
+[sub_resource type="Resource" id="Resource_art"]
+script = ExtResource("1_col")
+name = "art"
+type = 5
+required = true
+choices = PackedStringArray("toeten_gegner", "toeten_familie", "sammeln")
+description = "toeten_gegner = Gegner mit dieser ID töten, toeten_familie = Gegner dieser Familie töten, sammeln = Gegenstand im Inventar haben (wird bei der Abgabe entfernt)."
+
+[sub_resource type="Resource" id="Resource_ziel"]
+script = ExtResource("1_col")
+name = "ziel"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "Je nach Art eine ID aus gegner.csv, familien.csv bzw. gegenstaende.csv (prüft --daten-pruefen)."
+
+[sub_resource type="Resource" id="Resource_anzahl"]
+script = ExtResource("1_col")
+name = "anzahl"
+type = 2
+required = true
+has_min = true
+min_value = 1.0
+choices = PackedStringArray()
+description = "Wie viele Gegner bzw. Gegenstände nötig sind."
+
+[sub_resource type="Resource" id="Resource_anzeige"]
+script = ExtResource("1_col")
+name = "anzeige"
+choices = PackedStringArray()
+description = "Eigener Text für die Zielzeile, z. B. „Junge Wölfe“ (ergibt „Junge Wölfe: 3/6“); leer = Name aus den Daten („Junger Wolf: 3/6“)."
+
+[sub_resource type="Resource" id="Resource_reihenfolge"]
+script = ExtResource("1_col")
+name = "reihenfolge"
+type = 2
+required = true
+has_min = true
+min_value = 1.0
+choices = PackedStringArray()
+description = "Reihenfolge der Ziele einer Quest (kleiner zuerst). Der Fortschritt wird in dieser Reihenfolge gespeichert."
+
+[resource]
+script = ExtResource("2_tab")
+table = "quest_ziele"
+title = "Quest-Ziele"
+group = "Quests"
+description = "Ziele der Quests (#102), eine Zeile je Ziel. Kills zählen für alle Berechtigten wie bei Beute und Erfahrung (Töter und Gruppe im Umkreis), auch graue Gegner. Sammelziele zählen die Gegenstände im Inventar."
+key_columns = PackedStringArray("quest", "reihenfolge")
+order = 81
+columns = Array[ExtResource("1_col")]([SubResource("Resource_quest"), SubResource("Resource_art"), SubResource("Resource_ziel"), SubResource("Resource_anzahl"), SubResource("Resource_anzeige"), SubResource("Resource_reihenfolge")])

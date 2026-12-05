@@ -60,6 +60,10 @@ extends Unit
 ## läuft über ServerSync (Authority Host). Den Stand vom Beitreten gibt
 ## setup_from_info vor dem Erzeugen mit.
 ##
+## Quests (#102): Kindknoten „Quests“ (PlayerQuests). Der Stand liegt beim
+## Host und geht per RPC nur an den Besitzer (kein Synchronizer); den Stand
+## vom Beitreten gibt setup_from_info vor dem Erzeugen mit.
+##
 ## Modell und Animationen (#59): Kindknoten „Model/Animator“
 ## (CharacterAnimator) trägt optional ein Modell mit Skelett und wählt die
 ## Animation lokal aus move_state und visual_velocity; nichts Neues wird
@@ -264,6 +268,10 @@ func setup_from_info(info: NetPlayerInfo) -> void:
 		var equipment := get_equipment()
 		if equipment != null:
 			equipment.set_initial_state(info.equipment)
+		# Quests (#102) ebenso; der Host bereinigt sie in PlayerQuests.host_load.
+		var quests := get_quests()
+		if quests != null:
+			quests.set_initial_state(info.quests)
 
 
 ## Werte und Ressourcen der Figur (#19).
@@ -294,6 +302,11 @@ func get_experience() -> PlayerExperience:
 ## Beute der Figur (#38): Glitzern, Plündern, Gutschreiben beim Besitzer.
 func get_loot() -> PlayerLoot:
 	return get_node_or_null(^"Loot") as PlayerLoot
+
+
+## Quests der Figur (#102): Stand beim Host, Kopie beim Besitzer.
+func get_quests() -> PlayerQuests:
+	return get_node_or_null(^"Quests") as PlayerQuests
 
 
 ## Ansprechen von NPCs (#28): Dialog des Besitzers, Wünsche an den Host.

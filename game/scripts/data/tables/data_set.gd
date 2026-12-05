@@ -21,6 +21,8 @@ extends RefCounted
 ##   passende Ausrüstung.
 ## - NPCs (#28, NpcDataCheck): registrierte Rollen, Gesprächsbäume (Texte,
 ##   Ziele, Erreichbarkeit) und erlaubte Platzhalter ({name}, {klasse}).
+## - Quests (#102, QuestDataCheck): Ziel passend zur Art, mindestens ein Ziel,
+##   Vorgänger-Schleifen, Platzhalter; Warnung bei Quest ohne Belohnung.
 
 ## Schlüssel mehrerer Spalten werden mit diesem Zeichen verbunden.
 const KEY_JOIN := "|"
@@ -69,6 +71,7 @@ static func load_all(schema_dir: String, table_dir: String) -> DataSet:
 		EnemyDataCheck.check(data_set)
 		LootDataCheck.check(data_set)
 		NpcDataCheck.check(data_set)
+		QuestDataCheck.check(data_set)
 	data_set.checksum = data_set._compute_checksum()
 	data_set._build_typed()
 	return data_set

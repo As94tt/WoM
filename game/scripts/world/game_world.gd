@@ -160,6 +160,8 @@ var _revival: RevivalService = null
 var _experience_service: ExperienceService = null
 ## Beute getöteter Gegner (#38).
 var _loot_service: LootService = null
+## Kill-Fortschritt der Quests (#102).
+var _quest_service: QuestService = null
 ## Gegner der Spawnbereiche (#36).
 var _enemy_spawns: EnemySpawnManager = null
 ## Freundliche NPCs der Gebiete (#28).
@@ -207,6 +209,10 @@ func _ready() -> void:
 	_loot_service = LootService.new()
 	add_child(_loot_service)
 	_loot_service.setup(self)
+	# Kill-Fortschritt der Quests (#102), entscheidet der Host.
+	_quest_service = QuestService.new()
+	add_child(_quest_service)
+	_quest_service.setup(self)
 	# Gegner der Spawnbereiche (#36): startet auf dem Host nach dem NavMesh.
 	_enemy_spawns = EnemySpawnManager.new()
 	add_child(_enemy_spawns)
@@ -464,6 +470,7 @@ func _on_player_ready(player: PlayerCharacter) -> void:
 		_setup_inventory()
 		_setup_equipment(player)
 		_setup_loot(player)
+		_setup_quests(player)
 		# Spieler- und Zielrahmen, Namensplaketten, Esc hebt das Ziel auf (#31).
 		_hud.setup_local_player(player)
 		# NPCs ansprechen (#28): Dialog und Meldungen im HUD.
@@ -753,6 +760,49 @@ static func loot_messages(items: Array, money: int) -> PackedStringArray:
 	return lines
 
 
+# --- Quests (#102) -------------------------------------------------------------
+
+## Eigene Figur ist da: Sammelziele und Abgabe nutzen das eigene Inventar,
+## Meldungen im Log („Quest angenommen: …“, „Junge Wölfe: 3/6“, „Quest
+## abgeschlossen: …“) bzw. oben in der Mitte (z. B. „Questlog ist voll.“).
+## Questlog und Zielverfolgung folgen mit #121.
+func _setup_quests(player: PlayerCharacter) -> void:
+	var quests := player.get_quests()
+	if quests == null or _inventory == null:
+		return
+	quests.attach_inventory(_inventory)
+	quests.request_failed.connect(_hud.show_error)
+	quests.quest_accepted.connect(func(quest_id: StringName) -> void:
+		_hud.add_log_message("Quest angenommen: %s" % QuestRules.quest_name(quest_id)))
+	quests.quest_progress.connect(func(quest_id: StringName, goal_index: int, progress: int, _needed: int) -> void:
+		var goals := Data.quest_ziele(quest_id)
+		if goal_index < goals.size():
+			_hud.add_log_message(QuestRules.goal_text(goals[goal_index], progress)))
+	quests.quest_completed.connect(func(quest_id: StringName) -> void:
+		_hud.add_log_message("Quest abgeschlossen: %s" % QuestRules.quest_name(quest_id)))
+	quests.quest_abandoned.connect(func(quest_id: StringName) -> void:
+		_hud.add_log_message("Quest abgebrochen: %s" % QuestRules.quest_name(quest_id)))
+	quests.rewards_received.connect(func(items: Array, money: int) -> void:
+		for line in quest_reward_messages(items, money):
+			_hud.add_log_message(line))
+
+
+## Log-Zeilen für eine Questbelohnung (#102, Klartext wie bei der Beute).
+static func quest_reward_messages(items: Array, money: int) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	for item: Dictionary in items:
+		var count := int(item["count"])
+		lines.append("Ihr erhaltet: %s%s" % [ItemInfo.display_name(StringName(item["id"])),
+				" ×%d" % count if count > 1 else ""])
+	if money > 0:
+		lines.append("Ihr erhaltet %s" % ItemInfo.money_text(money))
+	return lines
+
+
+func get_quest_service() -> QuestService:
+	return _quest_service
+
+
 ## Inventar des eigenen Charakters oder null (vor der eigenen Figur).
 func get_local_inventory() -> Inventory:
 	return _inventory
@@ -979,6 +1029,12 @@ func _setup_dev_panel() -> void:
 	loot_dev.name = "LootDev"
 	add_child(loot_dev)
 	loot_dev.setup(panel, self)
+
+	# Quests (#102): annehmen, Ziele erfüllen, abgeben, zurücksetzen.
+	var quest_dev := QuestDevSection.new()
+	quest_dev.name = "QuestDev"
+	add_child(quest_dev)
+	quest_dev.setup(panel, self)
 
 	var display := panel.add_section("Anzeige")
 	panel.add_toggle(display, "Platzhalter anzeigen", true, _set_placeholders_visible)

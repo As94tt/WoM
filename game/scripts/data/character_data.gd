@@ -6,7 +6,8 @@ extends Resource
 ## Seit #20 auch Spezialisierung, Talentränge, freigeschaltete Spezialisierungen
 ## und Bonuspunkte; sie gehen beim Beitreten mit to_dict() an den Host und
 ## werden gespeichert, sobald der Host eine Änderung bestätigt (PlayerTalents).
-## Ebenso seit #29 die Ausrüstung (PlayerEquipment).
+## Ebenso seit #29 die Ausrüstung (PlayerEquipment) und seit #102 die Quests
+## (PlayerQuests).
 
 enum Gender { MALE, FEMALE }
 
@@ -56,6 +57,14 @@ enum Gender { MALE, FEMALE }
 @export var equipment: Dictionary = {}
 @export_group("")
 
+@export_group("Quests (#102)")
+## Angenommene und abgeschlossene Quests im Format von QuestRules:
+## {"aktiv": {Quest-ID: [Zähler je Ziel]}, "abgeschlossen": [Quest-IDs]}.
+## Geht beim Beitreten an den Host, der sie bereinigt (QuestRules.sanitize);
+## gespeichert wird der bestätigte Stand (PlayerQuests).
+@export var quests: Dictionary = {}
+@export_group("")
+
 ## Datei, aus der der Charakter geladen bzw. in die er gespeichert wurde.
 ## Wird von CharacterStore gesetzt und nicht mitgespeichert.
 var storage_path: String = ""
@@ -101,6 +110,7 @@ func to_dict() -> Dictionary:
 		"last_played": last_played,
 		"talents": get_talent_dict(),
 		"equipment": get_equipment_dict(),
+		"quests": get_quest_dict(),
 	}
 
 
@@ -118,6 +128,36 @@ static func clean_equipment(data: Variant) -> Dictionary:
 			if str(key) != "" and item != "":
 				result[str(key)] = item
 	return result
+
+
+## Quests (#102) nur mit einfachen Typen (siehe clean_quests).
+func get_quest_dict() -> Dictionary:
+	return clean_quests(quests)
+
+
+## Quests (#102) in der Form {"aktiv": {String: Array[int]}, "abgeschlossen":
+## Array[String]}; alles andere fällt weg. Ob es die Quests gibt, prüft der
+## Host (QuestRules.sanitize).
+static func clean_quests(data: Variant) -> Dictionary:
+	var active := {}
+	var done: Array = []
+	if data is Dictionary:
+		var active_data: Variant = (data as Dictionary).get("aktiv", {})
+		if active_data is Dictionary:
+			for key: Variant in (active_data as Dictionary).keys():
+				var counts: Array = []
+				var list: Variant = active_data[key]
+				if list is Array or list is PackedInt32Array or list is PackedInt64Array:
+					for value: Variant in list:
+						counts.append(int(value) if value is int or value is float else 0)
+				if str(key) != "":
+					active[str(key)] = counts
+		var done_data: Variant = (data as Dictionary).get("abgeschlossen", [])
+		if done_data is Array or done_data is PackedStringArray:
+			for entry: Variant in done_data:
+				if str(entry) != "" and not done.has(str(entry)):
+					done.append(str(entry))
+	return {"aktiv": active, "abgeschlossen": done}
 
 
 ## Spezialisierung und Talente (#20) im Format von PlayerTalents.talent_state:
@@ -160,4 +200,5 @@ static func from_dict(data: Dictionary) -> CharacterData:
 	if talents is Dictionary:
 		c.set_talent_dict(talents)
 	c.equipment = clean_equipment(data.get("equipment", {}))
+	c.quests = clean_quests(data.get("quests", {}))
 	return c

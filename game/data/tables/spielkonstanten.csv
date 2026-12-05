@@ -135,3 +135,5 @@ npc_reichweite;5;Ansprechen eines NPCs (Rechtsklick, Taste F) geht bis zu dieser
 npc_schliessen_zusatz;3;Der NPC-Dialog schließt sich erst, wenn man so viele Meter weiter als die Ansprechreichweite entfernt ist (damit Wackeln ihn nicht schließt)
 npc_blickwinkel;120;Taste F spricht den nächsten NPC in Reichweite an, der in diesem Winkel in Grad vor der Figur steht (120 = ±60°)
 npc_leben;100;Leben freundlicher NPCs (Platzhalter, sie sind nicht angreifbar)
+# Quests (#102)
+quest_max_aktiv;10;So viele Quests kann ein Charakter gleichzeitig angenommen haben (Platzhalter), darüber „Questlog ist voll.“

@@ -287,6 +287,43 @@ func remove_at(container: int, index: int, count := -1) -> int:
 	return removed
 
 
+## Nimmt count Stück dieses Gegenstands aus allen Plätzen (hinten zuerst, damit
+## vordere Stapel liegen bleiben). Gibt die entfernte Anzahl zurück; liegt
+## weniger da, wird nichts entfernt (0). Für die Questabgabe (#102).
+func remove_item(id: StringName, count: int) -> int:
+	if count <= 0 or count_item(id) < count:
+		return 0
+	var left := count
+	for container in range(get_container_count() - 1, -1, -1):
+		var slots: Array = _slots[container]
+		for index in range(slots.size() - 1, -1, -1):
+			var slot: Dictionary = slots[index]
+			if left <= 0 or slot.is_empty() or slot["id"] != id:
+				continue
+			var taken := mini(left, int(slot["count"]))
+			left -= taken
+			if taken >= int(slot["count"]):
+				slots[index] = {}
+			else:
+				slot["count"] = int(slot["count"]) - taken
+	changed.emit()
+	return count
+
+
+## Zwischenstand von Plätzen, Taschen und Geld (#102), um mehrere Schritte
+## zurückzunehmen, wenn ein späterer nicht klappt (restore).
+func snapshot() -> Dictionary:
+	return {"bags": _bags.duplicate(), "slots": _slots.duplicate(true), "money": money}
+
+
+## Stellt einen Zwischenstand von snapshot() wieder her.
+func restore(state: Dictionary) -> void:
+	_bags.assign(state.get("bags", _bags))
+	_slots = (state.get("slots", _slots) as Array).duplicate(true)
+	money = int(state.get("money", money))
+	changed.emit()
+
+
 ## Zerstört den Gegenstand auf dem Platz (nach Bestätigung im Fenster).
 ## Questgegenstände dürfen ebenfalls zerstört werden.
 func destroy(container: int, index: int) -> int:

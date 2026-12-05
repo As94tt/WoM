@@ -229,6 +229,21 @@ extends Node
 ##                                        Reichweite (Dialog schließt, Meldung beim
 ##                                        erneuten Ansprechen). Beide geben Dialog,
 ##                                        Blickrichtung und Gesprächsliste aus („Probe:“)
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-quests
+##                                        Quests (#102) auf der Wolfswiese:
+##                                        Entwickler-Panel „Quests“ und Log beim
+##                                        Annehmen, bei Kills, mit vollem Inventar,
+##                                        bei der Abgabe und beim Sammeln.
+##                                        Dateien quest_<Breite>x<Höhe>_*.png
+##   --host --class warrior --ui-screenshots=<Ordner> --ui-screenshots-quests-probe
+##   --join <IP> --class mage --ui-screenshots=<Ordner> --ui-screenshots-quests-probe
+##                                        Zwei-Instanzen-Probe (#102): Der Client
+##                                        nimmt Wolfsplage an, der Host tötet
+##                                        Wölfe (erst ohne, dann mit eigener
+##                                        Quest), der Client gibt ab (voll, dann
+##                                        mit Platz) und sammelt. Beide geben den
+##                                        Stand aus („Probe:“), der Host auch den
+##                                        des Clients
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -266,6 +281,8 @@ const ARG_LOOT := "--ui-screenshots-beute"
 const ARG_LOOT_PROBE := "--ui-screenshots-beute-probe"
 const ARG_NPC := "--ui-screenshots-npc"
 const ARG_NPC_PROBE := "--ui-screenshots-npc-probe"
+const ARG_QUEST := "--ui-screenshots-quests"
+const ARG_QUEST_PROBE := "--ui-screenshots-quests-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -311,6 +328,8 @@ var _loot_tour := false
 var _loot_probe := false
 var _npc_tour := false
 var _npc_probe := false
+var _quest_tour := false
+var _quest_probe := false
 var _is_client := false
 
 
@@ -354,6 +373,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var loot_probe := false
 	var npc := false
 	var npc_probe := false
+	var quest := false
+	var quest_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -422,6 +443,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			npc = true
 		elif arg == ARG_NPC_PROBE:
 			npc_probe = true
+		elif arg == ARG_QUEST:
+			quest = true
+		elif arg == ARG_QUEST_PROBE:
+			quest_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -462,6 +487,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._loot_probe = loot_probe and (hud or join)
 	node._npc_tour = hud and npc
 	node._npc_probe = npc_probe and (hud or join)
+	node._quest_tour = hud and quest
+	node._quest_probe = quest_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -469,7 +496,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _npc_probe:
+	if _quest_probe:
+		if _is_client:
+			_run_quest_probe_client()
+		else:
+			_run_quest_probe_host()
+	elif _quest_tour:
+		_run_quest_tour()
+	elif _npc_probe:
 		if _is_client:
 			_run_npc_probe_client()
 		else:
@@ -4937,5 +4971,299 @@ func _run_npc_probe_client() -> void:
 	await _wait(0.3)
 	_npc_log("Client Rechtsklick aus 10 m", world, npc)
 	await _shot(_npc_name("client_5_ausser_reichweite"))
+	await _wait(3.0)
+	get_tree().quit()
+
+
+# --- Quests (#102) -----------------------------------------------------------------
+
+## Dateiname mit Fenstergröße: quest_1280x720_<label>.
+func _quest_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "quest_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Entwickler-Panel öffnen und zum Abschnitt „Quests“ blättern. Gibt die
+## Liste der Einträge des Abschnitts zurück (null, wenn es ihn nicht gibt).
+func _quest_panel() -> Container:
+	var panel := DevPanel.find_in(get_tree())
+	if panel == null:
+		return null
+	(panel.get_node(^"Panel") as Control).visible = true
+	var sections := panel.get_node(^"Panel/Rows/Scroll/Sections")
+	var children := sections.get_children()
+	for i in children.size():
+		var heading := children[i] as Label
+		if heading != null and heading.text == "Quests" and i + 1 < children.size():
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var scroll := panel.get_node(^"Panel/Rows/Scroll") as ScrollContainer
+			scroll.scroll_vertical = int(heading.position.y)
+			return children[i + 1] as Container
+	return null
+
+
+## Button im Abschnitt „Quests“ drücken (wie ein Klick).
+func _quest_press(box: Container, text: String) -> void:
+	for child in box.get_children():
+		var button := child as Button
+		if button != null and button.text == text:
+			print("Probe: Entwickler-Panel „%s“" % text)
+			button.pressed.emit()
+			return
+	print("Probe: Button „%s“ fehlt" % text)
+
+
+## Quest im Regler des Abschnitts wählen (Reihenfolge wie quests.csv).
+func _quest_select(box: Container, quest_id: StringName) -> void:
+	var index := 0
+	for row in Data.quests():
+		if StringName(row.id()) == quest_id:
+			break
+		index += 1
+	for child in box.get_children():
+		if child is HSlider:
+			(child as HSlider).value = index
+			return
+
+
+## Stand der eigenen Quests im Log („Probe:“); auf dem Host zusätzlich der
+## Stand aller Figuren, den nur er kennt, und auf dem Client, was die
+## Spielerliste über fremde Quests verrät (nichts).
+func _quest_log(label: String, world: Node) -> void:
+	var player: PlayerCharacter = world.get_local_player()
+	var quests := player.get_quests()
+	var lines: PackedStringArray = []
+	for id in quests.get_active_ids():
+		lines.append("%s [%s]" % [id, ", ".join(quests.get_goal_lines(id))])
+	var c := Network.get_local_character()
+	print("Probe: %s – Peer %d aktiv {%s}, abgeschlossen %s, gespeichert im Charakter %s" % [label,
+			Network.get_local_peer_id(), "; ".join(lines), quests.get_done_ids(), c.quests if c != null else {}])
+	if Network.is_host():
+		for other: PlayerCharacter in world.get_all_players():
+			if other != player:
+				print("Probe: %s – Host kennt Quests von Peer %d: %s" % [label, other.peer_id,
+						other.get_quests().get_state()])
+	else:
+		for info in Network.get_players():
+			if info.peer_id != Network.get_local_peer_id():
+				print("Probe: %s – Spielerliste zu Peer %d enthält Quests: %s" % [label, info.peer_id,
+						not info.quests.is_empty()])
+
+
+## Eigene Quest-Meldungen wie im Log auch in der Konsole ausgeben.
+func _quest_watch(player: PlayerCharacter) -> void:
+	var quests := player.get_quests()
+	quests.quest_accepted.connect(func(id: StringName) -> void:
+		print("Probe: Log „Quest angenommen: %s“" % QuestRules.quest_name(id)))
+	quests.quest_progress.connect(func(id: StringName, index: int, value: int, _needed: int) -> void:
+		print("Probe: Log „%s“" % QuestRules.goal_text(Data.quest_ziele(id)[index], value)))
+	quests.quest_completed.connect(func(id: StringName) -> void:
+		print("Probe: Log „Quest abgeschlossen: %s“" % QuestRules.quest_name(id)))
+	quests.rewards_received.connect(func(items: Array, money: int) -> void:
+		for line in GameWorld.quest_reward_messages(items, money):
+			print("Probe: Log „%s“" % line))
+	quests.request_failed.connect(func(message: String) -> void: print("Probe: Meldung „%s“" % message))
+	player.get_experience().experience_gained.connect(func(amount: int, source: StringName, source_name: String) -> void:
+		print("Probe: Erfahrung +%d (%s, %s)" % [amount, source, source_name]))
+
+
+## Bildschirmfoto-Tour (#102): Entwickler-Panel „Quests“ und Log-Meldungen
+## beim Annehmen, bei Kills, mit vollem Inventar, bei der Abgabe und beim
+## Sammeln.
+func _run_quest_tour() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	_quest_watch(player)
+	player.get_experience().request_dev("set_level", 3)
+	await _wait(0.5)
+	hud.get_level_up_banner().visible = false
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	await _bar_alive(players, 3.0)
+	_bar_mouse()
+	var box := await _quest_panel()
+	if box == null:
+		push_error("UiScreenshots: Abschnitt „Quests“ fehlt")
+		get_tree().quit(1)
+		return
+	# 1. Wolfsplage annehmen.
+	_quest_select(box, &"wolfsplage")
+	_quest_press(box, "Annehmen")
+	await _bar_alive(players, 1.0)
+	_quest_log("Tour angenommen", world)
+	await _shot(_quest_name("1_angenommen"))
+	# 2. Zwei Junge Wölfe töten: „Junge Wölfe: 1/6“, „2/6“.
+	for i in 2:
+		await _loot_kill(manager, player, &"wolf_jung", 3, center + Vector3(-0.6 + i, 0, 0.8))
+	await _bar_alive(players, 1.0)
+	_quest_log("Tour zwei Wölfe", world)
+	await _shot(_quest_name("2_fortschritt_kills"))
+	# 3. Ziele erfüllen, Abgabe mit vollem Inventar: „Inventar ist voll.“
+	_quest_press(box, "Kill-Ziele erfüllen")
+	var inventory: Inventory = world.get_local_inventory()
+	_loot_fill(inventory)
+	await _bar_alive(players, 0.5)
+	_quest_press(box, "Abgeben (erste Auswahlbelohnung)")
+	await _bar_alive(players, 0.4)
+	_quest_log("Tour Abgabe mit vollem Inventar", world)
+	await _shot(_quest_name("3_inventar_voll"))
+	# 4. Platz schaffen und abgeben: Belohnung, Geld, Erfahrung.
+	inventory.clear()
+	_quest_press(box, "Abgeben (erste Auswahlbelohnung)")
+	await _bar_alive(players, 1.2)
+	hud.get_level_up_banner().visible = false
+	_quest_log("Tour abgegeben", world)
+	await _shot(_quest_name("4_abgeschlossen"))
+	# 5. Zähne fürs Dorf: Zähne ins Inventar, Fortschritt, Abgabe.
+	_quest_select(box, &"zaehne_fuers_dorf")
+	_quest_press(box, "Annehmen")
+	await _bar_alive(players, 0.4)
+	inventory.add_item(&"wolfszahn", 2)
+	await _bar_alive(players, 0.4)
+	_quest_press(box, "Sammelgegenstände ins Inventar")
+	await _bar_alive(players, 0.6)
+	_quest_log("Tour Zähne gesammelt", world)
+	await _shot(_quest_name("5_sammeln"))
+	_quest_press(box, "Abgeben (erste Auswahlbelohnung)")
+	await _bar_alive(players, 1.2)
+	hud.get_level_up_banner().visible = false
+	_quest_log("Tour Zähne abgegeben", world)
+	# 6. Folgequest jetzt verfügbar (Vorgänger erledigt, Stufe 3).
+	_quest_select(box, &"spuren_im_gras")
+	await _bar_alive(players, 0.8)
+	_quest_log("Tour Folgequest", world)
+	await _shot(_quest_name("6_folgequest_verfuegbar"))
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#102), Host: wartet, bis der Client Wolfsplage
+## angenommen hat, tötet zwei Wölfe ohne eigene Quest (nur der Client zählt),
+## nimmt die Quest dann selbst an und tötet einen dritten (beide zählen).
+## Gibt den Stand aller Figuren aus, bis der Client fertig ist.
+func _run_quest_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	_quest_watch(player)
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(1.6, 0, -3.4), center + Vector3(1.6, 0, 4))
+	var players: Array = world.get_all_players()
+	var client: PlayerCharacter = null
+	for other: PlayerCharacter in players:
+		if other != player:
+			client = other
+	await _bar_alive(players, 3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	var box := await _quest_panel()
+	var start := Time.get_ticks_msec()
+	while client != null and is_instance_valid(client) and not client.get_quests().is_active(&"wolfsplage") \
+			and Time.get_ticks_msec() - start < 60000:
+		await _bar_alive(players, 0.2)
+	_quest_log("Host, Client hat angenommen", world)
+	for i in 2:
+		await _loot_kill(manager, player, &"wolf_jung", 3, center + Vector3(-0.6 + i, 0, 0.8))
+	await _bar_alive(players, 1.0)
+	_quest_log("Host hat zwei Wölfe getötet (ohne eigene Quest)", world)
+	await _shot(_quest_name("host_1_kills_ohne_quest"))
+	_quest_select(box, &"wolfsplage")
+	_quest_press(box, "Annehmen")
+	await _bar_alive(players, 0.5)
+	await _loot_kill(manager, player, &"wolf_jung", 3, center + Vector3(0.4, 0, -0.6))
+	await _bar_alive(players, 1.0)
+	_quest_log("Host dritter Wolf (beide mit Quest)", world)
+	await _shot(_quest_name("host_2_beide_zaehlen"))
+	# Warten, bis der Client beide Quests abgegeben oder die Sitzung verlassen hat.
+	start = Time.get_ticks_msec()
+	while client != null and is_instance_valid(client) and client.get_quests().get_done_ids().size() < 2 \
+			and Time.get_ticks_msec() - start < 90000:
+		await _bar_alive(players, 0.2)
+	await _bar_alive(players, 1.0)
+	_quest_log("Host, Client hat abgegeben", world)
+	await _shot(_quest_name("host_3_client_fertig"))
+	start = Time.get_ticks_msec()
+	while world.get_all_players().size() > 1 and Time.get_ticks_msec() - start < 30000:
+		await _bar_alive(players, 0.2)
+	_quest_log("Host, Client hat die Sitzung verlassen", world)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#102), Client: nimmt Wolfsplage über das
+## Entwickler-Panel an (Wunsch an den Host), wartet auf drei Kills des Hosts,
+## gibt mit vollem und dann mit leerem Inventar ab, sammelt und gibt Zähne
+## fürs Dorf ab.
+func _run_quest_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var hud: Hud = world.get_hud()
+	var player: PlayerCharacter = world.get_local_player()
+	_quest_watch(player)
+	var center := _ai_point(Vector3(0, 0, 12))
+	_ai_place(world, center + Vector3(-1.6, 0, -3.4), center + Vector3(-1.6, 0, 4))
+	await _wait(3.0)
+	hud.get_level_up_banner().visible = false
+	_bar_mouse()
+	var box := await _quest_panel()
+	if box == null:
+		push_error("UiScreenshots: Abschnitt „Quests“ fehlt")
+		get_tree().quit(1)
+		return
+	var quests := player.get_quests()
+	_quest_select(box, &"wolfsplage")
+	_quest_press(box, "Annehmen")
+	await _wait(1.0)
+	_quest_log("Client angenommen", world)
+	await _shot(_quest_name("client_1_angenommen"))
+	var start := Time.get_ticks_msec()
+	while quests.get_progress(&"wolfsplage", 0) < 3 and Time.get_ticks_msec() - start < 60000:
+		await get_tree().process_frame
+	await _wait(1.0)
+	_quest_log("Client nach Kills des Hosts", world)
+	await _shot(_quest_name("client_2_fortschritt_durch_host"))
+	_quest_press(box, "Kill-Ziele erfüllen")
+	var inventory: Inventory = world.get_local_inventory()
+	_loot_fill(inventory)
+	await _wait(0.6)
+	_quest_press(box, "Abgeben (erste Auswahlbelohnung)")
+	await _wait(0.8)
+	_quest_log("Client Abgabe mit vollem Inventar", world)
+	await _shot(_quest_name("client_3_inventar_voll"))
+	inventory.clear()
+	_quest_press(box, "Abgeben (erste Auswahlbelohnung)")
+	await _wait(1.5)
+	hud.get_level_up_banner().visible = false
+	_quest_log("Client abgegeben", world)
+	await _shot(_quest_name("client_4_abgeschlossen"))
+	_quest_select(box, &"zaehne_fuers_dorf")
+	_quest_press(box, "Annehmen")
+	await _wait(0.8)
+	_quest_press(box, "Sammelgegenstände ins Inventar")
+	await _wait(0.6)
+	_quest_press(box, "Abgeben (erste Auswahlbelohnung)")
+	await _wait(1.5)
+	hud.get_level_up_banner().visible = false
+	_quest_log("Client Zähne abgegeben", world)
+	await _shot(_quest_name("client_5_sammeln_abgegeben"))
 	await _wait(3.0)
 	get_tree().quit()

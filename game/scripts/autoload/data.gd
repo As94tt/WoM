@@ -10,6 +10,7 @@ extends Node
 ##   Data.faehigkeitswert("feuerball", "werte.radius")
 ##   Data.voelker() / Data.volk(&"human") – Völker als RaceData
 ##   Data.npc(&"dorfbewohnerin"), Data.npc_rollen(id), Data.npc_seiten(id) – NPCs (#28)
+##   Data.quest(&"wolfsplage"), Data.quest_ziele(id), Data.quests_von_geber(npc) – Quests (#102)
 ##
 ## Startparameter (ohne Spielstart, z. B. für Agenten und automatische Prüfungen):
 ##   --daten-pruefen   lädt und prüft alle Tabellen, gibt die Fehler aus und
@@ -373,6 +374,45 @@ func npc_rollen(id: StringName) -> Array[TableRow]:
 ## Tabellenreihenfolge (NpcConversation baut daraus die Seiten).
 func npc_seiten(id: StringName) -> Array[TableRow]:
 	return rows_where("npc_gespraeche", "npc", id)
+
+
+## Quest (#102) aus quests.csv oder null.
+func quest(id: StringName) -> TableRow:
+	return row("quests", id)
+
+
+## Alle Quests in Tabellenreihenfolge (#102).
+func quests() -> Array[TableRow]:
+	var result: Array[TableRow] = []
+	result.assign(rows("quests"))
+	return result
+
+
+## Ziele einer Quest (#102) aus quest_ziele.csv, sortiert nach reihenfolge.
+## Der gespeicherte Fortschritt (Zähler je Ziel) folgt dieser Reihenfolge.
+func quest_ziele(id: StringName) -> Array[TableRow]:
+	var result := rows_where("quest_ziele", "quest", id)
+	result.sort_custom(func(a: TableRow, b: TableRow) -> bool:
+		return int(a.get_value("reihenfolge", 0)) < int(b.get_value("reihenfolge", 0)))
+	return result
+
+
+## Quests, die dieser NPC vergibt (#102, Spalte geber), in Tabellenreihenfolge.
+func quests_von_geber(npc_id: StringName) -> Array[TableRow]:
+	return rows_where("quests", "geber", npc_id)
+
+
+## Quests, die bei diesem NPC abgegeben werden (#102): Spalte abgabe, leer =
+## beim Questgeber.
+func quests_zu_abgabe(npc_id: StringName) -> Array[TableRow]:
+	var result: Array[TableRow] = []
+	for r: TableRow in quests():
+		var target := str(r.get_value("abgabe", ""))
+		if target == "":
+			target = str(r.get_value("geber", ""))
+		if StringName(target) == npc_id:
+			result.append(r)
+	return result
 
 
 func klassenwachstum(klasse: StringName, stufe: int) -> TableRow:

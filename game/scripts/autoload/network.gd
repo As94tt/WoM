@@ -448,7 +448,8 @@ func _copy_players() -> Dictionary[int, NetPlayerInfo]:
 func _players_as_array() -> Array:
 	var list := []
 	for info in get_players():
-		list.append(info.to_dict())
+		# Ohne Quests (#102): die bekommt nur der Host.
+		list.append(info.to_dict(false))
 	return list
 
 
