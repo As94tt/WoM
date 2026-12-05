@@ -143,7 +143,8 @@ func test_daten() -> void:
 	check_equal(QuestRules.max_active(), 10, "quest_max_aktiv = 10")
 	check_equal(Data.quests_von_geber(NPC).size(), 3, "drei Quests bei der Dorfbewohnerin")
 	check_equal(Data.quests_zu_abgabe(NPC).size(), 2, "leere Abgabe = beim Questgeber")
-	check_equal(Data.quests_zu_abgabe(&"schmied").size(), 1, "Zähne fürs Dorf beim Schmied (#120)")
+	check_equal(Data.quests_zu_abgabe(&"schmied").size(), 2,
+			"Zähne fürs Dorf (#120) und Folgequest Felle für den Schmied (#103) beim Schmied")
 	check(Data.quests_von_geber(&"niemand").is_empty(), "unbekannter NPC: keine Quests")
 	var errors := Data.get_errors()
 	check(errors.filter(func(e: DataError) -> bool: return e.file.begins_with("quest")).is_empty(),

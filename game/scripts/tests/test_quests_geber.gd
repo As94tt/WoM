@@ -117,7 +117,11 @@ func test_rolle_und_daten() -> void:
 	check_equal(smith_roles.size(), 1, "Schmied: eine Rolle")
 	check_equal(str(smith_roles[0].get_value("rolle", "")), "questgeber", "Schmied: „questgeber“")
 	check_equal(str(Data.quest(COLLECT_QUEST).get_value("abgabe", "")), "schmied", "Zähne: Abgabe beim Schmied")
-	check(Data.quests_von_geber(SMITH).is_empty(), "Schmied vergibt nichts")
+	var smith_quests: PackedStringArray = []
+	for row: TableRow in Data.quests_von_geber(SMITH):
+		smith_quests.append(row.id())
+	check_equal(smith_quests, PackedStringArray(["felle_fuer_den_schmied"]),
+			"Schmied vergibt nur die Folgequest der Testkette (#103)")
 	var errors: PackedStringArray = []
 	for e in Data.get_errors():
 		errors.append(e.to_text())
@@ -245,7 +249,7 @@ func test_gesperrte_quests() -> void:
 	player.free()
 	# Alles abgeschlossen: weder Optionen noch Zeichen, auch beim Schmied.
 	player = _player("1", Vector3(2, 0, 0), 2, {"aktiv": {},
-			"abgeschlossen": ["wolfsplage", "zaehne_fuers_dorf", "spuren_im_gras"]})
+			"abgeschlossen": ["wolfsplage", "zaehne_fuers_dorf", "spuren_im_gras", "felle_fuer_den_schmied"]})
 	check(_quest_options(alma, player).is_empty() and _quest_options(parts[2], player).is_empty(),
 			"abgeschlossen: keine Optionen")
 	check_equal(alma.get_marker(player), NpcRole.MARKER_NONE, "abgeschlossen: kein Zeichen")
@@ -372,7 +376,10 @@ func test_geber_ungleich_abgabe() -> void:
 	check(quests.is_done(COLLECT_QUEST), "beim Schmied abgegeben")
 	check_equal(inventory.count_item(&"wolfszahn"), 1, "vier Zähne weg")
 	check_equal(inventory.count_item(&"umhang_wolle"), 1, "Belohnung")
-	check_equal(smith.get_marker(player), NpcRole.MARKER_NONE, "Schmied danach ohne Zeichen")
+	check_equal(smith.get_marker(player), NpcRole.MARKER_AVAILABLE,
+			"Schmied danach mit „!“: Folgequest Felle für den Schmied (#103)")
+	check_equal(_quest_options(smith, player), PackedStringArray(["Neue Quest: Felle für den Schmied"]),
+			"Folgequest beim Schmied angeboten")
 	dialog.free()
 	(parts[0] as Node).free()
 	player.free()
