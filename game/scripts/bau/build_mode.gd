@@ -74,6 +74,8 @@ const SAVE_REPORT_SECONDS := 10.0
 const NOTHING_TO_SAVE := "Nichts zu speichern."
 const SAVE_EDITOR_ONLY := "Nicht gespeichert: Speichern nur im Editor-Start."
 const EDITOR_RELOAD_HINT := "Falls die Szene im Godot-Editor offen ist: beim Zurückwechseln „Neu laden“ wählen, sonst überschreibt der Editor die Änderung."
+const LEAVE_TITLE := "Ungespeicherte Änderungen"
+const MESSAGE_DIALOG_SCENE := preload("res://scenes/ui/message_dialog.tscn")
 const EDIT_SETTINGS: BuildEditSettings = preload("res://data/world/build_edit.tres")
 const ENDED_BY_SESSION_MESSAGE := "Bau-Modus beendet: Eine Sitzung läuft."
 ## Startpose der Flugkamera, falls keine Kamera aktiv ist: 30 m hoch, Blick
@@ -113,6 +115,8 @@ var _redo_button: Button = null
 var _save_button: Button = null
 var _save_report: PackedStringArray = []
 var _save_report_until_msec := 0
+var _leave_dialog: MessageDialog = null
+var _leave_callback := Callable()
 
 
 ## Der Bau-Modus der aktuellen Szene oder null (Release-Build, keine Welt).
@@ -165,11 +169,21 @@ func _ready() -> void:
 	history.changed.connect(_update_history_buttons)
 	changes.changed.connect(_on_changes_changed)
 	_update_history_buttons()
+	# Rückfrage vor dem Verlassen: eigene Instanz in der BuildLayer, damit sie
+	# auch bei ausgeblendetem HUD und nach F12-Aus erscheint.
+	_leave_dialog = MESSAGE_DIALOG_SCENE.instantiate()
+	_leave_dialog.name = "LeaveDialog"
+	_layer.add_child(_leave_dialog)
+	_leave_dialog.confirmed.connect(_on_leave_save)
+	_leave_dialog.alternative.connect(_on_leave_discard)
+	_leave_dialog.cancelled.connect(func() -> void: _leave_callback = Callable())
 	_on_changes_changed()
 	Network.players_changed.connect(_on_players_changed)
 
 
 func _exit_tree() -> void:
+	# Fenster schließen wieder ohne Rückfrage (die Welt ist weg).
+	get_tree().auto_accept_quit = true
 	# Welt wird verlassen (Hauptmenü, Spiel beenden): Pause nicht mitnehmen.
 	if _active:
 		_active = false
@@ -329,6 +343,9 @@ func select_tool(tool_id: StringName) -> void:
 # --- Eingabe und Ablauf ----------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Offene Rückfrage: Tasten gehören dem Dialog.
+	if _leave_dialog != null and _leave_dialog.visible:
+		return
 	if event.is_action_pressed(TOGGLE_ACTION) and not event.is_echo():
 		toggle()
 		get_viewport().set_input_as_handled()
@@ -638,6 +655,9 @@ func _update_history_buttons() -> void:
 func _on_changes_changed() -> void:
 	if _save_button != null:
 		_save_button.disabled = not changes.has_dirty()
+	# Fenster schließen nur mit Rückfrage, solange etwas ungespeichert ist.
+	if is_inside_tree():
+		get_tree().auto_accept_quit = not changes.has_dirty()
 
 
 func _cancel_tool_drag() -> void:
@@ -714,3 +734,62 @@ func save() -> Dictionary:
 ## Zeilen des letzten Speicherns, solange sie im Infofeld stehen.
 func get_save_report() -> PackedStringArray:
 	return _save_report if Time.get_ticks_msec() < _save_report_until_msec else PackedStringArray()
+
+
+# --- Rückfrage vor dem Verlassen (#132) ----------------------------------------------
+
+func get_leave_dialog() -> MessageDialog:
+	return _leave_dialog
+
+
+## Vor dem Verlassen der Welt (Spielmenü, Fenster schließen): ohne
+## ungespeicherte Änderungen gleich on_done aufrufen (true), sonst die
+## Rückfrage „Speichern / Verwerfen / Abbrechen“ öffnen (false). Speichern
+## ruft on_done nur bei Erfolg auf, Verwerfen immer, Abbrechen nie.
+func confirm_leave(on_done: Callable) -> bool:
+	if not changes.has_dirty():
+		on_done.call()
+		return true
+	_leave_callback = on_done
+	_leave_dialog.open(LEAVE_TITLE, leave_question(), "Speichern", "Abbrechen", "Verwerfen")
+	return false
+
+
+## Text der Rückfrage, z. B. „Ungespeicherte Änderungen in 2 Gebieten
+## (3 Objekte): Wolfswiese, Startdorf.“
+func leave_question() -> String:
+	var names: PackedStringArray = []
+	for zone_path in changes.get_dirty_zones():
+		names.append(_zone_display_name(zone_path))
+	var count := changes.dirty_node_count()
+	return "Ungespeicherte Änderungen in %d %s (%d %s): %s." % [names.size(),
+			"Gebiet" if names.size() == 1 else "Gebieten", count, "Objekt" if count == 1 else "Objekte",
+			", ".join(names)]
+
+
+func _on_leave_save() -> void:
+	if save()["ok"]:
+		_finish_leave()
+	else:
+		# Spiel bleibt offen; der Grund steht oben in der Mitte.
+		_leave_callback = Callable()
+
+
+func _on_leave_discard() -> void:
+	changes.clear()
+	_finish_leave()
+
+
+func _finish_leave() -> void:
+	var callback := _leave_callback
+	_leave_callback = Callable()
+	if callback.is_valid():
+		callback.call()
+
+
+func _notification(what: int) -> void:
+	# Fenster schließen (X, Alt+F4): auto_accept_quit ist bei Ungespeichertem
+	# aus; erst fragen, dann selbst beenden.
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_inside_tree() and changes.has_dirty() \
+			and _leave_dialog != null and not _leave_dialog.visible:
+		confirm_leave(func() -> void: get_tree().quit())

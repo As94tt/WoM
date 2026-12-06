@@ -294,3 +294,130 @@ func test_strg_s_speichert_und_sperrt_zurueck() -> void:
 	mode.free()
 	tree.paused = false
 	_check_real_files_unchanged()
+
+
+# --- Rückfrage vor dem Verlassen ------------------------------------------------
+
+func _press(button: Button) -> void:
+	button.pressed.emit()
+
+
+func test_dialog_mit_drei_buttons() -> void:
+	var dialog: MessageDialog = BuildMode.MESSAGE_DIALOG_SCENE.instantiate()
+	tree.root.add_child(dialog)
+	var got: Array[String] = []
+	dialog.confirmed.connect(func() -> void: got.append("bestätigt"))
+	dialog.alternative.connect(func() -> void: got.append("alternative"))
+	dialog.cancelled.connect(func() -> void: got.append("abgebrochen"))
+	dialog.open("Titel", "Text", "Speichern", "Abbrechen", "Verwerfen")
+	var confirm := dialog.get_node(^"%ConfirmButton") as Button
+	var alternative := dialog.get_node(^"%AlternativeButton") as Button
+	var cancel := dialog.get_node(^"%CancelButton") as Button
+	check(alternative.visible and cancel.visible and confirm.visible, "drei Buttons sichtbar")
+	check_equal([confirm.get_index(), alternative.get_index(), cancel.get_index()], [0, 1, 2],
+			"Reihenfolge Speichern / Verwerfen / Abbrechen")
+	_press(alternative)
+	check(not dialog.visible and got == ["alternative"], "dritter Button: Signal alternative")
+	dialog.open("Titel", "Text", "OK", "Abbrechen")
+	check(not alternative.visible, "ohne alternative_text nur zwei Buttons")
+	check(cancel.get_index() < confirm.get_index(), "zwei Buttons wie bisher: Abbrechen links")
+	var esc := InputEventAction.new()
+	esc.action = &"ui_cancel"
+	esc.pressed = true
+	dialog._unhandled_input(esc)
+	check(got == ["alternative", "abgebrochen"], "Esc = Abbrechen")
+	dialog.free()
+
+
+func test_rueckfrage_beim_verlassen() -> void:
+	var copy := _copy("verlassen")
+	var mode := _make_mode(copy)
+	var calls: Array[int] = [0]
+	var on_done := func() -> void: calls[0] += 1
+	check(mode.confirm_leave(on_done), "ohne Änderungen: gleich weiter")
+	check_equal(calls[0], 1, "Rückruf sofort")
+	check(tree.auto_accept_quit, "Fenster schließen ohne Rückfrage")
+	mode.changes.note_base(SOURCE, "Placeholders/Spawn2", BuildChanges.make_value(-70, -55, 0))
+	mode.changes.set_value(SOURCE, "Placeholders/Spawn2", BuildChanges.make_value(-67, -55, 0))
+	check(not tree.auto_accept_quit, "ungespeichert: Fenster schließen nur mit Rückfrage")
+	var dialog := mode.get_leave_dialog()
+	# Abbrechen: bleibt, nichts passiert.
+	check(not mode.confirm_leave(on_done), "mit Änderungen: Rückfrage")
+	check(dialog.visible, "Dialog offen")
+	check_equal(String((dialog.get_node(^"%MessageLabel") as Label).text),
+			"Ungespeicherte Änderungen in 1 Gebiet (1 Objekt): wolfswiese.", "Text der Rückfrage")
+	_press(dialog.get_node(^"%CancelButton"))
+	check_equal(calls[0], 1, "Abbrechen: kein Rückruf")
+	check(mode.changes.has_dirty(), "Abbrechen: weiter ungespeichert")
+	# Speichern schlägt fehl (veraltete Datei): Spiel bleibt offen.
+	var original := FileAccess.get_file_as_string(copy)
+	var f := FileAccess.open(copy, FileAccess.WRITE)
+	f.store_string(original.replace("Vector3(-70, 0, -55)", "Vector3(-20, 0, -55)"))
+	f.close()
+	mode.confirm_leave(on_done)
+	_press(dialog.get_node(^"%ConfirmButton"))
+	check_equal(calls[0], 1, "Speichern fehlgeschlagen: kein Rückruf")
+	check(mode.changes.has_dirty(), "Speichern fehlgeschlagen: weiter ungespeichert")
+	# Speichern klappt: Datei geschrieben, dann weiter.
+	f = FileAccess.open(copy, FileAccess.WRITE)
+	f.store_string(original)
+	f.close()
+	mode.confirm_leave(on_done)
+	_press(dialog.get_node(^"%ConfirmButton"))
+	check_equal(calls[0], 2, "Speichern: Rückruf")
+	check(FileAccess.get_file_as_string(copy).contains("Vector3(-67, 0, -55)"), "Speichern: Datei geschrieben")
+	check(tree.auto_accept_quit, "gespeichert: Fenster schließen wieder ohne Rückfrage")
+	# Verwerfen: weiter ohne Schreiben.
+	mode.changes.set_value(SOURCE, "Placeholders/Spawn2", BuildChanges.make_value(-60, -55, 0))
+	mode.confirm_leave(on_done)
+	_press(dialog.get_node(^"%AlternativeButton"))
+	check_equal(calls[0], 3, "Verwerfen: Rückruf")
+	check(not mode.changes.has_dirty(), "Verwerfen: nichts mehr ungespeichert")
+	check(FileAccess.get_file_as_string(copy).contains("Vector3(-67, 0, -55)"), "Verwerfen: Datei unverändert")
+	mode.free()
+	check(tree.auto_accept_quit, "nach dem Entfernen wieder Standard")
+	_check_real_files_unchanged()
+
+
+func test_fenster_schliessen_und_esc() -> void:
+	var copy := _copy("fenster")
+	var mode := _make_mode(copy)
+	check(mode.start(), "Bau-Modus an")
+	mode.changes.note_base(SOURCE, "Placeholders/Spawn2", BuildChanges.make_value(-70, -55, 0))
+	mode.changes.set_value(SOURCE, "Placeholders/Spawn2", BuildChanges.make_value(-66, -55, 0))
+	mode.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var dialog := mode.get_leave_dialog()
+	check(dialog.visible, "Fenster schließen: Rückfrage")
+	# Esc gehört dem Dialog, der Bau-Modus bleibt an.
+	var esc := InputEventAction.new()
+	esc.action = BuildMode.CANCEL_ACTION
+	esc.pressed = true
+	mode._unhandled_input(esc)
+	check(mode.is_active(), "Esc bei offener Rückfrage beendet den Bau-Modus nicht")
+	dialog._unhandled_input(esc)
+	check(not dialog.visible, "Esc schließt die Rückfrage (Abbrechen)")
+	check(mode.changes.has_dirty(), "weiter ungespeichert")
+	mode.stop()
+	mode.free()
+	tree.paused = false
+
+
+func test_spielmenue_fragt_zuerst() -> void:
+	var copy := _copy("menue")
+	var mode := _make_mode(copy)
+	var menu: GameMenu = load("res://scenes/ui/hud/game_menu.tscn").instantiate()
+	tree.root.add_child(menu)
+	menu.open()
+	mode.changes.note_base(SOURCE, "Placeholders/Spawn2", BuildChanges.make_value(-70, -55, 0))
+	mode.changes.set_value(SOURCE, "Placeholders/Spawn2", BuildChanges.make_value(-65, -55, 0))
+	var scene_before := tree.current_scene
+	menu._on_character_select_pressed()
+	check(mode.get_leave_dialog().visible, "Zur Charakterauswahl: Rückfrage des Bau-Modus")
+	_press(mode.get_leave_dialog().get_node(^"%CancelButton"))
+	check(menu.visible and tree.current_scene == scene_before, "Abbrechen: Menü bleibt, kein Szenenwechsel")
+	menu._on_quit_pressed()
+	check(mode.get_leave_dialog().visible, "Spiel beenden: Rückfrage des Bau-Modus")
+	_press(mode.get_leave_dialog().get_node(^"%CancelButton"))
+	check(mode.changes.has_dirty(), "weiter ungespeichert")
+	menu.free()
+	mode.free()
