@@ -711,11 +711,11 @@ func save() -> Dictionary:
 				report["saved"] += 1
 				var count: int = result["count"]
 				lines.append("Gespeichert: %s (%d %s)" % [shown, count, "Objekt" if count == 1 else "Objekte"])
+				if result["editor_open"]:
+					lines.append("Achtung: %s ist im Godot-Editor offen (laut Editor-Layout)." % shown)
 			else:
 				report["ok"] = false
 				lines.append("Nicht gespeichert: %s: %s" % [shown, result["error"]])
-			if result["editor_open"]:
-				lines.append("Achtung: %s ist im Godot-Editor offen (laut Editor-Layout)." % shown)
 		if report["saved"] > 0:
 			lines.append(EDITOR_RELOAD_HINT)
 	report["lines"] = lines
