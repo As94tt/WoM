@@ -29,6 +29,12 @@ const SCRIPTS := [
 	"res://scripts/bau/build_mode.gd",
 	"res://scripts/bau/build_camera.gd",
 	"res://scripts/bau/build_tool.gd",
+	"res://scripts/bau/build_changes.gd",
+	"res://scripts/bau/build_history.gd",
+	"res://scripts/bau/build_selection.gd",
+	"res://scripts/bau/build_overlay.gd",
+	"res://scripts/bau/build_select_tool.gd",
+	"res://scripts/bau/build_edit_settings.gd",
 ]
 
 

@@ -23,6 +23,18 @@ extends Node
 ## oder Speichern kommen über get_toolbar().add_action_button dazu;
 ## active_changed meldet Ein/Aus. Rein lokal, kein RPC, keine
 ## Synchronisierung.
+##
+## Seit W1b (#131) besitzt BuildMode außerdem
+## - die Auswahl (select_node, get_selected, selection_changed) mit Umriss und
+##   den Markierungen unsichtbarer Punkte (BuildOverlay),
+## - den Verlauf (history: BuildHistory, Strg+Z / Strg+Y und Buttons), der
+##   nach dem Ausschalten bis zum Verlassen der Welt erhalten bleibt,
+## - die ungespeicherten Änderungen (changes: BuildChanges, Grundlage für
+##   W1c/#132).
+## Bewegt wird über preview_value (ohne Verlauf, z. B. beim Ziehen) und
+## commit_value (ein Schritt im Verlauf). Esc bietet dem aktiven Werkzeug
+## zuerst handle_cancel an (Ziehen abbrechen, Auswahl aufheben), erst danach
+## beendet es den Bau-Modus; F12 und „Zurück ins Spiel“ beenden sofort.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -32,6 +44,8 @@ signal message_shown(message: String)
 signal availability_changed
 signal tool_registered(tool: BuildTool)
 signal active_tool_changed(tool: BuildTool)
+## Auswahl geändert (null = keine).
+signal selection_changed(node: Node3D)
 
 const TOGGLE_ACTION := &"toggle_build_mode"
 ## Esc beendet den Bau-Modus (das Spielmenü öffnet dort nicht).
@@ -41,6 +55,9 @@ const TOOLBAR_SCENE := preload("res://scenes/ui/build/build_toolbar.tscn")
 ## Ebene der Werkzeugleiste, über dem HUD (HudLayer = 1).
 const CANVAS_LAYER := 10
 const BLOCKED_MESSAGE := "Bau-Modus nur allein im Editor-Start."
+const UNDO_ACTION := &"build_undo"
+const REDO_ACTION := &"build_redo"
+const EDIT_SETTINGS: BuildEditSettings = preload("res://data/world/build_edit.tres")
 const ENDED_BY_SESSION_MESSAGE := "Bau-Modus beendet: Eine Sitzung läuft."
 ## Startpose der Flugkamera, falls keine Kamera aktiv ist: 30 m hoch, Blick
 ## schräg nach unten.
@@ -60,6 +77,19 @@ var _layer: CanvasLayer = null
 var _toolbar: BuildToolbar = null
 var _tools: Array[BuildTool] = []
 var _active_tool: BuildTool = null
+
+## Schrittweiten, Farben der Markierungen (Daten).
+var settings: BuildEditSettings = EDIT_SETTINGS
+## Verlauf (Rückgängig/Wiederholen), bleibt bis zum Verlassen der Welt.
+var history := BuildHistory.new()
+## Ungespeicherte Änderungen je Gebiet (für W1c/#132).
+var changes := BuildChanges.new()
+
+var _overlay: BuildOverlay = null
+var _selected: Node3D = null
+var _selectable: Array[Node3D] = []
+var _undo_button: Button = null
+var _redo_button: Button = null
 
 
 ## Der Bau-Modus der aktuellen Szene oder null (Release-Build, keine Welt).
@@ -102,6 +132,14 @@ func _ready() -> void:
 	_toolbar.visible = false
 	_toolbar.close_requested.connect(stop)
 	_toolbar.tool_selected.connect(select_tool)
+	_overlay = BuildOverlay.new()
+	_overlay.settings = settings
+	_overlay.visible = false
+	add_child(_overlay)
+	_undo_button = _toolbar.add_action_button(_command_text("Rückgängig", UNDO_ACTION), undo)
+	_redo_button = _toolbar.add_action_button(_command_text("Wiederholen", REDO_ACTION), redo)
+	history.changed.connect(_update_history_buttons)
+	_update_history_buttons()
 	Network.players_changed.connect(_on_players_changed)
 
 
@@ -176,6 +214,9 @@ func start() -> bool:
 	get_tree().paused = true
 	_toolbar.visible = true
 	_active = true
+	_selectable = BuildSelection.collect(get_tree())
+	_overlay.show_markers(_selectable)
+	_overlay.visible = true
 	if _active_tool != null:
 		_active_tool.activate()
 	_update_info()
@@ -188,9 +229,13 @@ func start() -> bool:
 func stop(message := "") -> void:
 	if not _active:
 		return
-	_active = false
 	if _active_tool != null:
 		_active_tool.deactivate()
+	select_node(null)
+	_active = false
+	_overlay.clear_markers()
+	_overlay.visible = false
+	_selectable.clear()
 	_camera.stop()
 	_camera.current = false
 	if is_instance_valid(_previous_camera) and _previous_camera.is_inside_tree():
@@ -200,6 +245,8 @@ func stop(message := "") -> void:
 	_toolbar.visible = false
 	_set_hud_visible(true)
 	active_changed.emit(false)
+	if message == "" and changes.has_dirty():
+		message = unsaved_message()
 	if message != "":
 		_show_message(message)
 
@@ -263,7 +310,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _active:
 		return
 	if event.is_action_pressed(CANCEL_ACTION) and not event.is_echo():
-		stop()
+		if _active_tool == null or not _active_tool.handle_cancel():
+			stop()
+		get_viewport().set_input_as_handled()
+		return
+	# Strg+Umschalt+Z passt auch auf „Strg+Z“ (Zusatztasten); daher genau prüfen.
+	if event.is_action_pressed(REDO_ACTION, true, true):
+		redo()
+		_camera.block_actions_for(event)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed(UNDO_ACTION, true, true):
+		undo()
+		_camera.block_actions_for(event)
 		get_viewport().set_input_as_handled()
 		return
 	if _active_tool != null and _active_tool.handle_input(event):
@@ -298,6 +357,10 @@ func info_text() -> String:
 	if _active_tool != null:
 		var tool_info := _active_tool.get_info_text()
 		lines.append("Werkzeug: %s%s" % [_active_tool.title, " · " + tool_info if tool_info != "" else ""])
+	if is_instance_valid(_selected):
+		lines.append_array(BuildSelection.describe(_selected))
+	if changes.has_dirty():
+		lines.append(unsaved_text())
 	return "\n".join(lines)
 
 
@@ -332,3 +395,226 @@ func _release_game_input() -> void:
 func _set_hud_visible(on: bool) -> void:
 	if _world != null and _world.has_method(&"set_hud_visible"):
 		_world.set_hud_visible(on)
+
+
+# --- Auswahl (#131) --------------------------------------------------------------
+
+func get_selected() -> Node3D:
+	return _selected if is_instance_valid(_selected) else null
+
+
+## node auswählen (null oder nicht auswählbar = Auswahl aufheben).
+func select_node(node: Node3D) -> void:
+	if node != null and not BuildSelection.is_selectable(node):
+		node = null
+	if node == get_selected():
+		return
+	_selected = node
+	_overlay.set_selected(node)
+	selection_changed.emit(node)
+	_update_info()
+
+
+func clear_selection() -> void:
+	select_node(null)
+
+
+func get_overlay() -> BuildOverlay:
+	return _overlay
+
+
+## Auswählbare Knoten (beim Einschalten gesammelt, sonst neu).
+func get_selectable_nodes() -> Array[Node3D]:
+	return _selectable if _active else BuildSelection.collect(get_tree())
+
+
+## Objekt unter dem Bildschirmpunkt oder null.
+func pick_at(screen_position: Vector2) -> Node3D:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return null
+	return BuildSelection.pick(get_selectable_nodes(), camera.project_ray_origin(screen_position),
+			camera.project_ray_normal(screen_position), settings)
+
+
+## Wo der Strahl durch den Bildschirmpunkt die Hüllbox von node trifft
+## (sonst die Position des Knotens).
+func ray_hit_box(screen_position: Vector2, node: Node3D) -> Vector3:
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		var hit: Variant = BuildSelection.pick_box(node, settings).intersects_ray(
+				camera.project_ray_origin(screen_position), camera.project_ray_normal(screen_position))
+		if hit != null:
+			return hit
+	return node.global_position
+
+
+## Schnittpunkt des Strahls mit der waagerechten Ebene auf height oder null.
+func ray_on_plane(screen_position: Vector2, height: float) -> Variant:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return null
+	return Plane(Vector3.UP, height).intersects_ray(camera.project_ray_origin(screen_position),
+			camera.project_ray_normal(screen_position))
+
+
+# --- Bewegen (#131) ----------------------------------------------------------------
+
+## Wert sofort setzen, ohne Verlaufseintrag (Vorschau beim Ziehen, Abbruch).
+func preview_value(node: Node3D, value: Dictionary) -> void:
+	BuildSelection.apply_value(node, value)
+	_update_info()
+
+
+## Änderung von before nach after als Schritt im Verlauf (setzt after).
+## merge: Tastenfolgen auf dasselbe Objekt zusammenfassen (< 1 s).
+func commit_value(node: Node3D, before: Dictionary, after: Dictionary, merge := false) -> void:
+	if not BuildSelection.is_selectable(node):
+		return
+	if BuildChanges.values_equal(before, after):
+		BuildSelection.apply_value(node, before)
+		return
+	var zone_path := BuildSelection.zone_path_of(node)
+	var node_path := BuildSelection.node_path_of(node)
+	changes.note_base(zone_path, node_path, before)
+	history.add_step("%s bewegen" % node.name, apply_transform_value.bind(zone_path, node_path, after),
+			apply_transform_value.bind(zone_path, node_path, before),
+			"%s|%s" % [zone_path, node_path] if merge else "")
+
+
+## Ausgewähltes Objekt um einen Schritt verschieben; direction relativ zur
+## Kamera (x rechts, y vorwärts), gerastet auf die nächste Weltachse. Ein
+## Schritt über die Gebietsgrenze hinaus wird ignoriert (false).
+func nudge_selected(direction: Vector2) -> bool:
+	var node := get_selected()
+	if node == null or direction == Vector2.ZERO:
+		return false
+	var forward := camera_forward_axis()
+	var right := Vector2(-forward.y, forward.x)
+	var delta := (right * direction.x + forward * direction.y) * settings.nudge_step
+	var target := Vector2(node.global_position.x, node.global_position.z) + delta
+	var zone := BuildSelection.zone_of(node)
+	if zone != null and not _rect_contains(zone.get_rect(), target):
+		return false
+	commit_value(node, BuildSelection.get_value(node), BuildSelection.value_at_world(node, target), true)
+	return true
+
+
+## Ausgewähltes Objekt um steps Drehschritte drehen (positiv = nach rechts,
+## im Uhrzeigersinn von oben gesehen), relativ zur vorhandenen Drehung.
+func rotate_selected(steps: int) -> bool:
+	var node := get_selected()
+	if node == null or steps == 0:
+		return false
+	var before := BuildSelection.get_value(node)
+	var after := before.duplicate()
+	after["yaw"] = wrapf(float(before["yaw"]) - steps * deg_to_rad(settings.rotate_step_deg), -PI, PI)
+	commit_value(node, before, after, true)
+	return true
+
+
+## Blickrichtung der aktiven Kamera, auf die nächste Weltachse gerastet
+## (Welt-XZ, z. B. (0, −1) = Blick nach −Z).
+func camera_forward_axis() -> Vector2:
+	var camera := get_viewport().get_camera_3d()
+	var forward := -camera.global_basis.z if camera != null else Vector3.FORWARD
+	if absf(forward.x) > absf(forward.z):
+		return Vector2(signf(forward.x), 0.0)
+	return Vector2(0.0, 1.0 if forward.z > 0.0 else -1.0)
+
+
+## Verlaufsschritt anwenden (auch bei Rückgängig/Wiederholen): Knoten über
+## Gebiets-Szene und Knotenpfad suchen, Wert setzen, als ungespeichert
+## merken und auswählen (die Kamera bleibt, wo sie ist).
+func apply_transform_value(zone_path: String, node_path: String, value: Dictionary) -> void:
+	var node := find_zone_node(zone_path, node_path)
+	if node == null:
+		push_warning("BuildMode: Knoten %s in %s nicht gefunden." % [node_path, zone_path])
+		return
+	changes.note_base(zone_path, node_path, BuildSelection.get_value(node))
+	BuildSelection.apply_value(node, value)
+	changes.set_value(zone_path, node_path, value)
+	if _active:
+		select_node(node)
+	_update_info()
+
+
+## Knoten über Gebiets-Szene und Knotenpfad oder null.
+func find_zone_node(zone_path: String, node_path: String) -> Node3D:
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.scene_file_path == zone_path:
+			return zone.get_node_or_null(NodePath(node_path)) as Node3D
+	return null
+
+
+# --- Verlauf (#131) ----------------------------------------------------------------
+
+## Rückgängig (nur im Bau-Modus).
+func undo() -> bool:
+	if not _active:
+		return false
+	_cancel_tool_drag()
+	return history.undo()
+
+
+## Wiederholen (nur im Bau-Modus).
+func redo() -> bool:
+	if not _active:
+		return false
+	_cancel_tool_drag()
+	return history.redo()
+
+
+func get_undo_button() -> Button:
+	return _undo_button
+
+
+func get_redo_button() -> Button:
+	return _redo_button
+
+
+## Zeile fürs Infofeld, z. B. „Ungespeichert: Wolfswiese, Startdorf (3 Objekte)“.
+func unsaved_text() -> String:
+	var names: PackedStringArray = []
+	for zone_path in changes.get_dirty_zones():
+		names.append(_zone_display_name(zone_path))
+	var count := changes.dirty_node_count()
+	return "Ungespeichert: %s (%d %s)" % [", ".join(names), count, "Objekt" if count == 1 else "Objekte"]
+
+
+## Hinweis beim Ausschalten, z. B. „Ungespeichert: 2 Gebiete“.
+func unsaved_message() -> String:
+	var count := changes.get_dirty_zones().size()
+	return "Ungespeichert: %d %s" % [count, "Gebiet" if count == 1 else "Gebiete"]
+
+
+func _zone_display_name(zone_path: String) -> String:
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.scene_file_path == zone_path:
+			return (zone as WorldZone).get_display_name()
+	return zone_path.get_file().get_basename()
+
+
+func _update_history_buttons() -> void:
+	if _undo_button != null:
+		_undo_button.disabled = not history.can_undo()
+	if _redo_button != null:
+		_redo_button.disabled = not history.can_redo()
+
+
+func _cancel_tool_drag() -> void:
+	if _active_tool is BuildSelectTool:
+		(_active_tool as BuildSelectTool).cancel_drag()
+
+
+## Beschriftung mit Tastenkürzel, z. B. „Rückgängig (Strg+Z)“.
+static func _command_text(text: String, action: StringName) -> String:
+	var key := InputLabels.shortcut_for_action(action)
+	return "%s (%s)" % [text, key] if key != "" else text
+
+
+## Wie Rect2.has_point, aber mit Rand (geklemmte Objekte stehen genau darauf).
+static func _rect_contains(rect: Rect2, point: Vector2) -> bool:
+	const EPS := 0.0001
+	return point.x >= rect.position.x - EPS and point.x <= rect.end.x + EPS \
+			and point.y >= rect.position.y - EPS and point.y <= rect.end.y + EPS

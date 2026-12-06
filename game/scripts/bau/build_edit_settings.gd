@@ -1,0 +1,26 @@
+class_name BuildEditSettings
+extends Resource
+## Einstellungen fürs Auswählen, Verschieben und Drehen im Bau-Modus
+## (Ticket #131) als Daten. Der Standardsatz liegt in
+## res://data/world/build_edit.tres. Die Farben sind neutrale
+## Graubox-Platzhalter der Spielwelt (Entwicklungs-Sichtebene 2), keine
+## UI-Farben.
+
+## Schrittweite der Pfeiltasten in Metern.
+@export var nudge_step: float = 0.5
+## Drehschritt der Tasten R / Umschalt+R in Grad.
+@export var rotate_step_deg: float = 15.0
+## Ab dieser Mausbewegung (Pixel) ist ein Klick ein Ziehen.
+@export var drag_threshold_px: float = 4.0
+## Umriss um das ausgewählte Objekt.
+@export var highlight_color: Color = Color(1, 1, 1, 1)
+## Zusätzlicher Rand des Umrisses um die Hüllbox, in Metern.
+@export var highlight_margin: float = 0.15
+## Markierung unsichtbarer Punkte (Teleport, Start, Wiedereinstieg, NPC).
+@export var marker_color: Color = Color(0.75, 0.75, 0.75, 1)
+## Kantenlänge des Markierungswürfels in Metern.
+@export var marker_size: float = 0.6
+## Länge des Blickrichtungspfeils ab Würfelmitte, in Metern.
+@export var marker_arrow_length: float = 1.2
+## Höhe der Namensbeschriftung über dem Würfel, in Metern.
+@export var marker_label_height: float = 1.0

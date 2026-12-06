@@ -36,6 +36,12 @@ func handle_input(_event: InputEvent) -> bool:
 	return false
 
 
+## Esc im Bau-Modus: zuerst darf das Werkzeug abbrechen (z. B. Ziehen,
+## Auswahl aufheben). true = verbraucht, sonst beendet Esc den Bau-Modus.
+func handle_cancel() -> bool:
+	return false
+
+
 ## Zusätzliche Zeile fürs Infofeld (z. B. die Auswahl); "" = keine.
 func get_info_text() -> String:
 	return ""

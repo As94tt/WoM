@@ -363,7 +363,11 @@ extends Node
 ##                                        die Instanz die Sitzung (offline) und
 ##                                        schaltet ein: Werkzeugleiste mit pausierter
 ##                                        Welt, Flugkamera an anderer Stelle (schräg
-##                                        über dem Dorf), zurück im Spiel mit der
+##                                        über dem Dorf); seit #131 Haus im Dorf
+##                                        ausgewählt (Umriss, Infofeld), gezogen,
+##                                        verschoben und gedreht, Markierungen der
+##                                        unsichtbaren Punkte, Zustand nach
+##                                        Rückgängig; zurück im Spiel mit der
 ##                                        Spielerkamera. Dateien bau_<Breite>x<Höhe>_*.png
 ##   --host --ui-screenshots=<Ordner> --ui-screenshots-bau-probe
 ##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-bau-probe
@@ -7814,14 +7818,84 @@ func _run_build_tour() -> void:
 	await _wait(0.6)
 	_build_log("Tour Flugkamera", world, mode)
 	await _shot(_build_name("03_flugkamera_andere_stelle"))
-	# 4. F12: zurück im Spiel, Spielerkamera, Figur unverändert.
+	# 4.–7. Auswahl, Verschieben, Drehen, Markierungen, Rückgängig (#131).
+	await _build_edit_shots(mode)
+	# 8. F12: zurück im Spiel, Spielerkamera, Figur unverändert.
 	Input.parse_input_event(f12)
 	await _bar_alive(players, 0.8)
 	_build_log("Tour zurück im Spiel", world, mode)
 	print("Probe: Spielerkamera wieder aktiv %s, Figur bewegt %.2f m" % [
 			get_viewport().get_camera_3d() == player_camera, player.global_position.distance_to(start_position)])
-	await _shot(_build_name("04_zurueck_im_spiel"))
+	await _shot(_build_name("08_zurueck_im_spiel"))
 	get_tree().quit()
+
+
+## Flugkamera auf at richten, von at + offset aus.
+func _build_look(mode: BuildMode, at: Vector3, offset: Vector3) -> void:
+	var from := at + offset
+	var dir := at - from
+	mode.get_camera().set_pose(from, atan2(-dir.x, -dir.z), atan2(dir.y, Vector2(dir.x, dir.z).length()))
+
+
+## Stand der Auswahl im Log („Probe:“).
+func _build_edit_log(label: String, mode: BuildMode) -> void:
+	var node := mode.get_selected()
+	print("Probe: %s – Auswahl %s, Wert %s, Verlauf %d (Rückgängig %s, Wiederholen %s), Ungespeichert %s, Markierungen %d" % [
+			label, BuildSelection.node_path_of(node) if node != null else "–",
+			BuildSelection.get_value(node) if node != null else {}, mode.history.undo_count(),
+			not mode.get_undo_button().disabled, not mode.get_redo_button().disabled,
+			mode.changes.get_dirty_zones(), mode.get_overlay().get_marker_count()])
+
+
+## Bildschirmfotos zu #131 im Startdorf: Auswahl mit Infofeld, verschoben
+## und gedreht, Markierungen unsichtbarer Punkte, Zustand nach Rückgängig.
+func _build_edit_shots(mode: BuildMode) -> void:
+	var village: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Startdorf":
+			village = zone
+	var tool := mode.get_active_tool() as BuildSelectTool
+	if village == null or tool == null:
+		push_error("UiScreenshots: Startdorf oder Werkzeug „Auswahl“ fehlen")
+		return
+	var house := village.get_node(^"Buildings/House2") as Node3D
+	var camera := mode.get_camera()
+	# 4. Haus anklicken: Umriss und Infofeld.
+	var house_center := house.global_position + Vector3(0, 3, 0)
+	_build_look(mode, house_center, Vector3(-6, 14, 24))
+	await _wait(0.3)
+	var at_house := camera.unproject_position(house_center)
+	tool.press(at_house)
+	tool.release(at_house)
+	await _wait(0.4)
+	_build_edit_log("Tour Haus ausgewählt", mode)
+	await _shot(_build_name("04_auswahl_infofeld"))
+	# 5. Ziehen (4 m), zwei Pfeiltasten (1 m) und zweimal R (30° nach rechts).
+	var grab := mode.ray_hit_box(at_house, house)
+	tool.press(at_house)
+	tool.drag_to(camera.unproject_position(grab + Vector3(-4, 0, 0)))
+	tool.release(camera.unproject_position(grab + Vector3(-4, 0, 0)))
+	mode.nudge_selected(Vector2(0, 1))
+	mode.nudge_selected(Vector2(0, 1))
+	mode.rotate_selected(1)
+	mode.rotate_selected(1)
+	await _wait(0.4)
+	_build_edit_log("Tour Haus verschoben und gedreht", mode)
+	await _shot(_build_name("05_verschoben_gedreht"))
+	# 6. Unsichtbare Punkte: Markierungen am Dorfplatz, Teleportpunkt gewählt.
+	var teleport := village.get_node(^"Points/Teleport") as Node3D
+	_build_look(mode, village.global_position + Vector3(0, 0, -6), Vector3(-3, 8, 12))
+	mode.select_node(teleport)
+	await _wait(0.4)
+	_build_edit_log("Tour Markierungen", mode)
+	await _shot(_build_name("06_markierungen_punkte"))
+	# 7. Alles rückgängig: Haus wieder an der alten Stelle, nichts ungespeichert.
+	while mode.undo():
+		pass
+	_build_look(mode, house_center, Vector3(-6, 14, 24))
+	await _wait(0.4)
+	_build_edit_log("Tour nach Rückgängig", mode)
+	await _shot(_build_name("07_nach_rueckgaengig"))
 
 
 ## Zwei-Instanzen-Probe (#105), Client: F12 in der Sitzung ist gesperrt

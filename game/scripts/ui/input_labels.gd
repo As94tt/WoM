@@ -24,8 +24,34 @@ static func for_action(action: StringName) -> String:
 	return ""
 
 
+## Wie for_action, aber mit Zusatztasten, z. B. „Strg+Z“ oder „Umschalt+R“
+## (Bau-Modus, #131).
+static func shortcut_for_action(action: StringName) -> String:
+	if not InputMap.has_action(action):
+		return ""
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey:
+			return shortcut_for_key_event(event)
+	return ""
+
+
+static func shortcut_for_key_event(event: InputEventKey) -> String:
+	var parts: PackedStringArray = []
+	if event.ctrl_pressed:
+		parts.append("Strg")
+	if event.shift_pressed:
+		parts.append("Umschalt")
+	if event.alt_pressed:
+		parts.append("Alt")
+	parts.append(for_key_event(event))
+	return "+".join(parts)
+
+
 static func for_key_event(event: InputEventKey) -> String:
 	var keycode := event.keycode
+	# Nach Tastenbeschriftung belegt (z. B. Strg+Z, #131): die Beschriftung selbst.
+	if keycode == KEY_NONE and event.physical_keycode == KEY_NONE and event.key_label != KEY_NONE:
+		keycode = event.key_label
 	# Ohne Fenster (headless) gibt es kein Tastaturlayout.
 	if event.physical_keycode != KEY_NONE and DisplayServer.get_name() != "headless":
 		var language := DisplayServer.keyboard_get_layout_language(

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="BuildEditSettings" format=3]
+
+[ext_resource type="Script" path="res://scripts/bau/build_edit_settings.gd" id="1_edit"]
+
+[resource]
+script = ExtResource("1_edit")
+nudge_step = 0.5
+rotate_step_deg = 15.0
+drag_threshold_px = 4.0
+highlight_color = Color(1, 1, 1, 1)
+highlight_margin = 0.15
+marker_color = Color(0.75, 0.75, 0.75, 1)
+marker_size = 0.6
+marker_arrow_length = 1.2
+marker_label_height = 1.0
