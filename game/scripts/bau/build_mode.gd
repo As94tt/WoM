@@ -35,6 +35,15 @@ extends Node
 ## commit_value (ein Schritt im Verlauf). Esc bietet dem aktiven Werkzeug
 ## zuerst handle_cancel an (Ziehen abbrechen, Auswahl aufheben), erst danach
 ## beendet es den Bau-Modus; F12 und „Zurück ins Spiel“ beenden sofort.
+##
+## Seit W1c (#132) speichert BuildMode die Änderungen in die Gebiets-Szenen
+## (save, Strg+S = Aktion „build_save“, Button „Speichern (Strg+S)“) über
+## saver (BuildSaver: Text-Patch mit Prüfung und Sicherung); das Ergebnis
+## steht 10 Sekunden im Infofeld. Speichern geht nur im Editor-Start. Vor dem
+## Verlassen der Welt (Spielmenü ruft confirm_leave) und beim Schließen des
+## Fensters fragt BuildMode bei ungespeicherten Änderungen nach (Speichern /
+## Verwerfen / Abbrechen); solange etwas ungespeichert ist, steht
+## get_tree().auto_accept_quit auf false.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -46,6 +55,8 @@ signal tool_registered(tool: BuildTool)
 signal active_tool_changed(tool: BuildTool)
 ## Auswahl geändert (null = keine).
 signal selection_changed(node: Node3D)
+## Speichern beendet (Ergebnis wie save()).
+signal saved(report: Dictionary)
 
 const TOGGLE_ACTION := &"toggle_build_mode"
 ## Esc beendet den Bau-Modus (das Spielmenü öffnet dort nicht).
@@ -57,6 +68,12 @@ const CANVAS_LAYER := 10
 const BLOCKED_MESSAGE := "Bau-Modus nur allein im Editor-Start."
 const UNDO_ACTION := &"build_undo"
 const REDO_ACTION := &"build_redo"
+const SAVE_ACTION := &"build_save"
+## So lange steht das Speichern-Ergebnis im Infofeld.
+const SAVE_REPORT_SECONDS := 10.0
+const NOTHING_TO_SAVE := "Nichts zu speichern."
+const SAVE_EDITOR_ONLY := "Nicht gespeichert: Speichern nur im Editor-Start."
+const EDITOR_RELOAD_HINT := "Falls die Szene im Godot-Editor offen ist: beim Zurückwechseln „Neu laden“ wählen, sonst überschreibt der Editor die Änderung."
 const EDIT_SETTINGS: BuildEditSettings = preload("res://data/world/build_edit.tres")
 const ENDED_BY_SESSION_MESSAGE := "Bau-Modus beendet: Eine Sitzung läuft."
 ## Startpose der Flugkamera, falls keine Kamera aktiv ist: 30 m hoch, Blick
@@ -84,12 +101,18 @@ var settings: BuildEditSettings = EDIT_SETTINGS
 var history := BuildHistory.new()
 ## Ungespeicherte Änderungen je Gebiet (für W1c/#132).
 var changes := BuildChanges.new()
+## Schreibt die Änderungen in die Gebiets-Szenen (#132); Tests und die
+## Bildschirmfoto-Tour leiten über saver.path_resolver auf Kopien um.
+var saver := BuildSaver.new()
 
 var _overlay: BuildOverlay = null
 var _selected: Node3D = null
 var _selectable: Array[Node3D] = []
 var _undo_button: Button = null
 var _redo_button: Button = null
+var _save_button: Button = null
+var _save_report: PackedStringArray = []
+var _save_report_until_msec := 0
 
 
 ## Der Bau-Modus der aktuellen Szene oder null (Release-Build, keine Welt).
@@ -138,8 +161,11 @@ func _ready() -> void:
 	add_child(_overlay)
 	_undo_button = _toolbar.add_action_button(_command_text("Rückgängig", UNDO_ACTION), undo)
 	_redo_button = _toolbar.add_action_button(_command_text("Wiederholen", REDO_ACTION), redo)
+	_save_button = _toolbar.add_action_button(_command_text("Speichern", SAVE_ACTION), save)
 	history.changed.connect(_update_history_buttons)
+	changes.changed.connect(_on_changes_changed)
 	_update_history_buttons()
+	_on_changes_changed()
 	Network.players_changed.connect(_on_players_changed)
 
 
@@ -325,6 +351,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_camera.block_actions_for(event)
 		get_viewport().set_input_as_handled()
 		return
+	# Strg+S: S ist zugleich „zurück fliegen“ und bleibt bis zum Loslassen gesperrt.
+	if event.is_action_pressed(SAVE_ACTION, false, true):
+		save()
+		_camera.block_actions_for(event)
+		get_viewport().set_input_as_handled()
+		return
 	if _active_tool != null and _active_tool.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -361,6 +393,7 @@ func info_text() -> String:
 		lines.append_array(BuildSelection.describe(_selected))
 	if changes.has_dirty():
 		lines.append(unsaved_text())
+	lines.append_array(get_save_report())
 	return "\n".join(lines)
 
 
@@ -602,6 +635,11 @@ func _update_history_buttons() -> void:
 		_redo_button.disabled = not history.can_redo()
 
 
+func _on_changes_changed() -> void:
+	if _save_button != null:
+		_save_button.disabled = not changes.has_dirty()
+
+
 func _cancel_tool_drag() -> void:
 	if _active_tool is BuildSelectTool:
 		(_active_tool as BuildSelectTool).cancel_drag()
@@ -618,3 +656,61 @@ static func _rect_contains(rect: Rect2, point: Vector2) -> bool:
 	const EPS := 0.0001
 	return point.x >= rect.position.x - EPS and point.x <= rect.end.x + EPS \
 			and point.y >= rect.position.y - EPS and point.y <= rect.end.y + EPS
+
+
+# --- Speichern (#132) --------------------------------------------------------------
+
+func get_save_button() -> Button:
+	return _save_button
+
+
+func has_unsaved() -> bool:
+	return changes.has_dirty()
+
+
+## Alle ungespeicherten Gebiete speichern. Ergebnis: {"ok": alles
+## geschrieben (oder nichts zu tun), "saved": Anzahl geschriebener Gebiete,
+## "lines": Meldungszeilen, "results": Ergebnisse von BuildSaver.save_zone}.
+## Die Zeilen stehen SAVE_REPORT_SECONDS lang im Infofeld; ein Fehler
+## erscheint zusätzlich oben in der Mitte.
+func save() -> Dictionary:
+	var report := {"ok": true, "saved": 0, "lines": PackedStringArray(), "results": []}
+	var lines := PackedStringArray()
+	if not editor_check.call():
+		report["ok"] = false
+		lines.append(SAVE_EDITOR_ONLY)
+	elif not changes.has_dirty():
+		lines.append(NOTHING_TO_SAVE)
+	else:
+		for zone_path in changes.get_dirty_zones():
+			var result := saver.save_zone(zone_path, changes.get_changes(zone_path))
+			report["results"].append(result)
+			var shown := BuildSaver.display_path(result["file"])
+			if result["ok"]:
+				changes.mark_saved(zone_path)
+				report["saved"] += 1
+				var count: int = result["count"]
+				lines.append("Gespeichert: %s (%d %s)" % [shown, count, "Objekt" if count == 1 else "Objekte"])
+			else:
+				report["ok"] = false
+				lines.append("Nicht gespeichert: %s: %s" % [shown, result["error"]])
+			if result["editor_open"]:
+				lines.append("Achtung: %s ist im Godot-Editor offen (laut Editor-Layout)." % shown)
+		if report["saved"] > 0:
+			lines.append(EDITOR_RELOAD_HINT)
+	report["lines"] = lines
+	_save_report = lines
+	_save_report_until_msec = Time.get_ticks_msec() + int(SAVE_REPORT_SECONDS * 1000.0)
+	_update_info()
+	if not report["ok"]:
+		for line in lines:
+			if line.begins_with("Nicht gespeichert"):
+				_show_message(line)
+				break
+	saved.emit(report)
+	return report
+
+
+## Zeilen des letzten Speicherns, solange sie im Infofeld stehen.
+func get_save_report() -> PackedStringArray:
+	return _save_report if Time.get_ticks_msec() < _save_report_until_msec else PackedStringArray()
