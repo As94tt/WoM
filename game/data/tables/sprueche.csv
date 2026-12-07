@@ -1,0 +1,6 @@
+﻿# Sprechblasen der Gegner (#80): Mehrere Zeilen mit derselben id bilden eine Auswahl, der Host würfelt nach gewicht eine davon.
+id;text;gewicht;notiz
+humanoid_hilferuf;Zu mir!;1;Hilferuf der Banditen (KI-Profile humanoid_nahkampf, humanoid_fernkampf, zauberwirker)
+humanoid_hilferuf;Hilfe, Männer!;1;
+humanoid_flucht;Ich bin raus!;1;Flucht der Banditen bei 15 % Leben
+humanoid_flucht;Rückzug!;1;

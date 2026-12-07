@@ -10,7 +10,9 @@ extends Node
 ##   advance im Kampf-Zustand und start_fight beim Kampfbeginn).
 ## - Phasenwechsel: Fällt das Leben unter leben_unter einer späteren Phase,
 ##   wechselt der Boss dorthin (nur vorwärts, mehrere auf einmal möglich),
-##   Phasenzeit 0, beim_start der neuen Phase wirken, spruch ins Log.
+##   Phasenzeit 0, beim_start der neuen Phase wirken, spruch ins Log und
+##   seit #80 als Sprechblase an alle (Enemy.say, auch Phase 1 beim
+##   Kampfbeginn).
 ##   Zaubert der Boss gerade und hat die neue Phase beim_start, bricht der
 ##   Host den Zauber ab (Kosten und Abklingzeit entstehen erst am Ende, #95).
 ##   Schlägt eine Fähigkeit trotzdem fehl (z. B. CANNOT_ACT), versucht er sie
@@ -143,6 +145,7 @@ func start_fight() -> void:
 	var data := get_phase_data()
 	if data != null and data.spruch != "":
 		print("Boss %s: %s – „%s“" % [_enemy.get_unit_name(), data.id, data.spruch])
+		_enemy.say(data.spruch)
 	check_phase()
 
 
@@ -190,6 +193,8 @@ func _enter_phase(index: int) -> void:
 	print("Boss %s: Phase %d (%s), Leben %d/%d%s" % [_enemy.get_unit_name(), index + 1, data.id,
 			int(_enemy.get_stats().health), int(_enemy.get_stats().max_health),
 			" – „%s“" % data.spruch if data.spruch != "" else ""])
+	# Sprechblase (#80) an alle; der Text steht fest im KI-Profil.
+	_enemy.say(data.spruch)
 	var caster := _enemy.get_caster_node()
 	if caster == null or data.beim_start.is_empty():
 		return

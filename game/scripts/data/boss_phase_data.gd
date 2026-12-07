@@ -22,7 +22,8 @@ extends Resource
 ## Fähigkeiten, die der Host beim Eintritt sofort wirkt (ohne Priorität und
 ## Bedingung) ohne Ziel, also auf sich selbst bzw. um sich herum.
 @export var beim_start: Array[StringName] = []
-## Spruch beim Eintritt. Bis zur Sprechblase (#80) nur im F8-Overlay und im Log.
+## Spruch beim Eintritt: Sprechblase über dem Boss (#80, an alle), dazu im
+## F8-Overlay und im Log. Leer = keiner.
 @export_multiline var spruch := ""
 
 var _rows: Array[TableRow] = []

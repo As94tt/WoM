@@ -100,7 +100,7 @@ spawn_group = &"banditenlager_gruppe_3"
 radius = 8.0
 
 [node name="Patrouille" type="Marker3D" parent="Enemies"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0, -3.5)
 script = ExtResource("8_enemy_spawn_area")
 spawn_group = &"banditenlager_patrouille"
 radius = 4.0

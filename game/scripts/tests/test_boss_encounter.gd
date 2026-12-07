@@ -402,6 +402,9 @@ func test_phasenwechsel_bei_50_prozent() -> void:
 	check(boss.is_boss_encounter(), "Hauptmann ist ein Bosskampf")
 	check_equal(encounter.phase, 0, "vor dem Kampf Phase 1")
 	_engage(boss, [player])
+	_tick(DT)
+	# Sprechblase (#80): Spruch der Phase 1 beim Kampfbeginn.
+	check_equal(boss.get_speech(), AiProfileData.get_profile(PROFILE).phasen[0].spruch, "Sprechblase Phase 1")
 	check(encounter.get_use_rows() == AiProfileData.get_profile(PROFILE).phasen[0].get_rows(), "Liste der Phase 1")
 	check(EnemyAbilityUse.list_for(boss) == encounter.get_use_rows(), "KI nutzt die Liste der Phase")
 	_tick(2.0)
@@ -412,6 +415,7 @@ func test_phasenwechsel_bei_50_prozent() -> void:
 	_set_health_percent(boss, 49.0)
 	_tick(0.1)
 	check_equal(encounter.phase, 1, "49 %: Phase 2")
+	check_equal(boss.get_speech(), "Genug gespielt!", "Sprechblase Phase 2 ersetzt Phase 1")
 	check(encounter.get_phase_time() < 0.2, "Phasenzeit beginnt neu (%.2f s)" % encounter.get_phase_time())
 	check(encounter.get_fight_time() > 2.0, "Kampfzeit läuft weiter")
 	check(encounter.get_use_rows() == AiProfileData.get_profile(PROFILE).phasen[1].get_rows(), "Liste der Phase 2")

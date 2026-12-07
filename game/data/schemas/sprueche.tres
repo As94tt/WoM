@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="TableSchema" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/tables/column_schema.gd" id="1_col"]
+[ext_resource type="Script" path="res://scripts/data/tables/table_schema.gd" id="2_tab"]
+
+[sub_resource type="Resource" id="Resource_id"]
+script = ExtResource("1_col")
+name = "id"
+type = 1
+required = true
+choices = PackedStringArray()
+description = "Spruch-ID, auf die ein KI-Profil verweist (hilferuf_spruch, flucht_spruch). Mehrere Zeilen mit derselben ID: Der Host wählt zufällig eine davon."
+
+[sub_resource type="Resource" id="Resource_text"]
+script = ExtResource("1_col")
+name = "text"
+required = true
+choices = PackedStringArray()
+description = "Text der Sprechblase über dem Gegner (deutsch, keine Lokalisierung)."
+
+[sub_resource type="Resource" id="Resource_gewicht"]
+script = ExtResource("1_col")
+name = "gewicht"
+type = 3
+default_value = "1"
+has_min = true
+min_value = 0.01
+choices = PackedStringArray()
+description = "Gewicht bei der Zufallsauswahl unter den Zeilen mit derselben ID (2 = doppelt so oft wie 1)."
+
+[resource]
+script = ExtResource("2_tab")
+table = "sprueche"
+title = "Sprüche"
+group = "Gegner"
+description = "Texte der Sprechblasen über Gegnern (#80), z. B. beim Hilferuf und bei der Flucht. Eine Zeile je Text; alle Zeilen mit derselben ID bilden eine Auswahl, aus der der Host nach Gewicht würfelt und den Text an alle schickt. Die Sprüche der Boss-Phasen stehen weiter im KI-Profil (BossPhaseData.spruch)."
+key_columns = PackedStringArray()
+order = 18
+columns = Array[ExtResource("1_col")]([SubResource("Resource_id"), SubResource("Resource_text"), SubResource("Resource_gewicht")])

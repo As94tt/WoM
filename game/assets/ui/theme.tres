@@ -1304,6 +1304,22 @@ corner_radius_top_right = 2
 corner_radius_bottom_right = 2
 corner_radius_bottom_left = 2
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_speech_bubble"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.92, 0.92, 0.9, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.3, 0.3, 0.3, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
 [resource]
 default_font_size = 16
 ButtonRow/base_type = &"HBoxContainer"
@@ -1504,6 +1520,12 @@ NameplateText/colors/font_color = Color(0.92, 0.92, 0.92, 1)
 NameplateText/colors/font_outline_color = Color(0.05, 0.05, 0.05, 1)
 NameplateText/constants/outline_size = 4
 NameplateText/font_sizes/font_size = 14
+SpeechBubblePanel/base_type = &"PanelContainer"
+SpeechBubblePanel/styles/panel = SubResource("StyleBoxFlat_speech_bubble")
+SpeechBubbleText/base_type = &"Label"
+SpeechBubbleText/colors/font_color = Color(0.1, 0.1, 0.1, 1)
+SpeechBubbleText/constants/outline_size = 0
+SpeechBubbleText/font_sizes/font_size = 14
 UnitColors/colors/hostile = Color(0.85, 0.3, 0.25, 1)
 UnitColors/colors/neutral = Color(0.9, 0.8, 0.3, 1)
 UnitColors/colors/friendly = Color(0.4, 0.8, 0.4, 1)

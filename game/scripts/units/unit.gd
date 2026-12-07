@@ -34,6 +34,8 @@ signal unit_changed
 ## gemacht hat (oder null). Ereignis für andere Systeme (später Erfahrung,
 ## Beute, Respawn, Quests). GameWorld meldet es zusätzlich als unit_died.
 signal died(killer: Unit)
+## Die Einheit sagt etwas (#80, Sprechblase); überall, lokal ausgelöst.
+signal speech_shown(text: String)
 
 ## Gesinnung gegenüber einer anderen Einheit. Farben im Theme (UnitColors).
 enum Reaction { HOSTILE, NEUTRAL, FRIENDLY }
@@ -61,6 +63,10 @@ var current_target: Unit = null:
 ## (Rechtsklick auf einen Feind, Nahkampffähigkeit). Die Schläge führt seit
 ## #33 UnitCaster aus; Würfel und Rüstung rechnet seit #34 Combat.roll_damage.
 var auto_attacking := false
+
+## Sprechblase (#80): zuletzt gesagter Text und Empfangszeit (Ticks in ms).
+var _speech_text := ""
+var _speech_at := 0
 
 
 func _init() -> void:
@@ -128,6 +134,25 @@ func get_rank_id() -> String:
 ## Sekunde). Leer = keiner.
 func get_overhead_text() -> String:
 	return ""
+
+
+## Sprechblase (#80): Text, den die Einheit gerade sagt, oder leer. Ein
+## Text gilt sprechblase_dauer_s Sekunden (spielkonstanten.csv) ab dem
+## Empfang; ein neuer ersetzt den alten. Rein lokal (Anzeige), gesetzt über
+## show_speech (Gegner: Enemy.speak vom Host).
+func get_speech() -> String:
+	if _speech_text == "":
+		return ""
+	if Time.get_ticks_msec() - _speech_at > Data.konstante(&"sprechblase_dauer_s", 3.0) * 1000.0:
+		return ""
+	return _speech_text
+
+
+## Sprechblase (#80) lokal zeigen; leerer Text blendet sie aus.
+func show_speech(text: String) -> void:
+	_speech_text = text
+	_speech_at = Time.get_ticks_msec()
+	speech_shown.emit(text)
 
 
 ## Eingaben für CharacterStats: Klasse, Volk und Stufe ohne Entwickler-Panel.

@@ -12,6 +12,7 @@ extends Node
 ##   Data.npc(&"dorfbewohnerin"), Data.npc_rollen(id), Data.npc_seiten(id) – NPCs (#28)
 ##   Data.quest(&"wolfsplage"), Data.quest_ziele(id), Data.quests_von_geber(npc) – Quests (#102)
 ##   Data.sammelobjekt(&"wiesenkraut_busch")  – Sammelobjekte (#125)
+##   Data.sprueche(&"humanoid_flucht")        – Sprechblasen der Gegner (#80)
 ##
 ## Startparameter (ohne Spielstart, z. B. für Agenten und automatische Prüfungen):
 ##   --daten-pruefen   lädt und prüft alle Tabellen, gibt die Fehler aus und
@@ -232,6 +233,12 @@ func gegner_einsatzliste() -> Array[TableRow]:
 	_einsatz_sorted = result
 	_einsatz_for = _data
 	return result
+
+
+## Sprüche der Gegner (#80): alle Zeilen aus sprueche.csv mit dieser ID
+## (text, gewicht), in Tabellenreihenfolge. Auswahl: SpeechLines.pick.
+func sprueche(id: StringName) -> Array[TableRow]:
+	return rows_where("sprueche", "id", id)
 
 
 ## Übungspuppe (#31) aus uebungspuppen.csv oder null.

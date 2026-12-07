@@ -44,6 +44,15 @@ extends Node
 ##   zurücksetzen, Kampf verlassen, Ruhe (reset_done; #74 hängt hier die
 ##   Markierung ein).
 ## - Tot: keine Aktionen.
+## - Flucht (#80, Profil flucht_ab_leben > 0, nie bei Bossen): Fällt das
+##   Leben im Kampf unter flucht_ab_leben, flieht der Gegner einmal je Kampf
+##   flucht_dauer_min bis flucht_dauer_max Sekunden mit Sprechblase
+##   (flucht_spruch). Fluchtpunkte liegen flucht_strecke Meter entfernt in
+##   zufälliger Richtung, aber weg vom Ziel mit der höchsten Bedrohung, auf
+##   dem NavMesh und innerhalb der Leine (choose_flee_point). Tempo
+##   lauftempo_kampf, Verlangsamung und Festhalten gelten. Keine Angriffe und
+##   Fähigkeiten, nicht unverwundbar, keine Heilung, die Liste bleibt. Danach
+##   zurück in den Kampf; Liste leer oder Leine überschritten: Zurücklaufen.
 ##
 ## Boss-Raum (#82, Profil raum_radius > 0) statt Leine: Der Boss bemerkt nur
 ## Spieler im Raum, Spieler außerhalb kommen von der Bedrohungsliste
@@ -60,6 +69,15 @@ extends Node
 ## übertragen). Gerät einer in den Kampf, setzen alle ruhenden Mitglieder im
 ## Umkreis von gruppe_angriff_radius seine Gegner auf ihre Liste.
 ##
+## Hilferuf (#80, Profil hilferuf): Fällt das Leben im Kampf unter
+## hilferuf_ab_leben, ruft der Gegner einmal je Kampf mit Sprechblase
+## (hilferuf_spruch) um Hilfe (call_for_help). Ruhende Gegner derselben
+## Familie im Umkreis von hilferuf_radius, auch aus anderen Spawngruppen und
+## Spawnbereichen, setzen seine Angreifer auf ihre Liste (join_fight, ohne
+## selbst weiterzurufen); neutrale Gegner und Bosse kommen nie
+## (answers_help). Getrennt vom gemeinsamen Angreifen: Das bleibt still,
+## sofort beim Kampfbeginn und nur in der eigenen Spawngruppe.
+##
 ## Leistung: Die KI arbeitet nur, wenn ein lebender Spieler näher als
 ## ki_aktiv_radius ist oder der Gegner kämpft bzw. zurückläuft (geprüft alle
 ## ACTIVITY_INTERVAL Sekunden). Wahrnehmung, Zielwahl und Wegsuche laufen in
@@ -67,18 +85,28 @@ extends Node
 ## läuft jedes Physikbild.
 ##
 ## Netzwerk: ServerSync des Gegners überträgt state, path (Laufweg), home
-## (Ausgangspunkt) und last_use (zuletzt eingesetzte Fähigkeit). Keine RPCs;
-## Wirkung, Effekte und Abklingzeiten der Fähigkeiten laufen über CastSync.
+## (Ausgangspunkt) und last_use (zuletzt eingesetzte Fähigkeit). Wirkung,
+## Effekte und Abklingzeiten der Fähigkeiten laufen über CastSync. Einziges
+## Ereignis ist die Sprechblase (#80): Den Text würfelt der Host, das RPC
+## Enemy.speak bringt ihn zu allen.
 
 ## Nach dem Zurücksetzen am Ausgangspunkt (Host). Haken für #74 (Markierung).
 signal reset_done
 ## Der Zustand hat sich geändert (überall, auch durch Übertragung).
 signal state_changed(new_state: int)
 
-enum State { IDLE, COMBAT, RETURN, DEAD }
+## FLEE (#80) steht hinten, damit die übertragenen Zahlen der übrigen
+## Zustände gleich bleiben.
+enum State { IDLE, COMBAT, RETURN, DEAD, FLEE }
 
 const STATE_NAMES := {State.IDLE: "Ruhe", State.COMBAT: "Kampf", State.RETURN: "Zurücklaufen",
-		State.DEAD: "Tot"}
+		State.DEAD: "Tot", State.FLEE: "Flucht"}
+## Flucht (#80): so viele Würfe für einen Fluchtpunkt, danach flieht er nicht.
+const FLEE_TRIES := 8
+## Flucht: Ein Fluchtpunkt muss mindestens so viele Meter entfernt sein.
+const FLEE_MIN_STEP := 2.0
+## Flucht: Fluchtpunkte liegen so viele Meter innerhalb der Leine.
+const FLEE_LEASH_MARGIN := 1.0
 const RETURN_AURA: AuraData = preload("res://data/auras/gegner_zuruecklaufen.tres")
 ## Sekunden zwischen zwei Prüfungen, ob die KI aktiv ist.
 const ACTIVITY_INTERVAL := 0.5
@@ -126,6 +154,10 @@ const RETURN_TIMEOUT_EXTRA := 5.0
 
 ## Host: Gruppe für gemeinsames Angreifen (0 = keine).
 var group_id := 0
+## Host (#80): In diesem Kampf schon um Hilfe gerufen bzw. geflohen (je
+## einmal je Kampf; zurückgesetzt beim Kampfbeginn).
+var help_called := false
+var has_fled := false
 ## Host: Blickrichtung am Ausgangspunkt.
 var home_yaw := 0.0
 ## Host: KI arbeitet gerade (Spieler in der Nähe, Kampf oder Zurücklaufen).
@@ -158,6 +190,9 @@ var _return_time := 0.0
 var _return_limit := 0.0
 ## Fernkämpfer ohne Nahkampfwechsel weicht gerade zurück (#86: kein Zauber).
 var _backing_off := false
+## Flucht (#80): vergangene und geplante Dauer in Sekunden.
+var _flee_time := 0.0
+var _flee_limit := 0.0
 
 
 func _ready() -> void:
@@ -234,6 +269,8 @@ func step(delta: float) -> void:
 			_step_combat(delta)
 		State.RETURN:
 			_step_return(delta)
+		State.FLEE:
+			_step_flee(delta)
 	_move(delta)
 	_path_timer -= delta
 	if _path_timer <= 0.0:
@@ -258,6 +295,48 @@ func join_fight(attackers: Array[Unit]) -> void:
 		combat.add_threat(attacker, 0.0)
 	if not combat.get_threat().is_empty():
 		_enter_combat(false)
+
+
+## Host (#80): Hilferuf mit Sprechblase (hilferuf_spruch). Ruhende Gegner,
+## die dem Ruf folgen (answers_help), setzen die Angreifer dieses Gegners auf
+## ihre Liste. Gibt diese Gegner zurück. Zählt als „gerufen“ für diesen
+## Kampf, auch wenn niemand kommt.
+func call_for_help() -> Array[Enemy]:
+	var joined: Array[Enemy] = []
+	if not Network.is_host() or _enemy == null or _enemy.is_dead():
+		return joined
+	help_called = true
+	var profile := _enemy.get_ai_profile()
+	_enemy.say_line(profile.hilferuf_spruch, _rng)
+	var attackers := _threat_units()
+	if attackers.is_empty():
+		return joined
+	for unit in Unit.all_units(get_tree()):
+		var other := unit as Enemy
+		if other == null or not answers_help(_enemy, other, profile.hilferuf_radius):
+			continue
+		other.get_ai().join_fight(attackers)
+		if other.get_ai().state == State.COMBAT:
+			joined.append(other)
+	return joined
+
+
+## Folgt other dem Hilferuf von caller (#80)? Nur ruhende, lebende Gegner mit
+## KI derselben Familie (gegner.csv), die feindlich sind (nicht neutral) und
+## keine Bosse, im Umkreis von radius Metern (ohne Sichtlinie). Die
+## Spawngruppe spielt keine Rolle.
+static func answers_help(caller: Enemy, other: Enemy, radius: float) -> bool:
+	if other == null or caller == null or other == caller or other.is_dead() or other.get_ai() == null:
+		return false
+	if other.get_ai().state != State.IDLE:
+		return false
+	if other.get_base_reaction() != Unit.Reaction.HOSTILE:
+		return false
+	if other.get_rank() == Unit.Rank.BOSS or other.is_boss_encounter():
+		return false
+	if caller.get_family() == &"" or other.get_family() != caller.get_family():
+		return false
+	return other.global_position.distance_to(caller.global_position) <= radius
 
 
 ## Liegt point im Boss-Raum (#82)? Ohne Raum immer ja. Waagerecht gemessen
@@ -389,6 +468,9 @@ func _step_combat(delta: float) -> void:
 	if not profile.has_room() and _horizontal_distance(_enemy.global_position, home) > profile.leine:
 		_start_return()
 		return
+	_check_health_events()
+	if state != State.COMBAT:
+		return
 	var boss := _boss()
 	if boss != null:
 		boss.advance(delta)
@@ -430,6 +512,8 @@ func _step_return(delta: float) -> void:
 func _enter_combat(alert_group: bool) -> void:
 	state = State.COMBAT
 	active = true
+	help_called = false
+	has_fled = false
 	_no_path_time = 0.0
 	_reachable = true
 	_decision_timer = 0.0
@@ -447,11 +531,7 @@ func _enter_combat(alert_group: bool) -> void:
 func _alert_group() -> void:
 	if group_id == 0:
 		return
-	var attackers: Array[Unit] = []
-	for key: String in _enemy.get_combat().get_threat():
-		var unit := Unit.from_path(get_tree(), NodePath(key))
-		if unit != null:
-			attackers.append(unit)
+	var attackers := _threat_units()
 	if attackers.is_empty():
 		return
 	var radius := Data.konstante(&"gruppe_angriff_radius", 10.0)
@@ -464,6 +544,172 @@ func _alert_group() -> void:
 		if other.global_position.distance_to(_enemy.global_position) > radius:
 			continue
 		other.get_ai().join_fight(attackers)
+
+
+## Einheiten auf der Bedrohungsliste (Angreifer).
+func _threat_units() -> Array[Unit]:
+	var attackers: Array[Unit] = []
+	for key: String in _enemy.get_combat().get_threat():
+		var unit := Unit.from_path(get_tree(), NodePath(key))
+		if unit != null:
+			attackers.append(unit)
+	return attackers
+
+
+## Lebensanteil in Prozent (0 bis 100).
+func _health_percent() -> float:
+	var stats := _enemy.get_stats()
+	if stats == null or stats.max_health <= 0.0:
+		return 100.0
+	return stats.health / stats.max_health * 100.0
+
+
+## Hilferuf und Flucht (#80) nach dem Leben, je einmal je Kampf.
+func _check_health_events() -> void:
+	var profile := _enemy.get_ai_profile()
+	var percent := _health_percent()
+	if profile.hilferuf and not help_called and percent < profile.hilferuf_ab_leben:
+		call_for_help()
+	if not has_fled and percent < profile.flucht_ab_leben and can_flee():
+		# Fliehende rufen auch, wenn sie es noch nicht getan haben.
+		if profile.hilferuf and not help_called:
+			call_for_help()
+		start_flee()
+
+
+# --- Flucht (#80) ------------------------------------------------------------
+
+## Flieht dieser Gegner überhaupt? Profil mit flucht_ab_leben > 0 und kein
+## Boss (Rang boss oder Bosskampf mit Phasen), egal was im Profil steht.
+func can_flee() -> bool:
+	if _enemy == null or _enemy.get_rank() == Unit.Rank.BOSS or _enemy.is_boss_encounter():
+		return false
+	return _enemy.get_ai_profile().has_flight()
+
+
+## Host: Flucht beginnen (Kampf → Flucht), einmal je Kampf. Bricht einen
+## Zauber ab, schaltet den automatischen Angriff aus, sagt flucht_spruch und
+## läuft zu einem Fluchtpunkt (choose_flee_point). Findet sich keiner, flieht
+## der Gegner in diesem Kampf nicht. Gibt zurück, ob er flieht.
+func start_flee() -> bool:
+	if not Network.is_host() or state != State.COMBAT or not can_flee() or _enemy.is_dead():
+		return false
+	has_fled = true
+	var point: Variant = choose_flee_point()
+	if point == null:
+		return false
+	var profile := _enemy.get_ai_profile()
+	var caster := _enemy.get_caster_node()
+	if caster != null and caster.is_casting():
+		caster.host_cancel(UnitCaster.Result.INTERRUPTED)
+	state = State.FLEE
+	_flee_time = 0.0
+	_flee_limit = profile.flight_duration(_rng)
+	_enemy.auto_attacking = false
+	_backing_off = false
+	_stop()
+	_set_move(point, profile.lauftempo_kampf, false)
+	_enemy.say_line(profile.flucht_spruch, _rng)
+	return true
+
+
+## Host: geplante Dauer der laufenden Flucht in Sekunden (0 = keine).
+func get_flee_limit() -> float:
+	return _flee_limit if state == State.FLEE else 0.0
+
+
+## Richtung weg vom Ziel mit der höchsten Bedrohung (waagerecht, x/z als
+## Vector2, Länge 1). Ohne Ziel: entgegen der Blickrichtung.
+func flee_direction() -> Vector2:
+	var combat := _enemy.get_combat()
+	var target := combat.get_threat_target() if combat != null else null
+	if target == null:
+		target = _enemy.current_target
+	var away := Vector2.ZERO
+	if target != null:
+		away = Vector2(_enemy.global_position.x - target.global_position.x,
+				_enemy.global_position.z - target.global_position.z)
+	if away.length() < 0.01:
+		var facing := _enemy.get_facing()
+		away = Vector2(-facing.x, -facing.z)
+	return away.normalized() if away.length() > 0.0001 else Vector2(0, 1)
+
+
+## Host: zufälliger Fluchtpunkt flucht_strecke Meter entfernt, aus der
+## Hälfte weg vom Ziel mit der höchsten Bedrohung (±90 Grad um
+## flee_direction), auf das NavMesh gesetzt und auf die Leine (abzüglich
+## FLEE_LEASH_MARGIN) begrenzt. Bis zu FLEE_TRIES Würfe; ein Punkt zählt nur,
+## wenn er mindestens FLEE_MIN_STEP entfernt ist und weiter weg vom Ziel
+## führt. Gibt den Punkt oder null zurück.
+func choose_flee_point() -> Variant:
+	var profile := _enemy.get_ai_profile()
+	var position := _enemy.global_position
+	var away := flee_direction()
+	var base := atan2(away.y, away.x)
+	for i in FLEE_TRIES:
+		var angle := base + _rng.randf_range(-PI / 2.0, PI / 2.0)
+		var point := position + Vector3(cos(angle), 0.0, sin(angle)) * profile.flucht_strecke
+		point = _clamp_to_leash(point)
+		point = clamp_to_room(_snap_to_navigation(point))
+		var offset := Vector2(point.x - position.x, point.z - position.z)
+		if offset.length() < FLEE_MIN_STEP or offset.normalized().dot(away) <= 0.0:
+			continue
+		if _horizontal_distance(point, home) > profile.leine:
+			continue
+		return point
+	return null
+
+
+## point waagerecht auf die Leine um den Ausgangspunkt begrenzen (abzüglich
+## FLEE_LEASH_MARGIN).
+func _clamp_to_leash(point: Vector3) -> Vector3:
+	var offset := Vector2(point.x - home.x, point.z - home.z)
+	var limit := maxf(0.0, _enemy.get_ai_profile().leine - FLEE_LEASH_MARGIN)
+	if offset.length() <= limit:
+		return point
+	offset = offset.normalized() * limit
+	return Vector3(home.x + offset.x, point.y, home.z + offset.y)
+
+
+## Flucht: laufen, bis die Dauer um ist, dann zurück in den Kampf. Kommt er
+## vorher an, läuft er den nächsten Fluchtweg. Liste leer oder Leine
+## überschritten: Zurücklaufen wie im Kampf. Nicht unverwundbar, keine
+## Heilung, keine Angriffe und Fähigkeiten.
+func _step_flee(delta: float) -> void:
+	_flee_time += delta
+	_perception_timer -= delta
+	if _perception_timer <= 0.0:
+		_perception_timer += Data.konstante(&"ki_wahrnehmung_takt", 0.25)
+		_drop_fled()
+	var combat := _enemy.get_combat()
+	if combat.get_threat().is_empty():
+		_start_return()
+		return
+	var profile := _enemy.get_ai_profile()
+	if _horizontal_distance(_enemy.global_position, home) > profile.leine:
+		_start_return()
+		return
+	if _flee_time >= _flee_limit:
+		_end_flee()
+		return
+	if not _moving:
+		_decision_timer -= delta
+		if _decision_timer <= 0.0:
+			_decision_timer += Data.konstante(&"ki_ziel_takt", 0.2)
+			var point: Variant = choose_flee_point()
+			if point != null:
+				_set_move(point, profile.lauftempo_kampf, false)
+
+
+## Ende der Flucht: zurück in den Kampf (Ziel nach Bedrohung).
+func _end_flee() -> void:
+	_stop()
+	state = State.COMBAT
+	_flee_limit = 0.0
+	_decision_timer = 0.0
+	_no_path_time = 0.0
+	_reachable = true
+	_enemy.auto_attacking = _enemy.uses_auto_attack()
 
 
 func _start_return() -> void:
@@ -767,7 +1013,7 @@ func _turn_towards(point: Vector3, delta: float) -> void:
 # --- Hilfen ------------------------------------------------------------------
 
 func _compute_active() -> bool:
-	if state == State.COMBAT or state == State.RETURN:
+	if state == State.COMBAT or state == State.RETURN or state == State.FLEE:
 		return true
 	var combat := _enemy.get_combat()
 	if combat != null and not combat.get_threat().is_empty():

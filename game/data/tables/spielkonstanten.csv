@@ -61,6 +61,7 @@ chi_verfall_pro_s;5;Chi-Verlust je Sekunde nach „Chi voll“, bis Chi wieder 0
 # Zielauswahl und Einheiten (#31)
 zielwahl_reichweite;40;Reichweite der Tab-Zielauswahl in Metern (von Rand zu Rand)
 plaketten_reichweite;40;Namensplaketten erscheinen bis zu dieser Entfernung in Metern
+sprechblase_dauer_s;3;Sprechblasen über Gegnern (#80) bleiben so viele Sekunden sichtbar, Reichweite wie plaketten_reichweite
 blickwinkel_vorne;180;Winkel in Grad, in dem eine Einheit „vor mir“ steht (Tab, später Fähigkeiten)
 blickwinkel_hinten;180;Winkel in Grad hinter dem Ziel, in dem man „hinter dem Ziel“ steht
 klickweg_max;6;Größte Mausbewegung in Pixeln, bei der Drücken und Loslassen noch als Klick (Zielauswahl) statt als Kamera drehen zählt

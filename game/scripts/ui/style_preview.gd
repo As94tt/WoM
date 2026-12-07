@@ -5,6 +5,8 @@ extends Control
 ## Theme als Normalzustand. Es werden keine eigenen Farben gesetzt, nur Werte
 ## aus theme.tres übernommen. Rein lokal, keine Netzwerkfunktion.
 
+const BUBBLE_SCENE := preload("res://scenes/ui/speech_bubble.tscn")
+
 
 func _ready() -> void:
 	var hover_button: Button = %HoverButton
@@ -332,6 +334,16 @@ func _add_unit_samples() -> void:
 		bar.value = 70.0
 		row.add_child(bar)
 		plates.add_child(panel)
+
+	_add_row(grid, "Sprechblase über Gegnern (#80): kurzer Text und langer Text mit Umbruch (SpeechBubblePanel, SpeechBubbleText; Platzhalter, Stil OFFEN)")
+	var bubbles := HBoxContainer.new()
+	bubbles.theme_type_variation = &"ButtonRow"
+	grid.add_child(bubbles)
+	for text: String in ["Zu mir!", "Ihr wagt es, mein Lager zu betreten? Dafür werdet Ihr bezahlen!"]:
+		var bubble: SpeechBubble = BUBBLE_SCENE.instantiate()
+		bubble.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		bubbles.add_child(bubble)
+		bubble.set_text(text)
 
 	_add_row(grid, "Bedrohung im Zielrahmen (#35): sicher (ThreatSafe), über 80 % (ThreatWarning), Aufmerksamkeit (ThreatAggro)")
 	var threat_row := HBoxContainer.new()

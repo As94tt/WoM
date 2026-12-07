@@ -32,6 +32,9 @@ extends RefCounted
 ## - Helfer rufen (#95, SummonEffect in einer Fähigkeit): enemy_id fehlt in
 ##   gegner.csv, count außerhalb 1 bis 8, abstand negativ, gerufener Gegner
 ##   mit Rang boss oder mit eigener Summon-Fähigkeit (keine Helfer von Helfern)
+## - Hilferuf und Flucht (#80, KI-Profil): hilferuf_radius nicht positiv,
+##   Schwellen außerhalb 0 bis 100, Fluchtdauer oder -strecke ungültig,
+##   hilferuf_spruch bzw. flucht_spruch fehlt in sprueche.csv
 ## Warnungen (der Stand bleibt gültig):
 ## - selten_gegner ohne Chance und ohne Zeit (erscheint nie)
 ## - Stufe ohne Zeile in gegner_stufenwerte.csv (es gilt die höchste
@@ -44,6 +47,7 @@ const AURA_FOLDER := "res://data/auras/"
 const ABILITY_FOLDER := "res://data/abilities/"
 const ABILITY_TABLE := "faehigkeitswerte"
 const PROFILE_FOLDER := "res://data/ai_profiles/"
+const SPEECH_TABLE := "sprueche"
 
 
 static func check(data_set: DataSet) -> void:
@@ -230,6 +234,8 @@ static func _check_bosses(data_set: DataSet) -> void:
 		return
 	var abilities := data_set._get_folder_ids(ABILITY_FOLDER)
 	var auras := data_set._get_folder_ids(AURA_FOLDER)
+	var lines := _ids(data_set, SPEECH_TABLE, "id")
+	var check_lines := data_set.tables.has(SPEECH_TABLE)
 	for name in ResourceLoader.list_directory(PROFILE_FOLDER):
 		if not name.ends_with(".tres"):
 			continue
@@ -238,6 +244,8 @@ static func _check_bosses(data_set: DataSet) -> void:
 			continue
 		for message in profile_errors(profile, abilities, auras):
 			data_set.add_error("ai_profiles/%s" % name, 0, "phasen", message)
+		for message in help_flight_errors(profile, lines, check_lines):
+			data_set.add_error("ai_profiles/%s" % name, 0, "hilferuf/flucht", message)
 	for row: TableRow in data_set.get_rows("gegner"):
 		for message in enemy_boss_errors(row, _profile(str(row.get_value("ki_profil", "")))):
 			data_set.add_error("gegner.csv", row.line, "faehigkeiten", message)
@@ -310,6 +318,33 @@ static func profile_errors(profile: AiProfileData, abilities: Dictionary, auras:
 		for id in phase.beim_start:
 			if not abilities.is_empty() and not abilities.has(String(id)):
 				errors.append("%s: Fähigkeit ‚%s‘ in beim_start gibt es nicht (%s)." % [label, id, ABILITY_FOLDER])
+	return errors
+
+
+## Fehler zu Hilferuf und Flucht eines KI-Profils (#80): Radius, Schwellen,
+## Dauer und Strecke, Verweise auf sprueche.csv. lines: bekannte Spruch-IDs;
+## check_lines false = Verweise nicht prüfen (Datensatz ohne sprueche.csv,
+## z. B. in Tests). Auch für Tests.
+static func help_flight_errors(profile: AiProfileData, lines: Dictionary,
+		check_lines := true) -> PackedStringArray:
+	var errors := PackedStringArray()
+	if profile.hilferuf:
+		if profile.hilferuf_radius <= 0.0:
+			errors.append("hilferuf_radius muss größer als 0 sein (%s)." % profile.hilferuf_radius)
+		if profile.hilferuf_ab_leben <= 0.0 or profile.hilferuf_ab_leben > 100.0:
+			errors.append("hilferuf_ab_leben muss zwischen 0 und 100 liegen (%s)." % profile.hilferuf_ab_leben)
+	if profile.flucht_ab_leben < 0.0 or profile.flucht_ab_leben > 100.0:
+		errors.append("flucht_ab_leben muss zwischen 0 und 100 liegen (%s)." % profile.flucht_ab_leben)
+	if profile.has_flight():
+		if profile.flucht_dauer_min <= 0.0 or profile.flucht_dauer_max < profile.flucht_dauer_min:
+			errors.append("Fluchtdauer: 0 < flucht_dauer_min ≤ flucht_dauer_max (ist %s bis %s)."
+					% [profile.flucht_dauer_min, profile.flucht_dauer_max])
+		if profile.flucht_strecke <= 0.0:
+			errors.append("flucht_strecke muss größer als 0 sein (%s)." % profile.flucht_strecke)
+	for field: String in ["hilferuf_spruch", "flucht_spruch"]:
+		var id := String(profile.get(field))
+		if check_lines and id != "" and not lines.has(id):
+			errors.append("%s: Spruch ‚%s‘ gibt es nicht in %s.csv." % [field, id, SPEECH_TABLE])
 	return errors
 
 

@@ -403,6 +403,23 @@ extends Node
 ##                                        je Gebiet Anzahl, Arten und Stufen der
 ##                                        Gegner aus, die sie sehen („Probe:“).
 ##                                        Dateien startzone_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-flucht
+##                                        Hilferuf, Flucht und Sprechblasen (#80)
+##                                        auf der Wolfswiese: Bandit ruft mit
+##                                        Sprechblase, Nachbarn derselben Familie
+##                                        kommen (Wolf und ferner Bandit nicht),
+##                                        fliehender Bandit mit Sprechblase und
+##                                        „Flucht“ im Overlay (F8), Rückkehr in
+##                                        den Kampf, Boss-Phasensprüche als
+##                                        Sprechblase. Dateien ki80_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-flucht-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-flucht-probe
+##                                        Zwei-Instanzen-Probe (#80): A (Host)
+##                                        greift einen Banditen an und bringt ihn
+##                                        unter 70 % und 15 %; B (Client) sieht
+##                                        Hilferuf, Flucht und Sprechblasen und
+##                                        fotografiert sie. Beide geben jeden
+##                                        Spruch und Zustand aus („Probe:“)
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -458,6 +475,8 @@ const ARG_GATHER_PROBE := "--ui-screenshots-sammeln-probe"
 const ARG_BUILD := "--ui-screenshots-bau"
 const ARG_BUILD_PROBE := "--ui-screenshots-bau-probe"
 const ARG_STARTZONE := "--ui-screenshots-startzone"
+const ARG_FLIGHT := "--ui-screenshots-flucht"
+const ARG_FLIGHT_PROBE := "--ui-screenshots-flucht-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -521,6 +540,8 @@ var _gather_probe := false
 var _build_tour := false
 var _build_probe := false
 var _startzone := false
+var _flight_tour := false
+var _flight_probe := false
 var _is_client := false
 
 
@@ -582,6 +603,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var build := false
 	var build_probe := false
 	var startzone := false
+	var flight := false
+	var flight_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -686,6 +709,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			build_probe = true
 		elif arg == ARG_STARTZONE:
 			startzone = true
+		elif arg == ARG_FLIGHT:
+			flight = true
+		elif arg == ARG_FLIGHT_PROBE:
+			flight_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -744,6 +771,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._build_tour = build and hud
 	node._build_probe = build_probe and (hud or join)
 	node._startzone = startzone and (hud or join)
+	node._flight_tour = flight and hud
+	node._flight_probe = flight_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -751,7 +780,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _startzone:
+	if _flight_probe:
+		if _is_client:
+			_run_flight_probe_client()
+		else:
+			_run_flight_probe_host()
+	elif _flight_tour:
+		_run_flight_tour()
+	elif _startzone:
 		_run_startzone_tour()
 	elif _build_probe and _is_client:
 		_run_build_probe_client()
@@ -8478,4 +8514,262 @@ func _run_startzone_tour() -> void:
 		_ai_overview(center, float(shot[2]), float(shot[3]))
 		await _wait(0.6)
 		await _shot(_startzone_name("%s_%s" % [shot[0], String(shot[1]).to_snake_case()]))
+	get_tree().quit()
+
+
+# --- Hilferuf, Flucht und Sprechblasen (#80) ----------------------------------
+
+## Stufe der Banditen in der Tour; der Spieler ist so hoch, dass sie für ihn
+## grau sind und ihn nicht von selbst bemerken (nur der Hilferuf holt sie).
+const FLIGHT_ENEMY_LEVEL := 5
+const FLIGHT_PLAYER_LEVEL := 15
+
+
+func _flight_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "ki80_%dx%d_%s" % [size.x, size.y, label]
+
+
+func _flight_log(label: String, enemies: Array) -> void:
+	var parts: PackedStringArray = []
+	for entry: Variant in enemies:
+		var enemy := entry as Enemy if is_instance_valid(entry) else null
+		if enemy == null:
+			continue
+		var ai := enemy.get_ai()
+		var stats := enemy.get_stats()
+		parts.append("%s (%s) %s Leben=%d%% Sprechblase=„%s“ Abstand-Heim=%.1f%s" % [enemy.name, enemy.enemy_id,
+				ai.get_state_name(), roundi(stats.health / maxf(1.0, stats.max_health) * 100.0), enemy.get_speech(),
+				_boss_flat(enemy.global_position, ai.home),
+				" gerufen=%s geflohen=%s" % [ai.help_called, ai.has_fled] if Network.is_host() else ""])
+	print("Probe: %s – %s" % [label, " | ".join(parts)])
+
+
+## Warten, bis enemy etwas sagt (Sprechblase), Spieler am Leben halten.
+## Gibt den Text zurück (leer = nichts gesagt).
+func _flight_wait_speech(enemy: Enemy, players: Array, limit: float) -> String:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		if is_instance_valid(enemy) and enemy.get_speech() != "":
+			return enemy.get_speech()
+		await _boss_wait_alive(players, 0.05)
+	return ""
+
+
+## Bild aufnehmen, nachdem ein paar Bilder gelaufen sind: Namensplaketten
+## und Sprechblasen stehen dann schon für die neue Kamera.
+func _flight_shot(label: String) -> void:
+	for i in 3:
+		await get_tree().process_frame
+	await _shot(_flight_name(label))
+
+
+## Bildschirmfoto-Tour (#80) auf der Wolfswiese: Bandit ruft um Hilfe,
+## Nachbarn derselben Familie kommen (Wolf und ferner Bandit nicht), Flucht
+## mit Sprechblase, Rückkehr in den Kampf, Boss-Phasensprüche.
+func _run_flight_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+	if manager == null or overlays.is_empty():
+		push_error("UiScreenshots: Gegner oder KI-Overlay fehlen")
+		get_tree().quit(1)
+		return
+	var overlay := overlays[0] as EnemyAiOverlay
+	# Namensplaketten der Gegner an (die Blase steht darüber), am Ende wie vorher.
+	var plates_before := _spell_enemy_plates(world, true)
+	player.get_experience().request_dev("set_level", FLIGHT_PLAYER_LEVEL)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(0, 0, 5), center)
+	await _wait(4.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var players: Array = [player]
+	# Rufer, zwei Nachbarn (andere Spawngruppen, auch ein Schütze), ein Wolf
+	# und ein Bandit außerhalb von 12 m.
+	var caller := _ai_spawn(manager, &"bandit", FLIGHT_ENEMY_LEVEL, center, 1)
+	var helper := _ai_spawn(manager, &"bandit", FLIGHT_ENEMY_LEVEL, center + Vector3(-8, 0, -4), 2)
+	var archer := _ai_spawn(manager, &"banditenschuetze", FLIGHT_ENEMY_LEVEL, center + Vector3(7, 0, -5), 3)
+	var wolf := _ai_spawn(manager, &"wolf_jung", 3, center + Vector3(5, 0, 3), 0)
+	var far := _ai_spawn(manager, &"bandit", FLIGHT_ENEMY_LEVEL, center + Vector3(-3, 0, -16), 4)
+	var all: Array = [caller, helper, archer, wolf, far]
+	for enemy: Enemy in all:
+		enemy.ability_ids = PackedStringArray()
+	await _wait(1.0)
+	_flight_log("Tour vor dem Kampf", all)
+	# 1. Hilferuf unter 70 %.
+	Combat.deal_damage(player, caller, 1.0, &"physisch")
+	await _boss_wait_alive(players, 0.6)
+	caller.get_stats().set_health(caller.get_stats().max_health * 0.65)
+	var help_text: String = await _flight_wait_speech(caller, players, 2.0)
+	await _boss_wait_alive(players, 0.4)
+	_flight_log("Tour Hilferuf („%s“)" % help_text, all)
+	_use_side(caller, player, null, 0.8)
+	await _flight_shot("hilferuf_sprechblase")
+	# Übersicht mit Overlay: wer kommt, wer bleibt in Ruhe.
+	overlay.set_overlay_visible(true)
+	_ai_overview(center + Vector3(0, 0, -5), 11.0, 18.0)
+	overlay.refresh()
+	await _boss_wait_alive(players, 0.3)
+	_flight_log("Tour Hilferuf Übersicht", all)
+	await _flight_shot("hilferuf_nachbarn_kommen")
+	overlay.set_overlay_visible(false)
+	# Die Nachbarn verschwinden, damit die Flucht frei zu sehen ist.
+	await _boss_wait_alive(players, 1.5)
+	for enemy: Enemy in [helper, archer]:
+		enemy.queue_free()
+	all = [caller, wolf, far]
+	await _boss_wait_alive(players, 0.5)
+	# 2. Flucht unter 15 %.
+	caller.get_stats().set_health(caller.get_stats().max_health * 0.12)
+	var fled: bool = await _boss_wait_state(caller, players, EnemyAi.State.FLEE, 2.0)
+	await _boss_wait_alive(players, 0.7)
+	_flight_log("Tour Flucht (%s, Dauer %.1f s)" % [fled, caller.get_ai().get_flee_limit()], all)
+	_use_side(caller, player, null, 0.8)
+	await _flight_shot("flucht_sprechblase")
+	overlay.set_overlay_visible(true)
+	_use_side(caller, caller, overlay, 0.9)
+	await _boss_wait_alive(players, 0.2)
+	_flight_log("Tour Flucht Overlay", all)
+	await _flight_shot("flucht_overlay")
+	# 3. Zurück in den Kampf.
+	var back: bool = await _boss_wait_state(caller, players, EnemyAi.State.COMBAT, 8.0)
+	await _boss_wait_alive(players, 1.0)
+	_use_side(caller, player, overlay, 1.0)
+	_flight_log("Tour zurück im Kampf (%s)" % back, all)
+	await _flight_shot("flucht_zurueck_im_kampf")
+	overlay.set_overlay_visible(false)
+	for enemy: Variant in all:
+		if is_instance_valid(enemy):
+			(enemy as Enemy).queue_free()
+	await _wait(1.0)
+	player.get_stats().refill()
+	# 4. Boss-Phasensprüche.
+	var boss := manager.spawn_free(&"banditenhauptmann", 10, Transform3D(Basis.IDENTITY, center))
+	await _wait(1.0)
+	Combat.deal_damage(player, boss, 1.0, &"physisch")
+	var phase_one: String = await _flight_wait_speech(boss, players, 2.0)
+	await _boss_wait_alive(players, 0.5)
+	_flight_log("Tour Boss Phase 1 („%s“)" % phase_one, [boss])
+	_use_side(boss, player, null, 0.9)
+	await _flight_shot("boss_spruch_phase1")
+	await _boss_wait_alive(players, 3.5)
+	boss.get_stats().set_health(boss.get_stats().max_health * 0.45)
+	await _boss_wait_alive(players, 0.8)
+	_flight_log("Tour Boss Phase 2 („%s“)" % boss.get_speech(), [boss])
+	_use_side(boss, player, null, 0.9)
+	await _flight_shot("boss_spruch_phase2")
+	_spell_enemy_plates(world, plates_before)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#80), Host (A): Sobald der Client da ist, stehen
+## beide vor zwei Banditen. A greift den ersten an, bringt ihn unter 70 %
+## (Hilferuf, der zweite kommt) und unter 15 % (Flucht). Gibt jeden Spruch
+## und Zustand mit Host-Zeit aus.
+func _run_flight_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", FLIGHT_PLAYER_LEVEL)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(-1, 0, 4), center)
+	await _wait(6.0)
+	var caller := _ai_spawn(manager, &"bandit", FLIGHT_ENEMY_LEVEL, center, 1)
+	var helper := _ai_spawn(manager, &"bandit", FLIGHT_ENEMY_LEVEL, center + Vector3(-8, 0, -4), 2)
+	var enemies: Array = [caller, helper]
+	for enemy: Enemy in enemies:
+		enemy.ability_ids = PackedStringArray()
+		enemy.speech_shown.connect(func(text: String) -> void:
+			print("Probe: Host %.2f s %s sagt „%s“" % [Network.host_time(), enemy.name, text]))
+		enemy.get_ai().state_changed.connect(func(state: int) -> void:
+			print("Probe: Host %.2f s %s Zustand %s" % [Network.host_time(), enemy.name,
+					EnemyAi.STATE_NAMES.get(state, "?")]))
+	await _wait(4.0)
+	var players: Array = world.get_all_players()
+	_flight_log("Host vor dem Angriff", enemies)
+	Combat.deal_damage(player, caller, 1.0, &"physisch")
+	await _boss_wait_alive(players, 2.0)
+	caller.get_stats().set_health(caller.get_stats().max_health * 0.65)
+	await _boss_wait_alive(players, 4.0)
+	_flight_log("Host nach dem Hilferuf", enemies)
+	caller.get_stats().set_health(caller.get_stats().max_health * 0.12)
+	await _boss_wait_state(caller, players, EnemyAi.State.FLEE, 2.0)
+	_flight_log("Host Flucht (Dauer %.1f s)" % caller.get_ai().get_flee_limit(), enemies)
+	await _boss_wait_state(caller, players, EnemyAi.State.COMBAT, 8.0)
+	_flight_log("Host zurück im Kampf", enemies)
+	await _boss_wait_alive(players, 6.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#80), Client (B): steht neben A und schaut zu. Gibt
+## jede Sprechblase und jeden Zustand aus, die er vom Host bekommt, und
+## fotografiert Hilferuf und Flucht.
+func _run_flight_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", FLIGHT_PLAYER_LEVEL)
+	_spell_enemy_plates(world, true)
+	var center := _ai_point(Vector3.ZERO)
+	_ai_place(world, center + Vector3(2, 0, 5), center)
+	await _wait(2.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var watched: Dictionary = {}
+	var enemies: Array = []
+	var help_shot := false
+	var flight_shot := false
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 90000 and not (help_shot and flight_shot):
+		for unit in Unit.all_units(get_tree()):
+			var enemy := unit as Enemy
+			if enemy == null or watched.has(enemy.get_instance_id()) or enemy.enemy_id != &"bandit" \
+					or _boss_flat(enemy.global_position, center) > 12.0:
+				continue
+			watched[enemy.get_instance_id()] = true
+			enemies.append(enemy)
+			print("Probe: Client sieht %s" % enemy.name)
+			enemy.speech_shown.connect(func(text: String) -> void:
+				print("Probe: Client %.2f s %s sagt „%s“" % [Network.host_time(), enemy.name, text]))
+			enemy.get_ai().state_changed.connect(func(state: int) -> void:
+				print("Probe: Client %.2f s %s Zustand %s" % [Network.host_time(), enemy.name,
+						EnemyAi.STATE_NAMES.get(state, "?")]))
+		for entry: Variant in enemies:
+			var enemy := entry as Enemy if is_instance_valid(entry) else null
+			if enemy == null:
+				continue
+			if not help_shot and enemy.get_speech() != "" and enemy.get_ai().state == EnemyAi.State.COMBAT:
+				help_shot = true
+				await _wait(0.4)
+				_flight_log("Client Hilferuf", enemies)
+				await _flight_shot("probe_client_hilferuf")
+			elif not flight_shot and enemy.get_ai().state == EnemyAi.State.FLEE:
+				flight_shot = true
+				await _wait(0.6)
+				_flight_log("Client Flucht", enemies)
+				await _flight_shot("probe_client_flucht")
+		await get_tree().process_frame
+	_flight_log("Client nach den Bildern (Hilferuf %s, Flucht %s)" % [help_shot, flight_shot], enemies)
+	await _wait(8.0)
+	_flight_log("Client Ende", enemies)
+	Network.leave_session()
+	await _wait(0.5)
 	get_tree().quit()
