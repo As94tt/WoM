@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="AssetCatalogData" format=3]
+
+[ext_resource type="Script" path="res://scripts/bau/asset_catalog_data.gd" id="1_data"]
+[ext_resource type="Script" path="res://scripts/bau/asset_catalog_entry.gd" id="2_entry"]
+
+[sub_resource type="Resource" id="Entry_house"]
+script = ExtResource("2_entry")
+scene = "res://scenes/world/props/house.tscn"
+category = &"gebaeude"
+display_name = "Haus"
+
+[sub_resource type="Resource" id="Entry_tent"]
+script = ExtResource("2_entry")
+scene = "res://scenes/world/props/tent.tscn"
+category = &"gebaeude"
+display_name = "Zelt"
+
+[sub_resource type="Resource" id="Entry_tower"]
+script = ExtResource("2_entry")
+scene = "res://scenes/world/props/tower.tscn"
+category = &"gebaeude"
+display_name = "Turm"
+
+[sub_resource type="Resource" id="Entry_watchtower"]
+script = ExtResource("2_entry")
+scene = "res://scenes/world/props/watchtower.tscn"
+category = &"gebaeude"
+display_name = "Wachturm"
+
+[sub_resource type="Resource" id="Entry_big_tree"]
+script = ExtResource("2_entry")
+scene = "res://scenes/world/props/big_tree.tscn"
+category = &"baeume"
+display_name = "Großer Baum"
+
+[resource]
+script = ExtResource("1_data")
+root_dir = "res://assets/welt"
+category_names = {
+"baeume": "Bäume",
+"steine": "Steine",
+"zaeune": "Zäune",
+"gebaeude": "Gebäude"
+}
+entries = Array[ExtResource("2_entry")]([SubResource("Entry_house"), SubResource("Entry_tent"), SubResource("Entry_tower"), SubResource("Entry_watchtower"), SubResource("Entry_big_tree")])
+preview_cache_dir = "user://katalog_vorschau"
+thumbnail_size = 128
