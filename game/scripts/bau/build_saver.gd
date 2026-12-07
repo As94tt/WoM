@@ -35,15 +35,18 @@ var editor_layout_path := "res://.godot/editor/editor_layout.cfg"
 var refresh_cache := true
 
 
-## Ein Gebiet speichern. changes wie BuildChanges.get_changes(zone_path).
+## Ein Gebiet speichern. changes wie BuildChanges.get_changes(zone_path),
+## seit #106 zusätzlich gesetzte (added, BuildChanges.get_added) und
+## gelöschte Objekte (removed, BuildChanges.get_removed).
 ## Ergebnis: {"ok": bool, "zone_path", "file": geschriebene Datei, "count":
 ## Anzahl Objekte, "error": Grund oder "", "stale": bool, "editor_open": bool,
 ## "backup": Pfad der Sicherung oder ""}.
-func save_zone(zone_path: String, changes: Array) -> Dictionary:
+func save_zone(zone_path: String, changes: Array, added: Array = [], removed: Array = []) -> Dictionary:
 	var file: String = path_resolver.call(zone_path)
-	var result := {"ok": false, "zone_path": zone_path, "file": file, "count": changes.size(), "error": "",
+	var result := {"ok": false, "zone_path": zone_path, "file": file,
+			"count": changes.size() + added.size() + removed.size(), "error": "",
 			"stale": false, "editor_open": is_open_in_editor(zone_path), "backup": ""}
-	if changes.is_empty():
+	if result["count"] == 0:
 		result["ok"] = true
 		return result
 	if not FileAccess.file_exists(file):
@@ -55,7 +58,7 @@ func save_zone(zone_path: String, changes: Array) -> Dictionary:
 		result["error"] = "Datei ist kein reiner UTF-8-Text"
 		return result
 	# 1. Patchen.
-	var patched := SceneTextPatcher.patch(old_text, changes)
+	var patched := SceneTextPatcher.patch(old_text, changes, added, removed)
 	if not patched["ok"]:
 		result["error"] = patched["error"]
 		result["stale"] = patched["stale"]
@@ -63,12 +66,12 @@ func save_zone(zone_path: String, changes: Array) -> Dictionary:
 	var new_text: String = patched["text"]
 	# 2. Zeilenprüfung.
 	var line_error := SceneTextPatcher.verify_lines(old_text, new_text, patched["changed_lines"],
-			patched["inserted_lines"])
+			patched["inserted_lines"], patched["removed_lines"])
 	if line_error != "":
 		result["error"] = "Prüfung fehlgeschlagen: %s" % line_error
 		return result
 	# 3. Probeladen.
-	var load_error := _verify_load(file, old_text, new_text, patched["expected"])
+	var load_error := _verify_load(file, old_text, new_text, patched)
 	if load_error != "":
 		result["error"] = "Prüfung fehlgeschlagen: %s" % load_error
 		return result
@@ -121,8 +124,12 @@ static func display_path(path: String) -> String:
 
 # --- Stufen -------------------------------------------------------------------
 
-## Prüfung 2: alte und neue Fassung als Kopie laden und vergleichen.
-func _verify_load(file: String, old_text: String, new_text: String, expected: Dictionary) -> String:
+## Prüfung 2: alte und neue Fassung als Kopie laden und vergleichen:
+## Knotenzahl = alt + gesetzt − gelöscht (node_delta), Soll-Werte der
+## geänderten und gesetzten Knoten, gesetzte Knoten sind Instanzen der
+## richtigen Szene, gelöschte fehlen (#106).
+func _verify_load(file: String, old_text: String, new_text: String, patched: Dictionary) -> String:
+	var expected: Dictionary = patched["expected"]
 	DirAccess.make_dir_recursive_absolute(check_dir)
 	var base := check_dir.path_join(file.get_file().get_basename())
 	var old_copy := base + "_vorher.tscn"
@@ -135,9 +142,10 @@ func _verify_load(file: String, old_text: String, new_text: String, expected: Di
 	DirAccess.remove_absolute(new_copy)
 	if new_scene == null or not new_scene.can_instantiate():
 		return "neue Fassung lädt nicht als Szene"
-	if old_scene != null and old_scene.get_state().get_node_count() != new_scene.get_state().get_node_count():
-		return "Knotenzahl geändert (%d statt %d)" % [new_scene.get_state().get_node_count(),
-				old_scene.get_state().get_node_count()]
+	var delta: int = patched.get("node_delta", 0)
+	if old_scene != null and old_scene.get_state().get_node_count() + delta != new_scene.get_state().get_node_count():
+		return "Knotenzahl stimmt nicht (%d statt %d)" % [new_scene.get_state().get_node_count(),
+				old_scene.get_state().get_node_count() + delta]
 	var state := new_scene.get_state()
 	for node_path: String in expected:
 		var actual := scene_state_value(state, node_path)
@@ -145,7 +153,30 @@ func _verify_load(file: String, old_text: String, new_text: String, expected: Di
 			return "Knoten %s fehlt in der neuen Fassung" % node_path
 		if not SceneTextPatcher.values_near(actual, expected[node_path]):
 			return "Knoten %s steht nicht an der Soll-Stelle" % node_path
+	var added: Dictionary = patched.get("added_nodes", {})
+	for node_path: String in added:
+		if scene_state_instance(state, node_path) != added[node_path]:
+			return "Knoten %s ist keine Instanz von %s" % [node_path, display_path(added[node_path])]
+	for node_path: String in patched.get("removed_nodes", PackedStringArray()):
+		if not added.has(node_path) and _state_has_node(state, node_path):
+			return "Knoten %s ist noch da" % node_path
 	return ""
+
+
+## Szene, deren Instanz der Knoten ist ("" = keine Instanz oder fehlt).
+static func scene_state_instance(state: SceneState, node_path: String) -> String:
+	for idx in state.get_node_count():
+		if String(state.get_node_path(idx)).trim_prefix("./") == node_path:
+			var scene := state.get_node_instance(idx)
+			return scene.resource_path if scene != null else ""
+	return ""
+
+
+static func _state_has_node(state: SceneState, node_path: String) -> bool:
+	for idx in state.get_node_count():
+		if String(state.get_node_path(idx)).trim_prefix("./") == node_path:
+			return true
+	return false
 
 
 ## Wert {x, z, yaw} eines Knotens aus einem SceneState oder {} (fehlt).

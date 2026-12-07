@@ -23,14 +23,18 @@ extends RefCounted
 ## snap_to_ground, GatherNode) setzen sie nach einer Bewegung neu.
 
 ## Sammelknoten, deren direkte Kinder auswählbar sind.
-const COLLECTIONS: Array[StringName] = [&"Buildings", &"Placeholders", &"Gather", &"Points", &"Npcs"]
+## Props (#106): neue Objekte aus dem Asset-Katalog.
+const COLLECTIONS: Array[StringName] = [&"Buildings", &"Placeholders", &"Gather", &"Points", &"Npcs", &"Props"]
+## Sammelknoten, deren Szenen-Instanzen gelöscht und kopiert werden dürfen
+## (#106); Spawns, Punkte, NPC-Punkte und Sammelobjekte gehören W3 bis W6.
+const DELETABLE_COLLECTIONS: Array[StringName] = [&"Buildings", &"Props"]
 ## Teile eines Knotens, die nicht zur Hüllbox zählen (Spawn-Fläche der
 ## Platzhalter, Glitzern der Sammelobjekte, Umriss der Spawnbereiche).
 const SKIP_NAMES: Array[StringName] = [&"Area", &"LootSparkle", &"DebugArea"]
 ## Hinweis im Infofeld bei Objekten, denen Navigation, Karte oder NPCs erst
 ## nach Speichern und Neustart folgen.
 const RESTART_HINT := "Navigation, Karte und NPCs erst nach Speichern und Neustart."
-const RESTART_COLLECTIONS: Array[StringName] = [&"Buildings", &"Npcs"]
+const RESTART_COLLECTIONS: Array[StringName] = [&"Buildings", &"Npcs", &"Props"]
 
 
 ## Gebiet, zu dessen Szene node gehört, oder null.
@@ -47,6 +51,13 @@ static func is_selectable(node: Node) -> bool:
 		return false
 	var parent := node.get_parent()
 	return parent != null and parent.get_parent() == zone and COLLECTIONS.has(parent.name)
+
+
+## Darf gelöscht und kopiert werden (#106): auswählbare Szenen-Instanz direkt
+## unter Buildings oder Props.
+static func can_delete(node: Node) -> bool:
+	return is_selectable(node) and node.scene_file_path != "" \
+			and DELETABLE_COLLECTIONS.has(node.get_parent().name)
 
 
 ## Auswählbar und sichtbar (im Entwickler-Panel ausgeblendete Platzhalter
