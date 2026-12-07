@@ -25,6 +25,9 @@ extends RefCounted
 ## Datei: Weicht der Wert einer zu ändernden Zelle in der Datei vom
 ## Basiswert ab (verglichen wird der umgewandelte Wert, „1,5“ = „1.5“), wird
 ## nichts gepatcht.
+##
+## Seit W3b (#139) legt patch() außerdem ganze Zeilen an (added) und löscht
+## sie (removed), siehe dort.
 
 const DELIMITER := ";"
 const QUOTE := "\""
@@ -37,13 +40,30 @@ const STALE_REASON := "Zeile seit dem Start geändert (z. B. in Excel): Tabellen
 
 ## Patcht text mit den Zeilenänderungen. Ergebnis:
 ## {"ok": bool, "text": String, "error": String, "stale": bool,
-##  "changed_cells": {Satznummer → PackedInt32Array (Zellen)},
+##  "changed_cells": {Satznummer (alter Text) → PackedInt32Array (Zellen)},
 ##  "key_lines": {Schlüssel → Zeilennummer (ab 1) im neuen Text},
-##  "expected": {Schlüssel → {Spalte → Text}}, "count": geänderte Zellen}.
+##  "expected": {Schlüssel → {Spalte → Text}}, "count": geänderte Zellen,
+##  "added_records": PackedInt32Array (neue Sätze, Nummern im neuen Text),
+##  "removed_records": PackedInt32Array (gelöschte Sätze, Nummern im alten
+##  Text), "removed_keys": PackedStringArray}.
 ## Bei ok == false ist text der unveränderte Eingabetext.
-static func patch(text: String, schema: TableSchema, changes: Array) -> Dictionary:
+##
+## Seit W3b (#139) zusätzlich Zeilen anlegen und löschen:
+## - added: [{"key": "wolfswiese_wolf_jung", "cells": {Spalte: Text}}, …] in
+##   dieser Reihenfolge. Die neuen Zeilen stehen hinter der letzten
+##   Datenzeile (nicht hinter Kommentaren oder Leerzeilen am Ende), mit dem
+##   Zeilenende der Datei (LF oder CRLF), alle Spalten der Kopfzeile in ihrer
+##   Reihenfolge (fehlende Zellen leer, Schlüsselspalten aus dem Schlüssel).
+##   Steht der Schlüssel schon in der Datei, gilt sie als veraltet.
+## - removed: [{"key", "base": {Spalte: Text}}, …]: Der ganze Satz samt
+##   Zeilenende fällt weg, Kommentarzeilen darüber bleiben stehen. Fehlt die
+##   Zeile oder weicht eine Zelle vom Basiswert ab, gilt die Datei als
+##   veraltet.
+static func patch(text: String, schema: TableSchema, changes: Array, added: Array = [],
+		removed: Array = []) -> Dictionary:
 	var result := {"ok": false, "text": text, "error": "", "stale": false, "changed_cells": {},
-			"key_lines": {}, "expected": {}, "count": 0}
+			"key_lines": {}, "expected": {}, "count": 0, "added_records": PackedInt32Array(),
+			"removed_records": PackedInt32Array(), "removed_keys": PackedStringArray()}
 	var table := read_table(text, schema)
 	if not table["ok"]:
 		result["error"] = table["error"]
@@ -51,11 +71,38 @@ static func patch(text: String, schema: TableSchema, changes: Array) -> Dictiona
 	var records: Array = table["records"]
 	var header: Dictionary = table["header"]
 	var rows: Dictionary = table["rows"]
+	# --- Löschen (#139) ---
+	var removed_keys: Dictionary = {}
+	for entry: Dictionary in removed:
+		var key := str(entry.get("key", ""))
+		if removed_keys.has(key):
+			result["error"] = "Zeile ‚%s‘ doppelt gelöscht" % key
+			return result
+		if not rows.has(key):
+			result["error"] = "Zeile ‚%s‘ fehlt in %s (%s)" % [key, schema.file_name(), STALE_REASON]
+			result["stale"] = true
+			return result
+		var record: Dictionary = records[rows[key]]
+		var base: Dictionary = entry.get("base", {})
+		for column_name: String in base:
+			var column := column_of(schema, column_name)
+			if column == null or not header.has(column_name):
+				result["error"] = "Spalte %s gibt es in %s nicht" % [column_name, schema.file_name()]
+				return result
+			if not same_value(column, cell_value(text, record, header[column_name]), str(base[column_name])):
+				result["error"] = STALE_REASON
+				result["stale"] = true
+				return result
+		removed_keys[key] = rows[key]
+	# --- Zellen ändern ---
 	# Satznummer → {Zellennummer → neuer Rohtext}
 	var replacements: Dictionary = {}
 	var expected: Dictionary = {}
 	for change: Dictionary in changes:
 		var key := str(change.get("key", ""))
+		if removed_keys.has(key):
+			result["error"] = "Zeile ‚%s‘ zugleich geändert und gelöscht" % key
+			return result
 		if not rows.has(key):
 			result["error"] = "Zeile ‚%s‘ fehlt in %s (%s)" % [key, schema.file_name(), STALE_REASON]
 			result["stale"] = true
@@ -86,73 +133,144 @@ static func patch(text: String, schema: TableSchema, changes: Array) -> Dictiona
 			if same_value(column, current, new_text):
 				continue
 			replacements.get_or_add(index, {})[cell] = quote_cell(new_text)
-	# Neuen Text zusammensetzen: Zellen von hinten nach vorn ersetzen.
-	var indices := replacements.keys()
-	indices.sort()
-	indices.reverse()
-	var out := text
+	# --- Anlegen (#139) ---
+	var new_lines := PackedStringArray()
+	var added_keys: Dictionary = {}
+	for entry: Dictionary in added:
+		var key := str(entry.get("key", ""))
+		if added_keys.has(key):
+			result["error"] = "Zeile ‚%s‘ doppelt angelegt" % key
+			return result
+		if rows.has(key):
+			result["error"] = "Zeile ‚%s‘ steht schon in %s (%s)" % [key, schema.file_name(), STALE_REASON]
+			result["stale"] = true
+			return result
+		var built := _build_row(schema, header, records[table["header_index"]], text, key, entry.get("cells", {}))
+		if built["error"] != "":
+			result["error"] = built["error"]
+			return result
+		added_keys[key] = true
+		new_lines.append(built["line"])
+		expected[key] = built["cells"]
+	# --- Bearbeitungen am alten Text: [Anfang, Ende, neuer Text, Vorrang] ---
+	var edits: Array = []
 	var count := 0
 	var changed_cells: Dictionary = {}
-	for index: int in indices:
+	for index: int in replacements:
 		var record: Dictionary = records[index]
 		var cells: Array = record["cells"]
 		var cell_map: Dictionary = replacements[index]
+		var changed := PackedInt32Array()
+		var tail := ""
+		var last_cell := cells.size() - 1
 		var cell_indices := cell_map.keys()
 		cell_indices.sort()
-		cell_indices.reverse()
-		var changed := PackedInt32Array()
 		for cell: int in cell_indices:
 			count += 1
 			changed.append(cell)
 			if cell < cells.size():
 				var span: Dictionary = cells[cell]
 				var start: int = span["start"]
-				if index == 0 and cell == 0 and out.substr(start, 1) == BOM:
+				if index == 0 and cell == 0 and text.substr(start, 1) == BOM:
 					start += 1
-				out = out.substr(0, start) + str(cell_map[cell]) + out.substr(span["end"])
+				edits.append([start, int(span["end"]), str(cell_map[cell]), 1])
 			else:
 				# Zeile hat weniger Zellen als die Kopfzeile: fehlende anhängen.
-				var at: int = record["end"]
-				var missing := cell - cells.size() + 1
-				var tail: String = DELIMITER.repeat(missing) + str(cell_map[cell])
-				out = out.substr(0, at) + tail + out.substr(at)
-				cells = cells.duplicate()
-				for k in missing:
-					cells.append({"start": at, "end": at})
-		changed.sort()
+				tail += DELIMITER.repeat(cell - last_cell) + str(cell_map[cell])
+				last_cell = cell
+		if tail != "":
+			edits.append([int(record["end"]), int(record["end"]), tail, 1])
 		changed_cells[index] = changed
+	for key: String in removed_keys:
+		var index: int = removed_keys[key]
+		var record: Dictionary = records[index]
+		var to := _next_start(records, index, text.length())
+		var from: int = record["start"]
+		if to == int(record["end"]) and index > 0:
+			# Letzter Satz ohne Zeilenende: das Zeilenende davor fällt weg.
+			from = records[index - 1]["end"]
+		edits.append([from, to, "", 0])
+	if not new_lines.is_empty():
+		var anchor := _last_data_record(text, records, table["header_index"], removed_keys.values())
+		var at: int = records[anchor]["end"]
+		var ending := _line_ending(text, records, anchor)
+		var insert := ""
+		for line in new_lines:
+			insert += ending + line
+		edits.append([at, at, insert, 2])
+	# Von hinten nach vorn anwenden; an gleicher Stelle zuerst das längere
+	# Stück, bei leeren Stücken zuerst die neuen Zeilen (Zellen kommen davor).
+	edits.sort_custom(func(a: Array, b: Array) -> bool:
+		if a[0] != b[0]:
+			return a[0] > b[0]
+		if a[1] != b[1]:
+			return a[1] > b[1]
+		return a[3] > b[3])
+	var out := text
+	for edit: Array in edits:
+		out = out.substr(0, edit[0]) + str(edit[2]) + out.substr(edit[1])
+	# Nummern der neuen und gelöschten Sätze, Zeilen der Schlüssel.
+	var new_table := read_table(out, schema)
 	var key_lines: Dictionary = {}
-	var new_records := split_records(out)
+	var added_records := PackedInt32Array()
 	for key: String in expected:
-		var index: int = rows[key]
-		if index < new_records.size():
-			key_lines[key] = new_records[index]["line"]
+		if new_table["rows"].has(key):
+			var index: int = new_table["rows"][key]
+			key_lines[key] = new_table["records"][index]["line"]
+			if added_keys.has(key):
+				added_records.append(index)
+	added_records.sort()
+	var removed_records := PackedInt32Array(removed_keys.values())
+	removed_records.sort()
 	result["ok"] = true
 	result["text"] = out
 	result["changed_cells"] = changed_cells
 	result["key_lines"] = key_lines
 	result["expected"] = expected
 	result["count"] = count
+	result["added_records"] = added_records
+	result["removed_records"] = removed_records
+	result["removed_keys"] = PackedStringArray(removed_keys.keys())
 	return result
 
 
 ## Prüfung 1: new_text hat dieselben Sätze wie old_text, dieselben Zeichen
 ## zwischen den Sätzen (Zeilenenden, BOM) und in jedem Satz dieselben Zellen,
-## bis auf die Zellen aus changed_cells (patch()). "" oder der Grund.
-static func verify(old_text: String, new_text: String, changed_cells: Dictionary) -> String:
+## bis auf die Zellen aus changed_cells (patch(), Satznummern im alten Text).
+## Seit #139 zählen neue (added_records, Nummern im neuen Text) und gelöschte
+## Sätze (removed_records, Nummern im alten Text) nicht mit; nur vor einem
+## neuen bzw. gelöschten letzten Satz darf ein Zeilenende kommen oder gehen.
+## "" oder der Grund.
+static func verify(old_text: String, new_text: String, changed_cells: Dictionary,
+		added_records := PackedInt32Array(), removed_records := PackedInt32Array()) -> String:
 	if old_text.begins_with(BOM) != new_text.begins_with(BOM):
 		return "BOM verändert"
 	var old_records := split_records(old_text)
 	var new_records := split_records(new_text)
-	if old_records.size() != new_records.size():
-		return "Satzzahl stimmt nicht (vorher %d, nachher %d)" % [old_records.size(), new_records.size()]
+	var old_kept: Array[int] = []
+	var new_kept: Array[int] = []
 	for i in old_records.size():
+		if not removed_records.has(i):
+			old_kept.append(i)
+	for j in new_records.size():
+		if not added_records.has(j):
+			new_kept.append(j)
+	if old_kept.size() != new_kept.size() \
+			or old_records.size() - removed_records.size() + added_records.size() != new_records.size():
+		return "Satzzahl stimmt nicht (vorher %d, nachher %d, neu %d, gelöscht %d)" % [old_records.size(),
+				new_records.size(), added_records.size(), removed_records.size()]
+	for k in old_kept.size():
+		var i := old_kept[k]
+		var j := new_kept[k]
 		var old_record: Dictionary = old_records[i]
-		var new_record: Dictionary = new_records[i]
+		var new_record: Dictionary = new_records[j]
 		var old_gap := old_text.substr(old_record["end"], _next_start(old_records, i, old_text.length()) - old_record["end"])
-		var new_gap := new_text.substr(new_record["end"], _next_start(new_records, i, new_text.length()) - new_record["end"])
+		var new_gap := new_text.substr(new_record["end"], _next_start(new_records, j, new_text.length()) - new_record["end"])
 		if old_gap != new_gap:
-			return "Zeilenende nach Zeile %d verändert" % old_record["line"]
+			var appended := old_gap == "" and added_records.has(j + 1)
+			var dropped := new_gap == "" and j == new_records.size() - 1 and removed_records.has(i + 1)
+			if not appended and not dropped:
+				return "Zeilenende nach Zeile %d verändert" % old_record["line"]
 		var changed: PackedInt32Array = changed_cells.get(i, PackedInt32Array())
 		if changed.is_empty():
 			if _record_text(old_text, old_record) != _record_text(new_text, new_record):
@@ -455,6 +573,63 @@ static func _record_text(text: String, record: Dictionary) -> String:
 
 static func _next_start(records: Array, i: int, length: int) -> int:
 	return records[i + 1]["start"] if i + 1 < records.size() else length
+
+
+## Neue Zeile (#139): {"line": Text ohne Zeilenende, "cells": {Spalte: Text}
+## der Schema-Spalten und notiz, "error"}. Zellen in der Reihenfolge der
+## Kopfzeile; fehlende bleiben leer, Schlüsselspalten kommen aus key.
+static func _build_row(schema: TableSchema, header: Dictionary, header_record: Dictionary, text: String,
+		key: String, cells: Dictionary) -> Dictionary:
+	var result := {"line": "", "cells": {}, "error": ""}
+	var values := cells.duplicate()
+	var parts := key.split(DataSet.KEY_JOIN)
+	for k in schema.key_columns.size():
+		var key_column := schema.key_columns[k]
+		var key_part := parts[k] if k < parts.size() else ""
+		if values.has(key_column) and str(values[key_column]) != key_part:
+			result["error"] = "Zeile ‚%s‘: Schlüsselspalte %s passt nicht" % [key, key_column]
+			return result
+		values[key_column] = key_part
+	for column_name: String in values:
+		if column_of(schema, column_name) == null or not header.has(column_name):
+			result["error"] = "Spalte %s gibt es in %s nicht" % [column_name, schema.file_name()]
+			return result
+	for column in schema.columns:
+		var check := parse_cell(column, str(values.get(column.name, "")))
+		if check[1] != "":
+			result["error"] = "%s, %s: %s" % [key, column.name, check[1]]
+			return result
+	var names := record_values(text, header_record)
+	var line := PackedStringArray()
+	for c in names.size():
+		var column_name := names[c]
+		var own: bool = int(header.get(column_name, -1)) == c
+		var cell := str(values.get(column_name, "")) if own else ""
+		line.append(quote_cell(cell))
+		if own and column_of(schema, column_name) != null:
+			result["cells"][column_name] = cell
+	result["line"] = DELIMITER.join(line)
+	return result
+
+
+## Letzter Datensatz (keine Kommentar- oder Leerzeile), der nicht gelöscht
+## wird; ohne Daten die Kopfzeile (#139).
+static func _last_data_record(text: String, records: Array, header_index: int, removed: Array) -> int:
+	var last := header_index
+	for i in range(header_index + 1, records.size()):
+		if removed.has(i) or _is_blank_or_comment(record_values(text, records[i])):
+			continue
+		last = i
+	return last
+
+
+## Zeilenende hinter Satz index; am Dateiende das der Datei (sonst LF).
+static func _line_ending(text: String, records: Array, index: int) -> String:
+	var record: Dictionary = records[index]
+	var gap := text.substr(record["end"], _next_start(records, index, text.length()) - int(record["end"]))
+	if gap != "":
+		return gap
+	return "\r\n" if text.contains("\r\n") else "\n"
 
 
 static func _is_blank_or_comment(values: PackedStringArray) -> bool:

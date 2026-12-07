@@ -5,7 +5,8 @@ extends RefCounted
 ## wieder). Je Tabelle (Antworten in #107, Frage 6):
 ## 1. Text im Speicher patchen (TableTextPatcher): nur die geänderten Zellen,
 ##    mit Schutz vor veralteter Datei (Zeile z. B. in Excel geändert).
-## 2. Prüfung 1: gleiche Sätze, Zeilenenden und Zellen bis auf die erwarteten.
+## 2. Prüfung 1: gleiche Sätze, Zeilenenden und Zellen bis auf die erwarteten
+##    (seit W3b, #139, bis auf neue und gelöschte Zeilen).
 ## 3. Prüfung 2: Die neue Fassung als Ersatzdatei unter check_dir mit allen
 ##    übrigen Tabellen laden (DataSet.load_all mit overrides): alle Verweise
 ##    und Prüfungen (z. B. EnemyDataCheck) müssen bestehen, die geänderten
@@ -58,17 +59,19 @@ func load_schema(table: String) -> TableSchema:
 
 
 ## Trockenlauf: Stufen 1–3 ohne zu schreiben. Ergebnis wie save_table.
-func check_table(table: String, changes: Array) -> Dictionary:
-	return _run(table, changes, true)
+func check_table(table: String, changes: Array, added: Array = [], removed: Array = []) -> Dictionary:
+	return _run(table, changes, added, removed, true)
 
 
 ## Tabelle schreiben (Stufen 1–6). Ergebnis: {"ok", "table", "file",
 ## "count": geänderte Zeilen, "cells": geänderte Zellen, "error": Grund oder
 ## "", "stale", "locked", "backup": Sicherung oder "", "errors": Fehler der
 ## Prüfung (Array[DataError]), "warnings": PackedStringArray, "key_lines":
-## {Schlüssel → Zeile}}.
-func save_table(table: String, changes: Array) -> Dictionary:
-	return _run(table, changes, false)
+## {Schlüssel → Zeile}}. Seit W3b (#139) auch neue (added) und gelöschte
+## Zeilen (removed), siehe TableTextPatcher.patch; "count" zählt alle
+## berührten Zeilen.
+func save_table(table: String, changes: Array, added: Array = [], removed: Array = []) -> Dictionary:
+	return _run(table, changes, added, removed, false)
 
 
 ## Sicherung zurückspielen (über .tmp und Umbenennen). "" oder Grund.
@@ -100,12 +103,12 @@ static func is_locked(path: String) -> bool:
 
 # --- Stufen -------------------------------------------------------------------
 
-func _run(table: String, changes: Array, dry_run: bool) -> Dictionary:
+func _run(table: String, changes: Array, added: Array, removed: Array, dry_run: bool) -> Dictionary:
 	var file := target_file(table)
-	var result := {"ok": false, "table": table, "file": file, "count": changes.size(), "cells": 0, "error": "",
-			"stale": false, "locked": false, "backup": "", "errors": [], "warnings": PackedStringArray(),
-			"key_lines": {}}
-	if changes.is_empty():
+	var result := {"ok": false, "table": table, "file": file, "count": changes.size() + added.size() + removed.size(),
+			"cells": 0, "error": "", "stale": false, "locked": false, "backup": "", "errors": [],
+			"warnings": PackedStringArray(), "key_lines": {}}
+	if result["count"] == 0:
 		result["ok"] = true
 		return result
 	var schema := load_schema(table)
@@ -121,7 +124,7 @@ func _run(table: String, changes: Array, dry_run: bool) -> Dictionary:
 		result["error"] = "Datei ist kein reiner UTF-8-Text (in Excel als „CSV UTF-8“ speichern)"
 		return result
 	# 1. Patchen.
-	var patched := TableTextPatcher.patch(old_text, schema, changes)
+	var patched := TableTextPatcher.patch(old_text, schema, changes, added, removed)
 	if not patched["ok"]:
 		result["error"] = patched["error"]
 		result["stale"] = patched["stale"]
@@ -130,7 +133,8 @@ func _run(table: String, changes: Array, dry_run: bool) -> Dictionary:
 	result["cells"] = patched["count"]
 	result["key_lines"] = patched["key_lines"]
 	# 2. Satzprüfung.
-	var record_error := TableTextPatcher.verify(old_text, new_text, patched["changed_cells"])
+	var record_error := TableTextPatcher.verify(old_text, new_text, patched["changed_cells"],
+			patched["added_records"], patched["removed_records"])
 	if record_error != "":
 		result["error"] = "Prüfung fehlgeschlagen: %s" % record_error
 		return result
@@ -187,6 +191,10 @@ func _verify_load(table: String, schema: TableSchema, new_text: String, patched:
 		if data_set.errors.size() > 3:
 			texts.append("… (%d Fehler)" % data_set.errors.size())
 		return " · ".join(texts)
+	# Gelöschte Zeilen (#139) fehlen in der neuen Fassung.
+	for key: String in patched.get("removed_keys", PackedStringArray()):
+		if data_set.get_row(table, key) != null:
+			return "Zeile ‚%s‘ steht noch in der neuen Fassung" % key
 	var expected: Dictionary = patched["expected"]
 	for key: String in expected:
 		var row := data_set.get_row(table, key)

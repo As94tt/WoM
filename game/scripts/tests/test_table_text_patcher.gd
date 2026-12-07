@@ -311,3 +311,150 @@ func test_sicherungen_hoechstens_fuenf() -> void:
 			"jüngste Sicherung = Fassung vor dem letzten Speichern")
 	check(FileAccess.get_file_as_string(saver.target_file("spawngruppen")).contains("banditenhexer:1;4;6;8;"),
 			"Datei hat den letzten Stand")
+
+
+# --- Zeilen anlegen und löschen (#139, W3b) ------------------------------------------
+
+func _added(key: String, cells: Dictionary) -> Dictionary:
+	return {"key": key, "cells": cells}
+
+
+func _removed(key: String, base: Dictionary) -> Dictionary:
+	return {"key": key, "base": base}
+
+
+func test_zeile_anlegen_hinter_letzter_datenzeile() -> void:
+	var schema := _schema()
+	# Kommentar und Leerzeile am Ende: die neue Zeile kommt davor.
+	var source := SAMPLE + "# Ende\n\n"
+	var result := TableTextPatcher.patch(source, schema, [], [_added("luchs", {"stufe": "4", "aktiv": "ja",
+			"name": "Luchs; flink"})])
+	check(result["ok"], "angelegt: %s" % result["error"])
+	var lines := String(result["text"]).split("\n")
+	check_equal(lines[7], "luchs;4;;ja;;\"Luchs; flink\";", "alle Spalten der Kopfzeile, Schutz bei Semikolon")
+	check_equal(lines[6], "fuchs;1", "hinter der letzten Datenzeile")
+	check_equal(lines[8], "# Ende", "Kommentar am Ende bleibt dahinter")
+	check(String(result["text"]).begins_with(TableTextPatcher.BOM), "BOM bleibt")
+	check_equal(result["added_records"], PackedInt32Array([7]), "neuer Satz")
+	check_equal(int(result["key_lines"]["luchs"]), 8, "Zeile des neuen Schlüssels")
+	check_equal(TableTextPatcher.verify(source, result["text"], result["changed_cells"], result["added_records"],
+			result["removed_records"]), "", "Prüfung 1 kennt neue Zeilen")
+	check(TableTextPatcher.verify(source, result["text"], result["changed_cells"]) != "",
+			"ohne Angabe der neuen Zeile schlägt Prüfung 1 an")
+	check_equal(TableTextPatcher.row_cells(result["text"], schema, "luchs").get("name", ""), "Luchs; flink",
+			"liest sich zurück")
+	# Mehrere neue Zeilen in Reihenfolge, zusammen mit einer Zellenänderung an derselben Stelle.
+	var two := TableTextPatcher.patch(SAMPLE, schema, [_change("fuchs", {"name": ""}, {"name": "Fuchs"})],
+			[_added("luchs", {"stufe": "4"}), _added("dachs", {"stufe": "2"})])
+	check(two["ok"], "zwei neue: %s" % two["error"])
+	var two_lines := String(two["text"]).split("\n")
+	check_equal([two_lines[6], two_lines[7], two_lines[8]], ["fuchs;1;;;;Fuchs", "luchs;4;;;;;", "dachs;2;;;;;"],
+			"geänderte Zeile, dann die neuen in Reihenfolge")
+	check_equal(TableTextPatcher.verify(SAMPLE, two["text"], two["changed_cells"], two["added_records"],
+			two["removed_records"]), "", "Prüfung 1 mit Änderung und neuen Zeilen")
+
+
+func test_zeile_anlegen_crlf_und_ohne_zeilenende() -> void:
+	var schema := _schema()
+	var crlf := SAMPLE.replace("\n", "\r\n")
+	var result := TableTextPatcher.patch(crlf, schema, [], [_added("luchs", {"stufe": "4"})])
+	check(result["ok"], "CRLF angelegt")
+	check_equal(String(result["text"]).split("\r\n")[7], "luchs;4;;;;;", "neue Zeile")
+	check_equal(String(result["text"]).count("\r\n"), crlf.count("\r\n") + 1, "Zeilenende wie die Datei (CRLF)")
+	check(not String(result["text"]).replace("\r\n", "").contains("\n"), "kein einzelnes LF")
+	check_equal(TableTextPatcher.verify(crlf, result["text"], {}, result["added_records"], result["removed_records"]),
+			"", "Prüfung 1 mit CRLF")
+	# Datei ohne Zeilenende am Schluss.
+	var bare := SAMPLE.trim_suffix("\n")
+	var tail := TableTextPatcher.patch(bare, schema, [], [_added("luchs", {"stufe": "4"})])
+	check(String(tail["text"]).ends_with("fuchs;1\nluchs;4;;;;;"), "angehängt mit LF davor")
+	check_equal(TableTextPatcher.verify(bare, tail["text"], {}, tail["added_records"], tail["removed_records"]), "",
+			"Prüfung 1 ohne Zeilenende")
+
+
+func test_zeile_anlegen_abgelehnt() -> void:
+	var schema := _schema()
+	var exists := TableTextPatcher.patch(SAMPLE, schema, [], [_added("wolf", {"stufe": "1"})])
+	check(not exists["ok"] and exists["stale"], "Schlüssel steht schon in der Datei: veraltet")
+	check_equal(exists["text"], SAMPLE, "nichts gepatcht")
+	var invalid := TableTextPatcher.patch(SAMPLE, schema, [], [_added("luchs", {"stufe": "0"})])
+	check(not invalid["ok"] and String(invalid["error"]).contains("stufe"), "ungültiger Wert")
+	var required := TableTextPatcher.patch(SAMPLE, schema, [], [_added("luchs", {})])
+	check(not required["ok"] and String(required["error"]).contains("Pflichtfeld"), "Pflichtfeld fehlt")
+	var unknown := TableTextPatcher.patch(SAMPLE, schema, [], [_added("luchs", {"stufe": "1", "gibts": "x"})])
+	check(not unknown["ok"] and String(unknown["error"]).contains("gibts"), "unbekannte Spalte")
+	var twice := TableTextPatcher.patch(SAMPLE, schema, [], [_added("luchs", {"stufe": "1"}),
+			_added("luchs", {"stufe": "2"})])
+	check(not twice["ok"], "doppelt angelegt")
+
+
+func test_zeile_loeschen() -> void:
+	var schema := _schema()
+	# baer steht unter Kommentar und Leerzeile: die bleiben stehen.
+	var result := TableTextPatcher.patch(SAMPLE, schema, [], [], [_removed("baer", {"stufe": "7", "name": "Bär"})])
+	check(result["ok"], "gelöscht: %s" % result["error"])
+	check_equal(result["text"], SAMPLE.replace("baer;7;2;nein;;Bär;\n", ""), "nur der Satz samt Zeilenende fällt weg")
+	check_equal(result["removed_records"], PackedInt32Array([5]), "gelöschter Satz (alter Text)")
+	check_equal(TableTextPatcher.verify(SAMPLE, result["text"], {}, result["added_records"], result["removed_records"]),
+			"", "Prüfung 1 kennt gelöschte Zeilen")
+	check(TableTextPatcher.verify(SAMPLE, result["text"], {}) != "", "ohne Angabe schlägt Prüfung 1 an")
+	# Letzte Zeile ohne Zeilenende: das Zeilenende davor fällt weg.
+	var bare := SAMPLE.trim_suffix("\n")
+	var last := TableTextPatcher.patch(bare, schema, [], [], [_removed("fuchs", {"stufe": "1"})])
+	check_equal(last["text"], bare.trim_suffix("\nfuchs;1"), "letzte Zeile ohne Zeilenende")
+	check_equal(TableTextPatcher.verify(bare, last["text"], {}, last["added_records"], last["removed_records"]), "",
+			"Prüfung 1 letzte Zeile")
+	# CRLF: auch das CR fällt weg.
+	var crlf := SAMPLE.replace("\n", "\r\n")
+	var crlf_result := TableTextPatcher.patch(crlf, schema, [], [], [_removed("wolf", {})])
+	check_equal(crlf_result["text"], crlf.replace("wolf;3;1,5;ja;a:1|b:2;\"Wolf; grau\";alt\r\n", ""), "CRLF")
+	# Löschen und anlegen zusammen: die neue Zeile kommt hinter die letzte übrige.
+	var both := TableTextPatcher.patch(SAMPLE, schema, [], [_added("luchs", {"stufe": "4"})],
+			[_removed("fuchs", {"stufe": "1"})])
+	check(String(both["text"]).ends_with("baer;7;2;nein;;Bär;\nluchs;4;;;;;\n"), "Löschen und Anlegen zusammen")
+	check_equal(TableTextPatcher.verify(SAMPLE, both["text"], {}, both["added_records"], both["removed_records"]), "",
+			"Prüfung 1 mit beidem")
+
+
+func test_zeile_loeschen_veraltet() -> void:
+	var schema := _schema()
+	var changed := TableTextPatcher.patch(SAMPLE.replace("baer;7;", "baer;9;"), schema, [], [],
+			[_removed("baer", {"stufe": "7"})])
+	check(not changed["ok"] and changed["stale"], "andere Werte in der Datei: veraltet")
+	var gone := TableTextPatcher.patch(SAMPLE, schema, [], [], [_removed("luchs", {})])
+	check(not gone["ok"] and gone["stale"], "Zeile fehlt: veraltet")
+	var both := TableTextPatcher.patch(SAMPLE, schema, [_change("baer", {"stufe": "7"}, {"stufe": "8"})], [],
+			[_removed("baer", {})])
+	check(not both["ok"], "zugleich geändert und gelöscht")
+
+
+func test_speichern_neue_und_geloeschte_zeile_auf_kopie() -> void:
+	var saver := _saver("anlegen")
+	var copy := saver.target_file("spawngruppen")
+	var old_text := FileAccess.get_file_as_string(copy)
+	var cells := {"gebiet": "wolfswiese", "gegner": "wolf_jung:1", "stufe_min": "2", "stufe_max": "4", "anzahl": "4",
+			"respawn_s": "60", "gemeinsamer_angriff": "nein", "selten_stufe": "0", "selten_chance": "0",
+			"selten_zeit_min_s": "0", "selten_zeit_max_s": "0"}
+	var result := saver.save_table("spawngruppen", [], [_added("wolfswiese_wolf_jung", cells)],
+			[_removed("training_hexer", {"anzahl": "1"})])
+	check(result["ok"], "gespeichert: %s" % result["error"])
+	check_equal(result["count"], 2, "zwei Zeilen")
+	var new_text := FileAccess.get_file_as_string(copy)
+	var lines := new_text.split("\n")
+	check_equal(lines.size(), old_text.split("\n").size(), "eine weg, eine dazu")
+	check(not new_text.contains("training_hexer"), "Hexer-Zeile weg")
+	check(new_text.contains("# Testgelände (#36)"), "Kommentar bleibt")
+	check_equal(lines[lines.size() - 2], "wolfswiese_wolf_jung;wolfswiese;wolf_jung:1;2;4;4;60;nein;;0;0;0;0;;",
+			"neue Zeile am Ende")
+	var data := DataSet.load_all(Data.SCHEMA_DIR, Data.TABLE_DIR, {"spawngruppen": copy})
+	check(data.is_valid(), "Kopie besteht die Datenprüfung")
+	check(data.get_row("spawngruppen", "training_hexer") == null, "gelöschte Zeile fehlt")
+	check_equal(data.get_row("spawngruppen", "wolfswiese_wolf_jung").get_value("anzahl"), 4, "neue Zeile gilt")
+	# Neue Zeile mit Verweis auf einen unbekannten Gegner: Prüfung lehnt ab.
+	var bad := cells.duplicate()
+	bad["gegner"] = "einhorn:1"
+	var rejected := saver.check_table("spawngruppen", [], [_added("wolfswiese_einhorn", bad)])
+	check(not rejected["ok"] and String(rejected["error"]).contains("einhorn"), "unbekannter Gegner")
+	# Schlüssel steht schon in der Datei (z. B. zweimal gespeichert): veraltet.
+	var again := saver.check_table("spawngruppen", [], [_added("wolfswiese_wolf_jung", cells)])
+	check(not again["ok"] and again["stale"], "schon vorhanden: veraltet")
