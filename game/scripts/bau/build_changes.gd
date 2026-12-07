@@ -28,6 +28,14 @@ extends RefCounted
 ##   Basis (Stand der Daten beim ersten Berühren bzw. beim letzten Speichern)
 ##   und aktueller Stand. Gespeichert wird mit TableSaver (get_table_changes,
 ##   mark_table_saved).
+##
+## Seit W3b (#139) können Zeilen neu sein (add_row: stehen noch nicht in der
+## Datei, get_table_added) oder gelöscht werden (remove_row: stehen noch in
+## der Datei, get_table_removed). Eine neue, nie gespeicherte Zeile, die
+## wieder gelöscht wird, verschwindet restlos. Gesetzte Knoten können statt
+## einer Szene ein Skript mit Eigenschaften haben (Spawnbereiche: "type",
+## "script", "properties", "defaults"); spätere Radius-Änderungen an einem
+## neuen Knoten rechnet get_added in seinen Eintrag ein.
 
 ## Ein Gebiet ist sauber geworden oder hat neue Änderungen.
 signal changed
@@ -50,7 +58,8 @@ var _removed: Dictionary = {}
 ## "value", "default"}}}.
 var _properties: Dictionary = {}
 ## Seit W3a (#107): Tabelle → {Schlüssel → {"base": {Spalte: Text},
-## "value": {Spalte: Text}}}.
+## "value": {Spalte: Text}}}; seit W3b (#139) zusätzlich "exists_base"
+## (Zeile steht in der Datei) und "exists" (Zeile gibt es jetzt).
 var _rows: Dictionary = {}
 
 
@@ -167,7 +176,7 @@ func get_property_changes(zone_path: String) -> Array[Dictionary]:
 func note_row_base(table: String, key: String, cells: Dictionary) -> void:
 	var rows: Dictionary = _rows.get_or_add(table, {})
 	if not rows.has(key):
-		rows[key] = {"base": cells.duplicate(), "value": cells.duplicate()}
+		rows[key] = {"base": cells.duplicate(), "value": cells.duplicate(), "exists_base": true, "exists": true}
 
 
 ## Aktuelle Zellen einer Zeile setzen (Basis vorher mit note_row_base
@@ -180,9 +189,13 @@ func set_row(table: String, key: String, cells: Dictionary) -> void:
 	changed.emit()
 
 
-## Aktuelle Zellen einer berührten Zeile oder {} (nie berührt).
+## Aktuelle Zellen einer berührten Zeile oder {} (nie berührt oder
+## gelöscht).
 func get_row(table: String, key: String) -> Dictionary:
-	return (_rows.get(table, {}).get(key, {}).get("value", {}) as Dictionary).duplicate()
+	var entry: Dictionary = _rows.get(table, {}).get(key, {})
+	if entry.is_empty() or not entry["exists"]:
+		return {}
+	return (entry["value"] as Dictionary).duplicate()
 
 
 ## Basis einer berührten Zeile oder {}.
@@ -193,6 +206,10 @@ func get_row_base(table: String, key: String) -> Dictionary:
 func is_row_dirty(table: String, key: String) -> bool:
 	var entry: Dictionary = _rows.get(table, {}).get(key, {})
 	if entry.is_empty():
+		return false
+	if entry["exists"] != entry["exists_base"]:
+		return true
+	if not entry["exists"]:
 		return false
 	for column: String in entry["value"]:
 		if str(entry["value"][column]) != str(entry["base"].get(column, "")):
@@ -227,6 +244,8 @@ func get_table_changes(table: String) -> Array[Dictionary]:
 	keys.sort()
 	for key: String in keys:
 		var entry: Dictionary = rows[key]
+		if not entry["exists"] or not entry["exists_base"]:
+			continue
 		var base := {}
 		var value := {}
 		for column: String in entry["value"]:
@@ -240,20 +259,96 @@ func get_table_changes(table: String) -> Array[Dictionary]:
 	return result
 
 
-## Anzahl ungespeicherter Zeilen über alle Tabellen.
+## Anzahl ungespeicherter Zeilen über alle Tabellen (seit #139 auch neue
+## und gelöschte).
 func dirty_row_count() -> int:
 	var count := 0
 	for table: String in _rows:
-		count += get_table_changes(table).size()
+		count += get_table_changes(table).size() + get_table_added(table).size() + get_table_removed(table).size()
 	return count
 
 
-## Nach dem Speichern einer Tabelle: der aktuelle Stand wird zur Basis.
+## Nach dem Speichern einer Tabelle: der aktuelle Stand wird zur Basis; neue
+## Zeilen stehen jetzt in der Datei, gelöschte nicht mehr (#139).
 func mark_table_saved(table: String) -> void:
-	for key: String in _rows.get(table, {}):
-		var entry: Dictionary = _rows[table][key]
+	var rows: Dictionary = _rows.get(table, {})
+	for key: String in rows.keys():
+		var entry: Dictionary = rows[key]
+		if not entry["exists"]:
+			rows.erase(key)
+			continue
 		entry["base"] = (entry["value"] as Dictionary).duplicate()
+		entry["exists_base"] = true
 	changed.emit()
+
+
+# --- Zeilen anlegen und löschen (#139) -----------------------------------------------
+
+## Zeile erscheint (angelegt, kopiert oder Löschen rückgängig gemacht) mit
+## den Zellen cells ({Spalte: Text}). Stand sie zum Löschen vor, ist sie
+## wieder da (mit cells als aktuellem Stand); sonst ist sie neu.
+func add_row(table: String, key: String, cells: Dictionary) -> void:
+	var rows: Dictionary = _rows.get_or_add(table, {})
+	if rows.has(key):
+		rows[key]["exists"] = true
+		rows[key]["value"] = cells.duplicate()
+	else:
+		rows[key] = {"base": {}, "value": cells.duplicate(), "exists_base": false, "exists": true}
+	changed.emit()
+
+
+## Zeile verschwindet (gelöscht oder Anlegen rückgängig gemacht). base sind
+## die Zellen in der Datei, falls die Zeile noch nie berührt wurde. Eine
+## neue, nie gespeicherte Zeile verschwindet restlos.
+func remove_row(table: String, key: String, base: Dictionary) -> void:
+	note_row_base(table, key, base)
+	var rows: Dictionary = _rows[table]
+	if not rows[key]["exists_base"]:
+		rows.erase(key)
+	else:
+		rows[key]["exists"] = false
+	changed.emit()
+
+
+## Zeile ist neu (steht noch nicht in der Datei).
+func is_row_added(table: String, key: String) -> bool:
+	var entry: Dictionary = _rows.get(table, {}).get(key, {})
+	return not entry.is_empty() and entry["exists"] and not entry["exists_base"]
+
+
+## Zeile wird beim Speichern gelöscht (steht noch in der Datei).
+func is_row_removed(table: String, key: String) -> bool:
+	var entry: Dictionary = _rows.get(table, {}).get(key, {})
+	return not entry.is_empty() and not entry["exists"]
+
+
+## Schlüssel aller berührten Zeilen einer Tabelle (auch neue und gelöschte).
+func touched_keys(table: String) -> PackedStringArray:
+	return PackedStringArray(_rows.get(table, {}).keys())
+
+
+## Neue Zeilen in der Reihenfolge des Anlegens, für TableSaver:
+## [{"key", "cells": {Spalte: Text}}, …].
+func get_table_added(table: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var rows: Dictionary = _rows.get(table, {})
+	for key: String in rows:
+		if rows[key]["exists"] and not rows[key]["exists_base"]:
+			result.append({"key": key, "cells": (rows[key]["value"] as Dictionary).duplicate()})
+	return result
+
+
+## Gelöschte Zeilen, nach Schlüssel sortiert, für TableSaver:
+## [{"key", "base": {Spalte: Text}}, …].
+func get_table_removed(table: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var rows: Dictionary = _rows.get(table, {})
+	var keys: Array = rows.keys()
+	keys.sort()
+	for key: String in keys:
+		if not rows[key]["exists"] and rows[key]["exists_base"]:
+			result.append({"key": key, "base": (rows[key]["base"] as Dictionary).duplicate()})
+	return result
 
 
 # --- Setzen und Löschen (#106) ------------------------------------------------------
@@ -265,7 +360,7 @@ func note_added(zone_path: String, node_path: String, entry: Dictionary) -> void
 	if removed.has(node_path):
 		removed.erase(node_path)
 	else:
-		_added.get_or_add(zone_path, {})[node_path] = entry.duplicate()
+		_added.get_or_add(zone_path, {})[node_path] = entry.duplicate(true)
 	changed.emit()
 
 
@@ -277,6 +372,7 @@ func note_removed(zone_path: String, node_path: String, entry: Dictionary) -> vo
 	if added.has(node_path):
 		added.erase(node_path)
 		_zones.get(zone_path, {}).erase(node_path)
+		_properties.get(zone_path, {}).erase(node_path)
 	else:
 		var copy := entry.duplicate()
 		if not copy.has("base"):
@@ -301,13 +397,25 @@ func is_removed(zone_path: String, node_path: String) -> bool:
 
 
 ## Gesetzte Objekte eines Gebiets in der Reihenfolge des Setzens, für den
-## Patcher: [{"node_path", "scene", "transform"}, …].
+## Patcher: [{"node_path", "scene", "transform"}, …]; seit #139 bei Knoten
+## mit Skript statt "scene" "type", "script", "properties" (mit den
+## aktuellen Werten, z. B. einem später geänderten Radius) und "defaults".
 func get_added(zone_path: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var added: Dictionary = _added.get(zone_path, {})
 	for node_path: String in added:
-		result.append({"node_path": node_path, "scene": added[node_path]["scene"],
-				"transform": added[node_path]["transform"]})
+		var entry: Dictionary = added[node_path]
+		var item := {"node_path": node_path, "scene": entry.get("scene", ""), "transform": entry["transform"]}
+		if entry.get("script", "") != "":
+			var properties: Dictionary = (entry.get("properties", {}) as Dictionary).duplicate()
+			var touched: Dictionary = _properties.get(zone_path, {}).get(node_path, {})
+			for property: String in touched:
+				properties[property] = touched[property]["value"]
+			item["type"] = entry.get("type", "")
+			item["script"] = entry["script"]
+			item["properties"] = properties
+			item["defaults"] = (entry.get("defaults", {}) as Dictionary).duplicate()
+		result.append(item)
 	return result
 
 

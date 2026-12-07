@@ -771,8 +771,11 @@ func data_row_cells(table: String, key: String) -> Dictionary:
 	return cells
 
 
-## Aktuelle Zellen einer Zeile (ungespeicherter Stand oder Daten).
+## Aktuelle Zellen einer Zeile (ungespeicherter Stand oder Daten; {} wenn
+## sie gelöscht wird, #139).
 func current_row_cells(table: String, key: String) -> Dictionary:
+	if changes.is_row_removed(table, key):
+		return {}
 	var cells := changes.get_row(table, key)
 	return cells if not cells.is_empty() else data_row_cells(table, key)
 
@@ -828,7 +831,8 @@ func run_table_check(table := "") -> void:
 	var tables := PackedStringArray([table]) if table != "" else changes.get_dirty_tables()
 	for name in tables:
 		if changes.is_table_dirty(name):
-			_table_checks[name] = table_saver.check_table(name, changes.get_table_changes(name))
+			_table_checks[name] = table_saver.check_table(name, changes.get_table_changes(name), changes.get_table_added(name),
+					changes.get_table_removed(name))
 		else:
 			_table_checks.erase(name)
 	_on_changes_changed()
@@ -1293,7 +1297,8 @@ func _save_all(report: Dictionary, lines: PackedStringArray) -> void:
 	# 1. Trockenlauf aller Ziele: nichts wird geschrieben, solange einer scheitert.
 	var failed := false
 	for table in tables:
-		var check := table_saver.check_table(table, changes.get_table_changes(table))
+		var check := table_saver.check_table(table, changes.get_table_changes(table), changes.get_table_added(table),
+				changes.get_table_removed(table))
 		_table_checks[table] = check
 		if not check["ok"]:
 			failed = true
@@ -1314,7 +1319,8 @@ func _save_all(report: Dictionary, lines: PackedStringArray) -> void:
 	var written: Array[Dictionary] = []
 	var saved_lines := PackedStringArray()
 	for table in tables:
-		var result := table_saver.save_table(table, changes.get_table_changes(table))
+		var result := table_saver.save_table(table, changes.get_table_changes(table), changes.get_table_added(table),
+				changes.get_table_removed(table))
 		report["results"].append(result)
 		var shown := BuildSaver.display_path(result["file"])
 		if not result["ok"]:
