@@ -28,12 +28,14 @@ var _schema: TableSchema
 var _file: String
 
 
-## Liest die Tabelle des Schemas aus dem Ordner table_dir.
-static func read(schema: TableSchema, table_dir: String) -> TableReader:
+## Liest die Tabelle des Schemas aus dem Ordner table_dir. path ≠ "": statt
+## table_dir/<tabelle>.csv diese Datei lesen (Ersatzdatei, #107: Prüfung einer
+## neuen Fassung vor dem Schreiben); Meldungen nennen trotzdem <tabelle>.csv.
+static func read(schema: TableSchema, table_dir: String, path := "") -> TableReader:
 	var reader := TableReader.new()
 	reader._schema = schema
 	reader._file = schema.file_name()
-	reader._read(table_dir.path_join(schema.file_name()))
+	reader._read(path if path != "" else table_dir.path_join(schema.file_name()))
 	return reader
 
 
