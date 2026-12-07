@@ -22,6 +22,16 @@ const EXPECTED := {
 		"Enemies/JungeWoelfe4": [&"wolfswiese_junge_woelfe", 3, [&"wolf_jung"], 1, 3],
 		"Enemies/JungeWoelfe5": [&"wolfswiese_junge_woelfe", 3, [&"wolf_jung"], 1, 3],
 	},
+	"dunkler_wald.tscn": {
+		"Enemies/Grizzly": [&"dunkler_wald_grizzly", 1, [&"grizzly_alt"], 7, 7],
+		# Grauschnauze (Stufe 6) erst nach 20–40 min zusätzlich.
+		"Enemies/Grauschnauze": [&"dunkler_wald_grauschnauze", 2, [&"waldwolf"], 5, 6],
+		"Enemies/Woelfe": [&"dunkler_wald_woelfe", 2, [&"waldwolf"], 5, 6],
+		"Enemies/Woelfe2": [&"dunkler_wald_woelfe", 2, [&"waldwolf"], 5, 6],
+		"Enemies/Woelfe3": [&"dunkler_wald_woelfe", 2, [&"waldwolf"], 5, 6],
+		"Enemies/Woelfe4": [&"dunkler_wald_woelfe", 2, [&"waldwolf"], 5, 6],
+		"Enemies/Woelfe5": [&"dunkler_wald_woelfe", 2, [&"waldwolf"], 5, 6],
+	},
 }
 
 var _root: Node3D = null
@@ -94,6 +104,22 @@ func test_gebiete_erzeugen_ihre_gegner() -> void:
 			check_equal(int(counts.get(path, 0)), int((expected[path] as Array)[1]),
 					"%s/%s: Anzahl Gegner beim Start" % [file, path])
 		_clear()
+
+
+func test_grauschnauze_im_dunklen_wald() -> void:
+	var parts := _start_zone("dunkler_wald.tscn")
+	var manager: EnemySpawnManager = parts[1]
+	var timers := manager.get_slots().filter(func(s: EnemySpawnManager.Slot) -> bool: return s.rare_timer)
+	check_equal(timers.size(), 1, "ein Zeit-Platz für die Grauschnauze")
+	manager.advance(2401.0)
+	var rare: Enemy = null
+	for slot in manager.get_slots():
+		if slot.enemy != null and slot.enemy.enemy_id == &"grauschnauze":
+			rare = slot.enemy
+	check(rare != null, "nach höchstens 40 min erscheint die Grauschnauze")
+	if rare != null:
+		check_equal(rare.level, 6, "Grauschnauze Stufe 6")
+	_clear()
 
 
 func test_keine_gegner_pfosten() -> void:
