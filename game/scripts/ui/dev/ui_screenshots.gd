@@ -8002,7 +8002,7 @@ func _build_save_shots(mode: BuildMode) -> bool:
 	# Wolfswiese: zwei Gebiete ungespeichert, Button „Speichern“ aktiv.
 	mode.redo()
 	mode.redo()
-	var spawn := meadow.get_node(^"Placeholders/Spawn2") as Node3D
+	var spawn := meadow.get_node(^"Enemies/JungeWoelfe2") as Node3D
 	var before := BuildSelection.get_value(spawn)
 	mode.commit_value(spawn, before, BuildChanges.make_value(float(before["x"]) + 5.0, before["z"], before["yaw"]))
 	mode.select_node(house)

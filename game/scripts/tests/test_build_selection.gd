@@ -179,14 +179,20 @@ func test_echte_gebietsszenen() -> void:
 	check(not BuildSelection.is_selectable(wiese.get_node(^"Buildings/BigTree/Crown")), "Wiese: Krone (Unterszene) nicht")
 	check(not BuildSelection.is_selectable(wiese.get_node(^"Hills/Hill")), "Wiese: Hügel nicht")
 	check(BuildSelection.is_selectable(wiese.get_node(^"Gather/Wiesenkraut1")), "Wiese: Kraut auswählbar")
-	check_equal(BuildSelection.zone_path_of(wiese.get_node(^"Placeholders/Spawn2")),
+	check_equal(BuildSelection.zone_path_of(wiese.get_node(^"Gather/Wiesenkraut1")),
 			"res://scenes/world/zones/wolfswiese.tscn", "Wiese: Schlüssel ist die Szenendatei")
-	check(BuildSelection.has_visual(wiese.get_node(^"Placeholders/Spawn2")), "Spawn-Pfahl hat ein sichtbares Mesh")
-	var box := BuildSelection.local_visual_aabb(wiese.get_node(^"Placeholders/Spawn2"))
+	# Seit #140 stehen in der Wiese Spawner statt Pfosten (auswählbar, ohne Mesh).
+	check(BuildSelection.is_selectable(wiese.get_node(^"Enemies/JungeWoelfe2")), "Wiese: Spawner auswählbar")
+	# Spawn-Pfosten: Vorlage mit dem Stand vor #140.
+	var vorlage: Node3D = (load("res://scripts/tests/vorlagen/wolfswiese.tscn") as PackedScene).instantiate()
+	tree.root.add_child(vorlage)
+	check(BuildSelection.has_visual(vorlage.get_node(^"Placeholders/Spawn2")), "Spawn-Pfahl hat ein sichtbares Mesh")
+	var box := BuildSelection.local_visual_aabb(vorlage.get_node(^"Placeholders/Spawn2"))
 	check(box.size.x < 1.0, "Hüllbox ohne Spawn-Fläche (Radius 12 m): %s" % box)
 	check(not BuildSelection.has_visual(dorf.get_node(^"Npcs/Schmied")), "NPC-Punkt hat kein Mesh (bekommt eine Markierung)")
 	dorf.free()
 	wiese.free()
+	vorlage.free()
 
 
 func test_anklicken_und_markierungen() -> void:
