@@ -235,6 +235,7 @@ static func _check_bosses(data_set: DataSet) -> void:
 	var abilities := data_set._get_folder_ids(ABILITY_FOLDER)
 	var auras := data_set._get_folder_ids(AURA_FOLDER)
 	var lines := _ids(data_set, SPEECH_TABLE, "id")
+	var check_lines := data_set.tables.has(SPEECH_TABLE)
 	for name in ResourceLoader.list_directory(PROFILE_FOLDER):
 		if not name.ends_with(".tres"):
 			continue
@@ -243,7 +244,7 @@ static func _check_bosses(data_set: DataSet) -> void:
 			continue
 		for message in profile_errors(profile, abilities, auras):
 			data_set.add_error("ai_profiles/%s" % name, 0, "phasen", message)
-		for message in help_flight_errors(profile, lines):
+		for message in help_flight_errors(profile, lines, check_lines):
 			data_set.add_error("ai_profiles/%s" % name, 0, "hilferuf/flucht", message)
 	for row: TableRow in data_set.get_rows("gegner"):
 		for message in enemy_boss_errors(row, _profile(str(row.get_value("ki_profil", "")))):
@@ -321,9 +322,11 @@ static func profile_errors(profile: AiProfileData, abilities: Dictionary, auras:
 
 
 ## Fehler zu Hilferuf und Flucht eines KI-Profils (#80): Radius, Schwellen,
-## Dauer und Strecke, Verweise auf sprueche.csv. lines: bekannte Spruch-IDs.
-## Auch für Tests.
-static func help_flight_errors(profile: AiProfileData, lines: Dictionary) -> PackedStringArray:
+## Dauer und Strecke, Verweise auf sprueche.csv. lines: bekannte Spruch-IDs;
+## check_lines false = Verweise nicht prüfen (Datensatz ohne sprueche.csv,
+## z. B. in Tests). Auch für Tests.
+static func help_flight_errors(profile: AiProfileData, lines: Dictionary,
+		check_lines := true) -> PackedStringArray:
 	var errors := PackedStringArray()
 	if profile.hilferuf:
 		if profile.hilferuf_radius <= 0.0:
@@ -340,7 +343,7 @@ static func help_flight_errors(profile: AiProfileData, lines: Dictionary) -> Pac
 			errors.append("flucht_strecke muss größer als 0 sein (%s)." % profile.flucht_strecke)
 	for field: String in ["hilferuf_spruch", "flucht_spruch"]:
 		var id := String(profile.get(field))
-		if id != "" and not lines.has(id):
+		if check_lines and id != "" and not lines.has(id):
 			errors.append("%s: Spruch ‚%s‘ gibt es nicht in %s.csv." % [field, id, SPEECH_TABLE])
 	return errors
 
