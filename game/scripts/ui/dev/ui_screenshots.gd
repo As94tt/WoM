@@ -376,7 +376,12 @@ extends Node
 ##                                        Vorschaubildern, Hüllbox-Vorschau, Zaun
 ##                                        und drei Bäume auf der Wolfswiese,
 ##                                        Zustand nach Löschen und Rückgängig,
-##                                        Speichern in die Kopie; zurück
+##                                        Speichern in die Kopie; seit #107
+##                                        Spawner im Trainingsgelände; seit #139
+##                                        Werkzeug „Spawner“ in der Wolfswiese:
+##                                        Gegner-Auswahl, gesetzter Spawner mit
+##                                        Panel, Kopie, nach Löschen und
+##                                        Rückgängig; zurück
 ##                                        im Spiel mit der Spielerkamera, dann die
 ##                                        Rückfrage „Speichern / Verwerfen /
 ##                                        Abbrechen“ bei „Spiel beenden“.
@@ -7844,6 +7849,10 @@ func _run_build_tour() -> void:
 	if not await _build_spawner_shots(mode):
 		get_tree().quit(1)
 		return
+	# 23.–27. Spawner in der Wolfswiese anlegen, kopieren, löschen (#139).
+	if not await _build_spawner_create_shots(mode):
+		get_tree().quit(1)
+		return
 	# 8. F12: zurück im Spiel, Spielerkamera, Figur unverändert.
 	Input.parse_input_event(f12)
 	await _bar_alive(players, 0.8)
@@ -8222,6 +8231,90 @@ func _build_spawner_shots(mode: BuildMode) -> bool:
 	# Eine ungespeicherte Änderung für die Rückfrage beim Beenden (12).
 	(panel.get_field("respawn_s") as TableTextField).enter_text("150")
 	mode.clear_selection()
+	print("Probe: echte Gebiets-Szenen unverändert %s, echte Tabellen unverändert %s" % [
+			_build_zone_hashes() == zone_hashes, _build_table_hashes() == table_hashes])
+	return true
+
+
+## Bildschirmfotos zu #139 in der Wolfswiese: Werkzeug „Spawner“ mit
+## offener Gegner-Auswahl und Vorschaukreis, neu gesetzter Spawner (4 junge
+## Wölfe, Stufe 2–4, Respawn 60) mit Panel, gespeichert in die Kopien, die
+## Kopie (Strg+D), Zustand nach dem Löschen der Kopie und nach Rückgängig.
+## Geschrieben wird wie bei #107 nur unter user://bau_tour/. false bei Fehler.
+func _build_spawner_create_shots(mode: BuildMode) -> bool:
+	var zone_hashes := _build_zone_hashes()
+	var table_hashes := _build_table_hashes()
+	var wiese: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.scene_file_path.ends_with("/wolfswiese.tscn"):
+			wiese = zone
+	if wiese == null:
+		push_error("UiScreenshots: Wolfswiese fehlt")
+		return false
+	mode.clear_selection()
+	mode.select_tool(&"spawner")
+	var tool := mode.get_active_tool() as BuildSpawnTool
+	var panel := mode.get_spawner_editor().get_panel()
+	var camera := mode.get_camera()
+	var target := wiese.global_transform * Vector3(180, 0, 70)
+	_build_look(mode, target, Vector3(-6, 26, 20))
+	await _wait(0.3)
+	# 23. Werkzeug „Spawner“: Gegner-Auswahl offen, Kreis unter dem Mauszeiger.
+	tool.choose("wolf_jung")
+	tool.update_mouse(camera.unproject_position(target))
+	var button := (panel.get_enemy_field() as TableChoiceField).get_option_button()
+	button.show_popup()
+	await _wait(0.5)
+	print("Probe: Werkzeug %s, Gegner %s, Vorschaukreis %s, Infofeld „%s“" % [mode.get_active_tool().tool_id,
+			tool.get_enemy(), mode.get_overlay().is_spawn_preview_visible(), mode.info_text()])
+	_build_spawner_log("Tour Werkzeug Spawner", mode)
+	await _shot(_build_name("23_werkzeug_spawner"))
+	button.get_popup().hide()
+	# 24. Gesetzt, Werte im Panel: 4 Wölfe, Stufe 2–4, Respawn 60; gespeichert.
+	var area := tool.click(camera.unproject_position(target))
+	if area == null:
+		push_error("UiScreenshots: Spawner nicht gesetzt")
+		return false
+	panel.get_field("stufe_min").submit("2")
+	panel.get_field("stufe_max").submit("4")
+	panel.get_field("anzahl").submit("4")
+	panel.get_field("respawn_s").submit("60")
+	var report := mode.save()
+	var table_copy := BUILD_TOUR_DIR.path_join("data/tables/spawngruppen.csv")
+	var row := ""
+	for line in FileAccess.get_file_as_string(table_copy).split("\n"):
+		if line.begins_with("%s;" % area.spawn_group):
+			row = line
+	print("Probe: Spawner %s gesetzt und gespeichert %s, Zeile in der Kopie „%s“" % [
+			BuildSelection.node_path_of(area), report["ok"], row])
+	tool.update_mouse(camera.unproject_position(target + Vector3(14, 0, -6)))
+	await _wait(0.5)
+	_build_spawner_log("Tour Spawner gesetzt", mode)
+	await _shot(_build_name("24_spawner_gesetzt"))
+	# 25. Strg+D: Kopie mit eigener Zeile, daneben.
+	var copy := mode.duplicate_selected() as EnemySpawnArea
+	if copy == null:
+		push_error("UiScreenshots: Kopie fehlt")
+		return false
+	print("Probe: Kopie %s, Gruppe %s, Zeile %s" % [BuildSelection.node_path_of(copy), copy.spawn_group,
+			mode.current_row_cells("spawngruppen", String(copy.spawn_group))])
+	await _wait(0.5)
+	_build_spawner_log("Tour Kopie", mode)
+	await _shot(_build_name("25_kopie"))
+	# 26. Entf: Kopie samt ihrer Zeile gelöscht.
+	var deleted := mode.delete_selected()
+	print("Probe: gelöscht %s, Zeile noch da %s" % [deleted,
+			not mode.current_row_cells("spawngruppen", String(copy.spawn_group)).is_empty()])
+	await _wait(0.5)
+	_build_spawner_log("Tour nach Löschen", mode)
+	await _shot(_build_name("26_nach_loeschen"))
+	# 27. Rückgängig: Kopie wieder da (bleibt ungespeichert für die Rückfrage).
+	mode.history.undo()
+	await _wait(0.5)
+	_build_spawner_log("Tour Löschen rückgängig", mode)
+	await _shot(_build_name("27_rueckgaengig"))
+	mode.clear_selection()
+	mode.select_tool(&"auswahl")
 	print("Probe: echte Gebiets-Szenen unverändert %s, echte Tabellen unverändert %s" % [
 			_build_zone_hashes() == zone_hashes, _build_table_hashes() == table_hashes])
 	return true
