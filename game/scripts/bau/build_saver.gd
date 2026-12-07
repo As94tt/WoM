@@ -174,8 +174,14 @@ func _verify_load(file: String, old_text: String, new_text: String, patched: Dic
 			return "Knoten %s steht nicht an der Soll-Stelle" % node_path
 	var added: Dictionary = patched.get("added_nodes", {})
 	for node_path: String in added:
-		if scene_state_instance(state, node_path) != added[node_path]:
+		if added[node_path] != "" and scene_state_instance(state, node_path) != added[node_path]:
 			return "Knoten %s ist keine Instanz von %s" % [node_path, display_path(added[node_path])]
+	# Neue Knoten mit Skript (#139, Spawnbereiche): Skript stimmt.
+	var scripts: Dictionary = patched.get("added_scripts", {})
+	for node_path: String in scripts:
+		var script: Variant = scene_state_property(state, node_path, "script")
+		if not script is Script or (script as Script).resource_path != scripts[node_path]:
+			return "Knoten %s hat nicht das Skript %s" % [node_path, display_path(scripts[node_path])]
 	for node_path: String in patched.get("removed_nodes", PackedStringArray()):
 		if not added.has(node_path) and _state_has_node(state, node_path):
 			return "Knoten %s ist noch da" % node_path
