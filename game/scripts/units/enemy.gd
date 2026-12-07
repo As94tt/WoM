@@ -53,6 +53,8 @@ extends Unit
 ## das Modell daraus leicht verzögert und weich interpoliert (wie fremde
 ## Spieler, NetworkSettings.interpolation_delay_ms); die Kollision bleibt an
 ## der vom Host übertragenen Position.
+## Sprechblasen (#80): Der Host würfelt den Text (say_line) und schickt ihn
+## per RPC speak an alle Peers in der Welt (say); flüchtig, nicht im Sync.
 
 ## Spalte in gegner.csv → Wert im Wertesystem (Prozentwerte, leer = Formel).
 const AVOIDANCE_COLUMNS := {"ausweichen": &"dodge", "parieren": &"parry", "blocken": &"block"}
@@ -216,6 +218,36 @@ func get_natural_weapon_row(ranged: bool) -> TableRow:
 ## zurückläuft.
 func accepts_threat() -> bool:
 	return _ai == null or _ai.state != EnemyAi.State.RETURN
+
+
+## Host (#80): Sprechblase mit fertigem Text an alle (auch an sich selbst).
+## Clients würfeln nie selbst, sie zeigen nur, was der Host schickt. Peers,
+## die die Welt noch nicht geladen haben, bekommen nichts; die Blase wird
+## auch später Beitretenden nicht nachgereicht.
+func say(text: String) -> void:
+	if not Network.is_host() or text == "" or not is_inside_tree():
+		return
+	speak(text)
+	for peer in multiplayer.get_peers():
+		if Network.is_peer_in_world(peer):
+			speak.rpc_id(peer, text)
+
+
+## Host (#80): Text zur Spruch-ID aus sprueche.csv würfeln und sagen.
+## Gibt den gewürfelten Text zurück (leer = keiner).
+func say_line(line_id: StringName, rng: RandomNumberGenerator) -> String:
+	if not Network.is_host():
+		return ""
+	var text := SpeechLines.pick(line_id, rng)
+	say(text)
+	return text
+
+
+## Sprechblase (#80), Ereignis vom Host an alle: zeigt den Text über dem
+## Gegner (Unit.show_speech, NameplateLayer).
+@rpc("authority", "call_local", "reliable")
+func speak(text: String) -> void:
+	show_speech(text)
 
 
 ## Beim Zurücklaufen weicht der Gegner allem aus („Ausgewichen“).

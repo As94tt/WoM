@@ -13,10 +13,17 @@ extends Control
 ##   die freundlicher Einheiten und Mitspieler. Der Zustand wird in
 ##   GameSettings gespeichert. Die Anzeige über Übungspuppen bleibt sichtbar.
 ## - Das Ziel wird zuletzt gezeichnet (liegt oben).
+## - Sprechblasen (#80, SpeechBubble): Sagt eine Einheit gerade etwas
+##   (Unit.get_speech, sprechblase_dauer_s), steht die Blase über ihrer
+##   Plakette (bei ausgeblendeter Plakette über dem Kopf). Gleiche
+##   Reichweite wie die Plaketten, unabhängig von V bzw. Shift + V; höchstens
+##   eine Blase je Einheit, Blasen liegen über allen Plaketten (z_index).
 ##
-## Rein lokal; Leben und Stufe kommen vom Host (StatsSync).
+## Rein lokal; Leben und Stufe kommen vom Host (StatsSync), die Texte der
+## Sprechblasen ebenfalls (Enemy.speak).
 
 const PLATE_SCENE := preload("res://scenes/ui/hud/unit_nameplate.tscn")
+const BUBBLE_SCENE := preload("res://scenes/ui/speech_bubble.tscn")
 const ENEMY_ACTION := &"toggle_nameplates_enemy"
 const FRIENDLY_ACTION := &"toggle_nameplates_friendly"
 
@@ -27,6 +34,8 @@ var _player: PlayerCharacter = null
 var _targeting: Targeting = null
 ## Plaketten nach Instanz-ID der Einheit.
 var _plates: Dictionary[int, UnitNameplate] = {}
+## Sprechblasen (#80) nach Instanz-ID der Einheit.
+var _bubbles: Dictionary[int, SpeechBubble] = {}
 
 
 func _ready() -> void:
@@ -63,6 +72,8 @@ func _process(_delta: float) -> void:
 	if _player == null or not is_instance_valid(_player) or camera == null:
 		for plate: UnitNameplate in _plates.values():
 			plate.visible = false
+		for bubble: SpeechBubble in _bubbles.values():
+			bubble.visible = false
 		return
 	var max_range := Data.konstante(&"plaketten_reichweite", 40.0)
 	var target: Unit = _targeting.target if _targeting != null and is_instance_valid(_targeting) else null
@@ -76,20 +87,25 @@ func _process(_delta: float) -> void:
 		var anchor := unit.get_nameplate_position()
 		var hostile := unit.get_reaction_to(_player) != Unit.Reaction.FRIENDLY
 		var show_plate := show_enemies if hostile else show_friends
-		var shown := unit.is_visible_to(_player) and not camera.is_position_behind(anchor) \
-				and _player.distance_to_unit(unit) <= max_range \
-				and (show_plate or unit.get_overhead_text() != "")
+		var in_view := unit.is_visible_to(_player) and not camera.is_position_behind(anchor) \
+				and _player.distance_to_unit(unit) <= max_range
+		var shown := in_view and (show_plate or unit.get_overhead_text() != "")
 		plate.visible = shown
-		if not shown:
-			continue
-		plate.update_from(unit, _player, unit == target, show_plate)
-		plate.place_at(camera.unproject_position(anchor))
-		if unit == target:
-			target_plate = plate
+		var screen_point := camera.unproject_position(anchor)
+		if shown:
+			plate.update_from(unit, _player, unit == target, show_plate)
+			plate.place_at(screen_point)
+			if unit == target:
+				target_plate = plate
+		_update_bubble(unit, in_view, plate if shown and show_plate else null, screen_point)
 	for id: int in _plates.keys():
 		if not seen.has(id):
 			_plates[id].queue_free()
 			_plates.erase(id)
+	for id: int in _bubbles.keys():
+		if not seen.has(id):
+			_bubbles[id].queue_free()
+			_bubbles.erase(id)
 	if target_plate != null and target_plate.get_index() != get_child_count() - 1:
 		move_child(target_plate, -1)
 
@@ -102,6 +118,33 @@ func _plate_for(unit: Unit) -> UnitNameplate:
 		plate.clicked.connect(_on_plate_clicked)
 		_plates[unit.get_instance_id()] = plate
 	return plate
+
+
+## Sprechblase (#80) einer Einheit zeigen oder ausblenden. plate = sichtbare
+## Namensplakette (die Blase steht darüber) oder null (über dem Kopf).
+func _update_bubble(unit: Unit, in_view: bool, plate: UnitNameplate, screen_point: Vector2) -> void:
+	var text := unit.get_speech() if in_view else ""
+	var bubble: SpeechBubble = _bubbles.get(unit.get_instance_id())
+	if text == "":
+		if bubble != null:
+			bubble.visible = false
+		return
+	if bubble == null:
+		bubble = BUBBLE_SCENE.instantiate()
+		add_child(bubble)
+		_bubbles[unit.get_instance_id()] = bubble
+	bubble.visible = true
+	bubble.set_text(text)
+	var bottom := screen_point
+	if plate != null:
+		# Oberkante der Plakette (Drehpunkt unten mittig, Ziel größer skaliert).
+		bottom.y -= plate.size.y * plate.scale.y
+	bubble.place_above(bottom)
+
+
+## Sprechblase einer Einheit (Tests) oder null.
+func get_bubble(unit: Unit) -> SpeechBubble:
+	return _bubbles.get(unit.get_instance_id())
 
 
 func _on_plate_clicked(unit: Unit, right_button: bool) -> void:
