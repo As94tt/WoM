@@ -371,7 +371,12 @@ extends Node
 ##                                        aktiv, Ergebnis mit Dateiliste, Meldung
 ##                                        bei veralteter Datei (geschrieben wird
 ##                                        nur in Kopien unter user://bau_tour/,
-##                                        nie in die echten Gebiets-Szenen); zurück
+##                                        nie in die echten Gebiets-Szenen); seit
+##                                        #106 Katalog mit Kategorien und
+##                                        Vorschaubildern, Hüllbox-Vorschau, Zaun
+##                                        und drei Bäume auf der Wolfswiese,
+##                                        Zustand nach Löschen und Rückgängig,
+##                                        Speichern in die Kopie; zurück
 ##                                        im Spiel mit der Spielerkamera, dann die
 ##                                        Rückfrage „Speichern / Verwerfen /
 ##                                        Abbrechen“ bei „Spiel beenden“.
@@ -7831,6 +7836,10 @@ func _run_build_tour() -> void:
 	if not await _build_save_shots(mode):
 		get_tree().quit(1)
 		return
+	# 13.–18. Asset-Katalog, Setzen, Löschen, Rückgängig (#106).
+	if not await _build_catalog_shots(mode):
+		get_tree().quit(1)
+		return
 	# 8. F12: zurück im Spiel, Spielerkamera, Figur unverändert.
 	Input.parse_input_event(f12)
 	await _bar_alive(players, 0.8)
@@ -8011,6 +8020,99 @@ func _build_save_shots(mode: BuildMode) -> bool:
 	await _wait(0.4)
 	_build_edit_log("Tour veraltete Datei", mode)
 	await _shot(_build_name("11_veraltete_datei"))
+	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	return true
+
+
+## Bildschirmfotos zu #106 auf der Wolfswiese: Werkzeug „Objekte“ mit dem
+## Katalog (Kategorien, Vorschaubilder), Hüllbox-Vorschau beim Setzen, ein
+## Zaun und drei kleine Bäume, Zustand nach Löschen und nach Rückgängig,
+## Speichern (nur in die Kopie unter user://bau_tour/). false bei Fehler.
+func _build_catalog_shots(mode: BuildMode) -> bool:
+	var hashes := _build_zone_hashes()
+	var meadow: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Wolfswiese":
+			meadow = zone
+	mode.select_tool(&"objekte")
+	var tool := mode.get_active_tool() as BuildPlaceTool
+	if meadow == null or tool == null:
+		push_error("UiScreenshots: Wolfswiese oder Werkzeug „Objekte“ fehlen")
+		return false
+	var at := func(x: float, z: float) -> Vector3:
+		var p := meadow.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	var center: Vector3 = at.call(-40, 32)
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(-5, 13, 21))
+	mode.clear_selection()
+	# 13. Katalog mit Kategorien und Vorschaubildern (zur Laufzeit gerendert).
+	var catalog := mode.get_catalog()
+	var thumbs := mode.get_thumbnails()
+	for i in 60:
+		var missing := 0
+		for item in catalog.get_items():
+			if thumbs.get_thumbnail(item["path"]) == null:
+				missing += 1
+		if missing == 0:
+			break
+		await _wait(0.25)
+	var rendered := 0
+	for item in catalog.get_items():
+		if thumbs.get_thumbnail(item["path"]) != null:
+			rendered += 1
+	tool.get_panel().refresh()
+	await _wait(0.4)
+	print("Probe: Katalog – %d Einträge, Kategorien %s, Vorschaubilder %d, Zwischenspeicher %s" % [
+			catalog.get_items().size(), catalog.get_categories().map(func(c: Dictionary) -> String: return c["name"]),
+			rendered, ProjectSettings.globalize_path(thumbs.cache_dir)])
+	await _shot(_build_name("13_katalog_vorschaubilder"))
+	# 14. Zaun gewählt, Vorschau 30° gedreht unter dem Mauszeiger.
+	var zaun := "res://assets/welt/zaeune/zaun.tscn"
+	var baum := "res://assets/welt/baeume/baum_klein.tscn"
+	tool.choose(zaun)
+	tool.rotate_preview(-2)
+	var camera := mode.get_camera()
+	tool.update_mouse(camera.unproject_position(center))
+	await _wait(0.6)
+	tool.update_mouse(camera.unproject_position(center))
+	print("Probe: Vorschau sichtbar %s, Ziel %s, Hüllbox %s, Info „%s“" % [mode.get_overlay().is_placement_visible(),
+			tool.get_target(), tool.get_preview_box(), tool.get_info_text()])
+	await _wait(0.3)
+	await _shot(_build_name("14_huellbox_vorschau"))
+	# 15. Zaun und drei kleine Bäume gesetzt.
+	tool.click(camera.unproject_position(center))
+	tool.choose(baum)
+	for p: Vector2 in [Vector2(-47, 36), Vector2(-40, 39), Vector2(-33, 36)]:
+		tool.click(camera.unproject_position(at.call(p.x, p.y)))
+	tool.clear_choice()
+	await _wait(0.5)
+	_build_edit_log("Tour Objekte gesetzt", mode)
+	print("Probe: Props der Wolfswiese: %s" % [meadow.get_node(^"Props").get_children().map(
+			func(n: Node) -> String: return "%s %s" % [n.name, (n as Node3D).position])])
+	await _shot(_build_name("15_gesetzte_objekte"))
+	# 16. Mittleren Baum löschen (Entf).
+	mode.select_node(meadow.get_node(^"Props/BaumKlein2"))
+	mode.delete_selected()
+	await _wait(0.4)
+	_build_edit_log("Tour Baum gelöscht", mode)
+	print("Probe: BaumKlein2 noch da %s" % meadow.has_node(^"Props/BaumKlein2"))
+	await _shot(_build_name("16_nach_loeschen"))
+	# 17. Rückgängig: Baum wieder da und ausgewählt.
+	mode.undo()
+	await _wait(0.4)
+	_build_edit_log("Tour Löschen rückgängig", mode)
+	print("Probe: BaumKlein2 wieder da %s" % meadow.has_node(^"Props/BaumKlein2"))
+	await _shot(_build_name("17_nach_rueckgaengig"))
+	# 18. Speichern (Kopie): neue Blöcke in der Kopie der Wolfswiese.
+	var report := mode.save()
+	var copy: String = mode.saver.path_resolver.call(meadow.scene_file_path)
+	var text := FileAccess.get_file_as_string(copy)
+	print("Probe: Speichern %s, Zeilen %s, Kopie enthält Props %s, Zaun %s, BaumKlein3 %s" % [report["ok"],
+			report["lines"], text.contains("[node name=\"Props\""), text.contains("[node name=\"Zaun\""),
+			text.contains("[node name=\"BaumKlein3\"")])
+	await _wait(0.4)
+	await _shot(_build_name("18_gespeichert_objekte"))
+	mode.select_tool(&"auswahl")
 	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
 	return true
 

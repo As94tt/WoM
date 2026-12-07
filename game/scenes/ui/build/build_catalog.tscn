@@ -1,0 +1,61 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/build/build_catalog.gd" id="1_catalog"]
+
+[node name="BuildCatalog" type="PanelContainer"]
+custom_minimum_size = Vector2(400, 0)
+anchors_preset = 9
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = 32.0
+offset_right = 432.0
+offset_bottom = -32.0
+grow_vertical = 2
+script = ExtResource("1_catalog")
+
+[node name="Rows" type="VBoxContainer" parent="."]
+layout_mode = 2
+theme_type_variation = &"ButtonList"
+
+[node name="TitleLabel" type="Label" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Subtitle"
+text = "Katalog"
+
+[node name="SearchEdit" type="LineEdit" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "Suchen …"
+clear_button_enabled = true
+
+[node name="Categories" type="GridContainer" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChoiceGrid"
+columns = 3
+
+[node name="Scroll" type="ScrollContainer" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Items" type="VBoxContainer" parent="Rows/Scroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"ButtonList"
+
+[node name="EmptyLabel" type="Label" parent="Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"HintText"
+text = "Nichts gefunden."
+
+[node name="HintLabel" type="Label" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3

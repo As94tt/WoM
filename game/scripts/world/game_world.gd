@@ -1036,6 +1036,8 @@ func _setup_build_mode() -> void:
 	add_child(_build_mode)
 	_build_mode.setup(self)
 	_build_mode.register_tool(BuildSelectTool.new())
+	# Seit #106: Objekte aus dem Asset-Katalog setzen.
+	_build_mode.register_tool(BuildPlaceTool.new())
 
 
 ## Abschnitt „Bau-Modus“ im Entwickler-Panel: Ein/Aus und warum gesperrt.

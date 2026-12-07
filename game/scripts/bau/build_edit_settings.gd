@@ -24,3 +24,11 @@ extends Resource
 @export var marker_arrow_length: float = 1.2
 ## Höhe der Namensbeschriftung über dem Würfel, in Metern.
 @export var marker_label_height: float = 1.0
+## Versatz einer Kopie (Strg+D) nach Kamera-rechts, in Metern (#106).
+@export var copy_offset: float = 2.0
+## Umriss der Hüllbox beim Setzen aus dem Katalog (#106).
+@export var placement_color: Color = Color(0.85, 0.85, 0.85, 1)
+## Umriss der Hüllbox außerhalb aller Gebiete (dort wird nichts gesetzt).
+@export var placement_invalid_color: Color = Color(0.35, 0.35, 0.35, 1)
+## Ersatzgröße der Hüllbox, solange die Szene noch vermessen wird (Meter).
+@export var placement_fallback_size: float = 1.0

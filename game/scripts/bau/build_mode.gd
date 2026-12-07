@@ -44,6 +44,17 @@ extends Node
 ## Fensters fragt BuildMode bei ungespeicherten Änderungen nach (Speichern /
 ## Verwerfen / Abbrechen); solange etwas ungespeichert ist, steht
 ## get_tree().auto_accept_quit auf false.
+##
+## Seit W2a (#106) setzt, löscht und kopiert BuildMode Szenen-Instanzen:
+## place_scene (Werkzeug „Objekte“ mit dem Asset-Katalog, get_catalog),
+## delete_selected (Entf, Aktion „build_delete“) und duplicate_selected
+## (Strg+D, Aktion „build_duplicate“, Kopie 2 m nach Kamera-rechts). Alles
+## sind Schritte im Verlauf (Rückgängig/Wiederholen) und landet in changes
+## (gesetzt/gelöscht), gespeichert wird es mit dem Patcher. Neue Objekte
+## hängen unter dem Sammelknoten Props des Gebiets, dessen Rechteck den
+## Punkt enthält (fehlt Props, entsteht er zur Laufzeit und beim Speichern
+## in der Datei); Kopien bleiben im Sammelknoten des Originals. Löschen und
+## Kopieren gibt es nur für Instanzen unter Buildings und Props.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -69,6 +80,18 @@ const BLOCKED_MESSAGE := "Bau-Modus nur allein im Editor-Start."
 const UNDO_ACTION := &"build_undo"
 const REDO_ACTION := &"build_redo"
 const SAVE_ACTION := &"build_save"
+const DELETE_ACTION := &"build_delete"
+const DUPLICATE_ACTION := &"build_duplicate"
+## Sammelknoten für neue Objekte aus dem Katalog (#106).
+const PROPS := &"Props"
+const CATALOG_DATA: AssetCatalogData = preload("res://data/world/asset_katalog.tres")
+const OUTSIDE_ZONES := "Außerhalb aller Gebiete: nichts gesetzt."
+const NOT_DELETABLE := "Löschen und Kopieren nur für Objekte unter Buildings und Props."
+## So lange steht ein Hinweis (z. B. „außerhalb aller Gebiete“) im Infofeld.
+const NOTICE_SECONDS := 5.0
+## Strahl gegen das Gelände: Schrittweite und Reichweite in Metern.
+const GROUND_RAY_STEP := 1.0
+const GROUND_RAY_RANGE := 1500.0
 ## So lange steht das Speichern-Ergebnis im Infofeld.
 const SAVE_REPORT_SECONDS := 10.0
 const NOTHING_TO_SAVE := "Nichts zu speichern."
@@ -117,6 +140,10 @@ var _save_report: PackedStringArray = []
 var _save_report_until_msec := 0
 var _leave_dialog: MessageDialog = null
 var _leave_callback := Callable()
+var _catalog: AssetCatalog = null
+var _thumbnails: AssetThumbnails = null
+var _notice := ""
+var _notice_until_msec := 0
 
 
 ## Der Bau-Modus der aktuellen Szene oder null (Release-Build, keine Welt).
@@ -178,6 +205,10 @@ func _ready() -> void:
 	_leave_dialog.alternative.connect(_on_leave_discard)
 	_leave_dialog.cancelled.connect(func() -> void: _leave_callback = Callable())
 	_on_changes_changed()
+	_thumbnails = AssetThumbnails.new()
+	_thumbnails.cache_dir = CATALOG_DATA.preview_cache_dir
+	_thumbnails.size = CATALOG_DATA.thumbnail_size
+	add_child(_thumbnails)
 	Network.players_changed.connect(_on_players_changed)
 
 
@@ -226,6 +257,12 @@ func get_camera() -> BuildCamera:
 
 func get_toolbar() -> BuildToolbar:
 	return _toolbar
+
+
+## Ebene der Werkzeugleiste; Werkzeuge hängen eigene Leisten hier ein
+## (z. B. der Katalog, #106).
+func get_canvas_layer() -> CanvasLayer:
+	return _layer
 
 
 func toggle() -> void:
@@ -374,6 +411,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		_camera.block_actions_for(event)
 		get_viewport().set_input_as_handled()
 		return
+	# Strg+D (#106): D ist zugleich „nach rechts fliegen“.
+	if event.is_action_pressed(DUPLICATE_ACTION, false, true):
+		duplicate_selected()
+		_camera.block_actions_for(event)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed(DELETE_ACTION, false, true):
+		delete_selected()
+		get_viewport().set_input_as_handled()
+		return
+	# Klick in die Welt: Suchfeld des Katalogs verliert den Fokus.
+	if event is InputEventMouseButton and event.pressed:
+		get_viewport().gui_release_focus()
 	if _active_tool != null and _active_tool.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -408,6 +458,11 @@ func info_text() -> String:
 		lines.append("Werkzeug: %s%s" % [_active_tool.title, " · " + tool_info if tool_info != "" else ""])
 	if is_instance_valid(_selected):
 		lines.append_array(BuildSelection.describe(_selected))
+		if BuildSelection.can_delete(_selected):
+			lines.append("%s löscht · %s kopiert" % [InputLabels.shortcut_for_action(DELETE_ACTION),
+					InputLabels.shortcut_for_action(DUPLICATE_ACTION)])
+	if _notice != "" and Time.get_ticks_msec() < _notice_until_msec:
+		lines.append(_notice)
 	if changes.has_dirty():
 		lines.append(unsaved_text())
 	lines.append_array(get_save_report())
@@ -584,6 +639,7 @@ func apply_transform_value(zone_path: String, node_path: String, value: Dictiona
 	changes.note_base(zone_path, node_path, BuildSelection.get_value(node))
 	BuildSelection.apply_value(node, value)
 	changes.set_value(zone_path, node_path, value)
+	changes.set_added_transform(zone_path, node_path, node.transform)
 	if _active:
 		select_node(node)
 	_update_info()
@@ -594,6 +650,238 @@ func find_zone_node(zone_path: String, node_path: String) -> Node3D:
 	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
 		if zone.scene_file_path == zone_path:
 			return zone.get_node_or_null(NodePath(node_path)) as Node3D
+	return null
+
+
+# --- Setzen, Löschen, Kopieren (#106) ------------------------------------------------
+
+## Asset-Katalog (beim ersten Aufruf eingelesen).
+func get_catalog() -> AssetCatalog:
+	if _catalog == null:
+		_catalog = AssetCatalog.scan(CATALOG_DATA)
+	return _catalog
+
+
+## Vorschaubilder des Katalogs (Zwischenspeicher unter user://).
+func get_thumbnails() -> AssetThumbnails:
+	return _thumbnails
+
+
+## Hinweis für NOTICE_SECONDS im Infofeld (im Bau-Modus ist die Meldung oben
+## in der Mitte mit dem HUD ausgeblendet).
+func show_notice(text: String) -> void:
+	_notice = text
+	_notice_until_msec = Time.get_ticks_msec() + int(NOTICE_SECONDS * 1000.0)
+	_update_info()
+
+
+## Geländehöhe an Welt-X/Z (ohne Gelände 0).
+func ground_height(x: float, z: float) -> float:
+	var terrain := WorldTerrain.find_in(get_tree()) if is_inside_tree() else null
+	return terrain.get_surface_height(x, z) if terrain != null else 0.0
+
+
+## Wo der Strahl durch den Bildschirmpunkt das Gelände trifft (Vector3) oder
+## null (Himmel, keine Kamera).
+func ray_on_ground(screen_position: Vector2) -> Variant:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return null
+	return ray_ground(camera.project_ray_origin(screen_position), camera.project_ray_normal(screen_position),
+			ground_height)
+
+
+## Strahl (from, dir) gegen das Gelände height_at(x, z): in GROUND_RAY_STEP
+## Schritten bis GROUND_RAY_RANGE, dann halbiert (keine Physik). null = kein
+## Treffer.
+static func ray_ground(from: Vector3, dir: Vector3, height_at: Callable) -> Variant:
+	dir = dir.normalized()
+	var above := func(p: Vector3) -> bool: return p.y > float(height_at.call(p.x, p.z))
+	if not above.call(from):
+		return Vector3(from.x, height_at.call(from.x, from.z), from.z)
+	var t0 := 0.0
+	var t := GROUND_RAY_STEP
+	while t <= GROUND_RAY_RANGE:
+		if not above.call(from + dir * t):
+			for i in 24:
+				var mid := (t0 + t) * 0.5
+				if above.call(from + dir * mid):
+					t0 = mid
+				else:
+					t = mid
+			var hit := from + dir * t
+			return Vector3(hit.x, height_at.call(hit.x, hit.z), hit.z)
+		t0 = t
+		t += GROUND_RAY_STEP
+	return null
+
+
+## Gebiet, dessen Rechteck den Welt-Punkt enthält (bei Überschneidung das
+## kleinere), oder null.
+func zone_at(world_xz: Vector2) -> WorldZone:
+	var best: WorldZone = null
+	for zone: WorldZone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		var rect := zone.get_rect()
+		if _rect_contains(rect, world_xz) and (best == null or rect.get_area() < best.get_rect().get_area()):
+			best = zone
+	return best
+
+
+## Name für ein neues Objekt: Szenenname in PascalCase, bei Doppelten mit
+## Zahl („Zaun“, „Zaun2“, …). Belegt sind die Kinder des Sammelknotens und
+## Namen, die noch gelöscht in der Datei stehen.
+func unique_name(zone: Node, parent: String, scene_path: String) -> String:
+	var base := AssetCatalog.node_name_for(scene_path)
+	var taken := changes.removed_names(zone.scene_file_path, parent)
+	var holder := zone.get_node_or_null(NodePath(parent))
+	if holder != null:
+		for child in holder.get_children():
+			taken.append(String(child.name))
+	if not taken.has(base):
+		return base
+	var n := 2
+	while taken.has("%s%d" % [base, n]):
+		n += 1
+	return "%s%d" % [base, n]
+
+
+## Szene an Welt-X/Z setzen (Höhe = Gelände, Drehung yaw um die Hochachse)
+## in Props des Gebiets an dieser Stelle. Ein Schritt im Verlauf; das neue
+## Objekt ist danach ausgewählt. null (mit Hinweis), wenn der Punkt in
+## keinem Gebiet liegt oder die Szene fehlt.
+func place_scene(scene_path: String, world_xz: Vector2, yaw: float) -> Node3D:
+	var zone := zone_at(world_xz)
+	if zone == null:
+		show_notice(OUTSIDE_ZONES)
+		_show_message(OUTSIDE_ZONES)
+		return null
+	if not ResourceLoader.exists(scene_path, "PackedScene"):
+		show_notice("Szene %s nicht gefunden." % scene_path)
+		return null
+	var world := Vector3(world_xz.x, ground_height(world_xz.x, world_xz.y), world_xz.y)
+	var entry := {"scene": scene_path, "parent": String(PROPS), "name": unique_name(zone, PROPS, scene_path),
+			"transform": Transform3D(Basis(Vector3.UP, yaw), _to_parent_local(zone, PROPS, world))}
+	return _add_step("%s setzen" % entry["name"], zone.scene_file_path, entry)
+
+
+## Ausgewähltes Objekt löschen (nur Instanzen unter Buildings/Props, sonst
+## Hinweis). Ein Schritt im Verlauf, ohne Rückfrage.
+func delete_selected() -> bool:
+	var node := get_selected()
+	if node == null:
+		return false
+	if not BuildSelection.can_delete(node):
+		show_notice(NOT_DELETABLE)
+		return false
+	var zone_path := BuildSelection.zone_path_of(node)
+	var node_path := BuildSelection.node_path_of(node)
+	var entry := _entry_of(node)
+	history.add_step("%s löschen" % node.name, _apply_remove.bind(zone_path, node_path),
+			_apply_add.bind(zone_path, entry))
+	return true
+
+
+## Ausgewähltes Objekt kopieren: gleiche Szene, Drehung und Skalierung,
+## settings.copy_offset Meter nach Kamera-rechts (an der Gebietsgrenze
+## geklemmt), Höhe = Gelände, im selben Sammelknoten. Die Kopie ist danach
+## ausgewählt.
+func duplicate_selected() -> Node3D:
+	var node := get_selected()
+	if node == null:
+		return null
+	if not BuildSelection.can_delete(node):
+		show_notice(NOT_DELETABLE)
+		return null
+	var zone := BuildSelection.zone_of(node)
+	var camera := get_viewport().get_camera_3d()
+	var right := Vector3(camera.global_basis.x.x, 0.0, camera.global_basis.x.z) if camera != null else Vector3.RIGHT
+	right = right.normalized() if right.length() > 0.001 else Vector3.RIGHT
+	var target := node.global_position + right * settings.copy_offset
+	var xz := BuildSelection.clamp_to_rect(zone.get_rect(), Vector2(target.x, target.z))
+	var parent := String(node.get_parent().name)
+	var world := Vector3(xz.x, ground_height(xz.x, xz.y), xz.y)
+	var entry := {"scene": node.scene_file_path, "parent": parent,
+			"name": unique_name(zone, parent, node.scene_file_path),
+			"transform": Transform3D(node.transform.basis, _to_parent_local(zone, parent, world))}
+	return _add_step("%s kopieren" % node.name, zone.scene_file_path, entry)
+
+
+## Verlaufsschritt „erscheint“ anlegen und ausführen; das neue Objekt.
+func _add_step(step_name: String, zone_path: String, entry: Dictionary) -> Node3D:
+	var node_path := "%s/%s" % [entry["parent"], entry["name"]]
+	history.add_step(step_name, _apply_add.bind(zone_path, entry), _apply_remove.bind(zone_path, node_path))
+	return find_zone_node(zone_path, node_path)
+
+
+## Verlaufsschritt: Objekt aus entry erzeugen (auch Rückgängig von Löschen).
+func _apply_add(zone_path: String, entry: Dictionary) -> void:
+	var zone := _find_zone(zone_path)
+	var scene := load(entry["scene"]) as PackedScene if zone != null else null
+	if scene == null:
+		push_warning("BuildMode: %s in %s nicht erzeugt." % [entry.get("scene", ""), zone_path])
+		return
+	var parent := zone.get_node_or_null(NodePath(entry["parent"])) as Node3D
+	if parent == null:
+		# Props fehlt in der Szene: zur Laufzeit anlegen (in der Datei legt ihn
+		# der Patcher beim Speichern an).
+		parent = Node3D.new()
+		parent.name = entry["parent"]
+		zone.add_child(parent)
+		parent.owner = zone
+	var node := scene.instantiate() as Node3D
+	node.name = entry["name"]
+	node.transform = entry["transform"]
+	parent.add_child(node)
+	node.owner = zone
+	var node_path := "%s/%s" % [entry["parent"], entry["name"]]
+	if String(node.name) != entry["name"]:
+		push_warning("BuildMode: Name %s schon vergeben." % node_path)
+	var stored := entry.duplicate()
+	stored["transform"] = node.transform
+	changes.note_added(zone_path, node_path, stored)
+	if _active:
+		_selectable.append(node)
+		select_node(node)
+	_update_info()
+
+
+## Verlaufsschritt: Objekt entfernen (auch Rückgängig von Setzen).
+func _apply_remove(zone_path: String, node_path: String) -> void:
+	var node := find_zone_node(zone_path, node_path)
+	if node == null:
+		push_warning("BuildMode: Knoten %s in %s nicht gefunden." % [node_path, zone_path])
+		return
+	changes.note_removed(zone_path, node_path, _entry_of(node))
+	if node == get_selected():
+		select_node(null)
+	_selectable.erase(node)
+	node.get_parent().remove_child(node)
+	node.queue_free()
+	_update_info()
+
+
+## Eintrag zu einem vorhandenen Objekt (Szene, Sammelknoten, Name, Matrix,
+## Wert in der Datei).
+func _entry_of(node: Node3D) -> Dictionary:
+	var zone_path := BuildSelection.zone_path_of(node)
+	var node_path := BuildSelection.node_path_of(node)
+	var base := changes.get_base(zone_path, node_path)
+	return {"scene": node.scene_file_path, "parent": String(node.get_parent().name), "name": String(node.name),
+			"transform": node.transform, "base": base if not base.is_empty() else BuildSelection.get_value(node)}
+
+
+## Welt-Punkt in den Koordinaten des Sammelknotens (fehlt er, liegt er im
+## Ursprung des Gebiets).
+func _to_parent_local(zone: Node3D, parent: String, world: Vector3) -> Vector3:
+	var holder := zone.get_node_or_null(NodePath(parent)) as Node3D
+	var frame := holder.global_transform if holder != null else zone.global_transform
+	return frame.affine_inverse() * world
+
+
+func _find_zone(zone_path: String) -> WorldZone:
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.scene_file_path == zone_path:
+			return zone
 	return null
 
 
@@ -703,7 +991,8 @@ func save() -> Dictionary:
 		lines.append(NOTHING_TO_SAVE)
 	else:
 		for zone_path in changes.get_dirty_zones():
-			var result := saver.save_zone(zone_path, changes.get_changes(zone_path))
+			var result := saver.save_zone(zone_path, changes.get_changes(zone_path), changes.get_added(zone_path),
+					changes.get_removed(zone_path))
 			report["results"].append(result)
 			var shown := BuildSaver.display_path(result["file"])
 			if result["ok"]:

@@ -6,6 +6,8 @@ extends Node3D
 ##   NPC-Punkte): kleiner Würfel mit Pfeil in Blickrichtung (-Z) und dem
 ##   Knotennamen als Beschriftung.
 ## Alles liegt auf der Entwicklungs-Sichtebene 2 (WorldZone.DEV_RENDER_LAYER),
+## - seit #106 die Hüllbox-Vorschau beim Setzen aus dem Katalog (Umriss, keine
+##   halbtransparente Kopie des Modells).
 ## folgt den Knoten jedes Bild (auch nach Verschieben, Drehen, Rückgängig)
 ## und hängt nie an den Knoten der Gebiets-Szene selbst. Farben und Größen aus
 ## BuildEditSettings (Daten), keine UI-Farben.
@@ -20,6 +22,8 @@ var settings: BuildEditSettings = null
 var _selected: Node3D = null
 var _selected_box := AABB()
 var _highlight: MeshInstance3D = null
+var _placement: MeshInstance3D = null
+var _placement_material: StandardMaterial3D = null
 ## Markierung → Knoten
 var _markers: Dictionary[Node3D, Node3D] = {}
 
@@ -42,6 +46,44 @@ func _ready() -> void:
 	_highlight.material_override = material
 	_highlight.visible = false
 	add_child(_highlight)
+	# Hüllbox-Vorschau beim Setzen (#106).
+	_placement = MeshInstance3D.new()
+	_placement.name = "Placement"
+	_placement.mesh = _highlight.mesh
+	_placement.layers = _dev_layer()
+	_placement.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_placement_material = StandardMaterial3D.new()
+	_placement_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_placement_material.no_depth_test = true
+	_placement.material_override = _placement_material
+	_placement.visible = false
+	add_child(_placement)
+
+
+## Hüllbox-Vorschau beim Setzen (#106): local_box in den Koordinaten des
+## künftigen Objekts, frame = seine Lage in der Welt; valid = false
+## (außerhalb aller Gebiete) zeigt die Farbe placement_invalid_color.
+func show_placement(local_box: AABB, frame: Transform3D, valid: bool) -> void:
+	if _placement == null:
+		return
+	var size := local_box.size + Vector3.ONE * settings.highlight_margin * 2.0
+	_placement.global_transform = frame * Transform3D(Basis.from_scale(size), local_box.get_center())
+	_placement_material.albedo_color = settings.placement_color if valid else settings.placement_invalid_color
+	_placement.visible = true
+
+
+func hide_placement() -> void:
+	if _placement != null:
+		_placement.visible = false
+
+
+func is_placement_visible() -> bool:
+	return _placement != null and _placement.visible
+
+
+## Lage der Vorschau (für Tests und die Bildschirmfoto-Tour).
+func get_placement_transform() -> Transform3D:
+	return _placement.global_transform if _placement != null else Transform3D.IDENTITY
 
 
 ## Umriss um node zeigen (null = keiner).
@@ -97,6 +139,10 @@ func _update_highlight() -> void:
 	if _selected == null or not is_instance_valid(_selected) or not _selected.is_inside_tree():
 		_highlight.visible = false
 		return
+	# Frisch gesetzte CSG-Objekte (#106) haben ihre Hüllbox erst ein Bild
+	# später: solange neu messen.
+	if _selected_box.size == Vector3.ZERO:
+		_selected_box = BuildSelection.local_visual_aabb(_selected)
 	var box := _selected_box
 	var frame := _selected.global_transform
 	if box.size == Vector3.ZERO:

@@ -1,0 +1,28 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/ground_snap.gd" id="1_snap"]
+
+[sub_resource type="StandardMaterial3D" id="Material_trunk"]
+albedo_color = Color(0.42, 0.34, 0.27, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_crown"]
+albedo_color = Color(0.32, 0.52, 0.26, 1)
+
+[node name="BaumKlein" type="Node3D"]
+script = ExtResource("1_snap")
+height_offset = -0.2
+
+[node name="Trunk" type="CSGCylinder3D" parent="."]
+position = Vector3(0, 1.5, 0)
+use_collision = true
+radius = 0.35
+height = 3.0
+sides = 10
+material = SubResource("Material_trunk")
+
+[node name="Crown" type="CSGSphere3D" parent="."]
+position = Vector3(0, 4.2, 0)
+radius = 1.8
+radial_segments = 12
+rings = 6
+material = SubResource("Material_crown")

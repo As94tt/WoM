@@ -2,7 +2,8 @@ class_name SceneTextPatcher
 extends RefCounted
 ## Text-Patcher für Gebiets-Szenen (Ticket #132, W1c): ändert in einer .tscn
 ## nur die Zeile „position = …“ bzw. „transform = …“ einzelner [node]-Blöcke
-## und lässt alles andere Zeichen für Zeichen gleich (auch Zeilenenden LF
+## (seit W2a, #106, fügt er außerdem neue Instanzen ein und entfernt
+## gelöschte, siehe patch()) und lässt alles andere Zeichen für Zeichen gleich (auch Zeilenenden LF
 ## oder CRLF, Reihenfolge, Leerzeilen, uid=, unique_id=). Reine Textarbeit
 ## ohne Dateizugriff; Schreiben, Prüfen und Sichern übernimmt BuildSaver.
 ##
@@ -42,6 +43,8 @@ const STALE_REASON := "Datei seit dem Start geändert (Spiel neu starten, Änder
 static var _section_regex: RegEx = null
 ## „position = …“ oder „transform = …“ am Zeilenanfang.
 static var _property_regex: RegEx = null
+## ExtResource("…") in einer Zeile (#106).
+static var _ext_id_regex: RegEx = null
 
 
 # --- Öffentliche Schnittstelle --------------------------------------------------
@@ -50,19 +53,54 @@ static var _property_regex: RegEx = null
 ## {"ok": bool, "text": String, "error": String, "stale": bool,
 ##  "changed_lines": PackedInt32Array (Zeilen im neuen Text),
 ##  "inserted_lines": PackedInt32Array (eingefügte Zeilen im neuen Text),
-##  "expected": {node_path → {x, z, yaw}} (Soll-Werte nach dem Runden)}.
+##  "removed_lines": PackedInt32Array (entfernte Zeilen im alten Text),
+##  "expected": {node_path → {x, z, yaw}} (Soll-Werte nach dem Runden),
+##  "added_nodes": {node_path → Szenenpfad} (neu eingefügte Instanzen),
+##  "removed_nodes": PackedStringArray (entfernte Knotenpfade),
+##  "node_delta": int (Knoten nachher − vorher)}.
 ## Bei ok == false ist text der unveränderte Eingabetext.
-static func patch(text: String, changes: Array) -> Dictionary:
+##
+## Seit W2a (#106) zusätzlich:
+## - added: neue Instanzen [{"node_path": "Props/Zaun", "scene":
+##   "res://…/zaun.tscn", "transform": Transform3D (Koordinaten des
+##   Elternknotens)}, …] in dieser Reihenfolge. Der Block
+##   [node name="Zaun" parent="Props" instance=ExtResource(…)] mit
+##   „transform = …“ steht hinter dem letzten Nachfahren des Sammelknotens
+##   (bzw. hinter dem Sammelknoten selbst). Fehlt der Sammelknoten, wird er
+##   als [node name="Props" type="Node3D" parent="."] am Ende der Knoten
+##   angelegt (vor [connection]/[editable]). Eine fehlende ext_resource-Zeile
+##   (Id aus laufender Nummer und Dateiname, z. B. „9_zaun“; uid= nur, wenn
+##   die Datei ihre ext_resources mit uid= schreibt) kommt hinter die letzte
+##   vorhandene; ist die Szene schon eingebunden, wird ihre Id genutzt.
+## - removed: zu löschende Knoten [{"node_path": "Buildings/BigTree",
+##   "base": {x, z, yaw}}, …]: Block samt Unterknoten und Leerzeile fällt
+##   weg, eine dadurch unbenutzte ext_resource-Zeile ebenfalls. Verweist ein
+##   [connection]/[editable] auf den Knoten, ist das ein Konflikt. Weicht die
+##   Stelle in der Datei vom Basiswert ab, gilt die Datei als veraltet.
+## - load_steps im Kopf (falls vorhanden) wird nachgeführt.
+static func patch(text: String, changes: Array, added: Array = [], removed: Array = []) -> Dictionary:
 	var result := {"ok": false, "text": text, "error": "", "stale": false,
-			"changed_lines": PackedInt32Array(), "inserted_lines": PackedInt32Array(), "expected": {}}
+			"changed_lines": PackedInt32Array(), "inserted_lines": PackedInt32Array(),
+			"removed_lines": PackedInt32Array(), "expected": {}, "added_nodes": {},
+			"removed_nodes": PackedStringArray(), "node_delta": 0}
 	var lines := text.split("\n")
-	# Ersetzungen: Zeilenindex (Original) → neue Zeile; Einfügungen:
-	# Zeilenindex der Kopfzeile → neue Zeile (kommt direkt danach).
+	var ending := "\r" if lines.size() > 0 and String(lines[0]).ends_with("\r") else ""
+	# Ersetzungen: Zeilenindex (Original) → neue Zeile; Einfügungen dahinter:
+	# Zeilenindex → [neue Zeilen]; Einfügungen davor: Zeilenindex → [neue
+	# Zeilen] (lines.size() = ganz am Ende); entfernte Zeilen.
 	var replaced: Dictionary = {}
 	var inserted: Dictionary = {}
+	var inserted_before: Dictionary = {}
+	var removed_set: Dictionary = {}
 	var expected: Dictionary = {}
+	var removed_paths: Dictionary = {}
+	for entry: Dictionary in removed:
+		removed_paths[String(entry.get("node_path", ""))] = true
 	for change: Dictionary in changes:
 		var node_path := String(change.get("node_path", ""))
+		if removed_paths.has(node_path):
+			result["error"] = "Knoten %s zugleich verschoben und gelöscht" % node_path
+			return result
 		var block := find_block(lines, node_path)
 		if block.is_empty():
 			result["error"] = "Knoten %s nicht gefunden" % node_path
@@ -81,53 +119,247 @@ static func patch(text: String, changes: Array) -> Dictionary:
 			result["stale"] = true
 			return result
 		var line := build_line(parsed, base, value)
-		var ending := "\r" if String(lines[block["header"]]).ends_with("\r") else ""
+		var line_ending := "\r" if String(lines[block["header"]]).ends_with("\r") else ""
 		if block["property_line"] >= 0:
 			var old_line := String(lines[block["property_line"]])
-			ending = "\r" if old_line.ends_with("\r") else ""
-			if line["text"] + ending != old_line:
-				replaced[block["property_line"]] = line["text"] + ending
+			line_ending = "\r" if old_line.ends_with("\r") else ""
+			if line["text"] + line_ending != old_line:
+				replaced[block["property_line"]] = line["text"] + line_ending
 		else:
-			inserted[block["header"]] = line["text"] + ending
+			inserted[block["header"]] = [line["text"] + line_ending]
 		expected[node_path] = line["value"]
+	# --- Entfernen (#106) ---
+	var node_delta := 0
+	var dropped_ids: Dictionary = {}
+	var removed_nodes := PackedStringArray()
+	for entry: Dictionary in removed:
+		var node_path := String(entry.get("node_path", ""))
+		var block := find_block(lines, node_path)
+		if block.is_empty():
+			result["error"] = "Knoten %s nicht gefunden" % node_path
+			return result
+		if removed_set.has(block["header"]):
+			result["error"] = "Knoten %s doppelt gelöscht" % node_path
+			return result
+		if entry.has("base"):
+			var parsed := read_block_value(lines, block)
+			if not parsed["ok"]:
+				result["error"] = "%s: %s" % [node_path, parsed["error"]]
+				return result
+			if not values_near(parsed["value"], entry["base"]):
+				result["error"] = STALE_REASON
+				result["stale"] = true
+				return result
+		var conflict := _referencing_section(lines, node_path)
+		if conflict != "":
+			result["error"] = "Knoten %s wird in %s verwendet" % [node_path, conflict]
+			return result
+		var blocks: Array[Dictionary] = [block]
+		blocks.append_array(_descendant_blocks(lines, node_path))
+		for b in blocks:
+			node_delta -= 1
+			for k in range(b["header"], b["end"]):
+				for id in _ext_ids_in(_strip_cr(lines[k])):
+					dropped_ids[id] = true
+			for k: int in _removal_range(lines, b):
+				removed_set[k] = true
+		removed_nodes.append(node_path)
+	# --- Einfügen (#106) ---
+	var ext := _ext_resources(lines)
+	var uses_uid := false
+	var max_number := 0
+	for info: Dictionary in ext["list"]:
+		if info["attrs"].has("uid"):
+			uses_uid = true
+		# Laufende Nummer vor dem „_“ („3_q0w2e“ → 3).
+		var number := String(info["attrs"].get("id", "")).get_slice("_", 0)
+		if number.is_valid_int():
+			max_number = maxi(max_number, number.to_int())
+	var used_ids: Dictionary = {}
+	var new_ext: Array[Dictionary] = []
+	var by_parent: Dictionary = {}
+	var added_nodes: Dictionary = {}
+	for entry: Dictionary in added:
+		var node_path := String(entry.get("node_path", ""))
+		var slash := node_path.rfind("/")
+		if slash <= 0 or node_path.substr(0, slash).contains("/"):
+			result["error"] = "Neuer Knoten %s liegt nicht direkt unter einem Sammelknoten" % node_path
+			return result
+		if added_nodes.has(node_path) or (not find_block(lines, node_path).is_empty() \
+				and not removed_paths.has(node_path)):
+			result["error"] = "Knoten %s gibt es schon" % node_path
+			return result
+		var scene_path := String(entry.get("scene", ""))
+		if scene_path == "":
+			result["error"] = "Neuer Knoten %s ohne Szene" % node_path
+			return result
+		var id := ""
+		for info: Dictionary in ext["list"]:
+			if info["attrs"].get("path", "") == scene_path and info["attrs"].get("type", "") == "PackedScene" \
+					and not removed_set.has(info["line"]):
+				id = info["attrs"].get("id", "")
+				break
+		for info in new_ext:
+			if id == "" and info["path"] == scene_path:
+				id = info["id"]
+		if id == "":
+			max_number += 1
+			id = "%d_%s" % [max_number, scene_path.get_file().get_basename().to_snake_case()]
+			var uid_text := ""
+			if uses_uid:
+				var uid := ResourceLoader.get_resource_uid(scene_path)
+				if uid != ResourceUID.INVALID_ID:
+					uid_text = " uid=\"%s\"" % ResourceUID.id_to_text(uid)
+			new_ext.append({"path": scene_path, "id": id,
+					"text": "[ext_resource type=\"PackedScene\"%s path=\"%s\" id=\"%s\"]" % [uid_text, scene_path, id]})
+		used_ids[id] = true
+		var parent := node_path.substr(0, slash)
+		var transform_line := transform_text(entry.get("transform", Transform3D.IDENTITY))
+		by_parent.get_or_add(parent, []).append([
+				"[node name=\"%s\" parent=\"%s\" instance=ExtResource(\"%s\")]" % [node_path.substr(slash + 1), parent, id],
+				transform_line])
+		expected[node_path] = parse_property_line(transform_line, "transform")["value"]
+		added_nodes[node_path] = scene_path
+		node_delta += 1
+	for parent: String in by_parent:
+		var blocks: Array = by_parent[parent]
+		var collection := find_block(lines, parent)
+		var new_lines: Array = []
+		var at := -1
+		if not collection.is_empty() and not removed_set.has(collection["header"]):
+			# Hinter den letzten Nachfahren (bzw. den Sammelknoten selbst).
+			var last := collection
+			for b in _descendant_blocks(lines, parent):
+				if b["end"] > last["end"] or (b["end"] == last["end"] and b["header"] > last["header"]):
+					last = b
+			at = last["end"]
+			if _is_eof_tail(lines, at):
+				at = _eof_anchor(lines)
+				for b: Array in blocks:
+					new_lines.append("")
+					new_lines.append_array(b)
+			else:
+				for b: Array in blocks:
+					new_lines.append_array(b)
+					new_lines.append("")
+		else:
+			# Sammelknoten fehlt: am Ende der Knoten anlegen.
+			node_delta += 1
+			var header := "[node name=\"%s\" type=\"Node3D\" parent=\".\"]" % parent
+			at = _first_non_node_section(lines)
+			if at < 0:
+				at = _eof_anchor(lines)
+				new_lines.append_array(["", header])
+				for b: Array in blocks:
+					new_lines.append("")
+					new_lines.append_array(b)
+			else:
+				new_lines.append_array([header, ""])
+				for b: Array in blocks:
+					new_lines.append_array(b)
+					new_lines.append("")
+		inserted_before.get_or_add(at, []).append_array(new_lines)
+	# ext_resource-Zeilen: neue hinter die letzte vorhandene, unbenutzte weg.
+	var ext_delta := new_ext.size()
+	if not new_ext.is_empty():
+		var texts: Array = []
+		for info in new_ext:
+			texts.append(info["text"])
+		if ext["last"] >= 0:
+			inserted.get_or_add(ext["last"], []).append_array(texts)
+		else:
+			inserted.get_or_add(0, []).append_array([""] + texts)
+	for id: String in dropped_ids:
+		if used_ids.has(id) or _ext_id_still_used(lines, removed_set, id):
+			continue
+		for info: Dictionary in ext["list"]:
+			if info["attrs"].get("id", "") != id:
+				continue
+			var k: int = info["line"]
+			removed_set[k] = true
+			ext_delta -= 1
+			# Letzte ext_resource-Zeile: ihre Leerzeile fällt mit weg.
+			var others := false
+			for other: Dictionary in ext["list"]:
+				if not removed_set.has(other["line"]):
+					others = true
+			if not others and new_ext.is_empty() and k + 1 < lines.size() and _strip_cr(lines[k + 1]) == "":
+				removed_set[k + 1] = true
+	# load_steps im Kopf nachführen.
+	if ext_delta != 0 and lines.size() > 0:
+		var head := _strip_cr(lines[0])
+		var m := RegEx.create_from_string("load_steps=(\\d+)").search(head)
+		if m != null:
+			replaced[0] = head.substr(0, m.get_start(1)) + str(m.get_string(1).to_int() + ext_delta) \
+					+ head.substr(m.get_end(1)) + ("\r" if String(lines[0]).ends_with("\r") else "")
 	var out := PackedStringArray()
 	var changed_lines := PackedInt32Array()
 	var inserted_lines := PackedInt32Array()
-	for i in lines.size():
-		if replaced.has(i):
+	var removed_lines := PackedInt32Array()
+	for i in lines.size() + 1:
+		for new_line: String in inserted_before.get(i, []):
+			inserted_lines.append(out.size())
+			out.append(new_line + ending)
+		if i == lines.size():
+			break
+		if removed_set.has(i):
+			# Entfernt; was dahinter eingefügt wird (z. B. hinter der letzten
+			# ext_resource-Zeile), kommt trotzdem.
+			removed_lines.append(i)
+		elif replaced.has(i):
 			changed_lines.append(out.size())
 			out.append(replaced[i])
 		else:
 			out.append(lines[i])
-		if inserted.has(i):
+		for new_line: String in inserted.get(i, []):
 			inserted_lines.append(out.size())
-			out.append(inserted[i])
+			out.append(new_line if new_line.ends_with("\r") else new_line + ending)
 	result["ok"] = true
 	result["text"] = "\n".join(out)
 	result["changed_lines"] = changed_lines
 	result["inserted_lines"] = inserted_lines
+	result["removed_lines"] = removed_lines
 	result["expected"] = expected
+	result["added_nodes"] = added_nodes
+	result["removed_nodes"] = removed_nodes
+	result["node_delta"] = node_delta
 	return result
 
 
 ## Prüfung 1 (Frage 3b): new_text hat genau die Zeilen von old_text, bis auf
 ## die geänderten (changed_lines) und eingefügten (inserted_lines) Zeilen aus
-## patch(). Liefert "" oder den Grund.
+## patch() und, seit #106, die entfernten (removed_lines, Zeilen im alten
+## Text). Liefert "" oder den Grund.
 static func verify_lines(old_text: String, new_text: String, changed_lines: PackedInt32Array,
-		inserted_lines: PackedInt32Array) -> String:
+		inserted_lines: PackedInt32Array, removed_lines := PackedInt32Array()) -> String:
 	var old_lines := old_text.split("\n")
 	var new_lines := new_text.split("\n")
-	if new_lines.size() != old_lines.size() + inserted_lines.size():
-		return "Zeilenzahl stimmt nicht (vorher %d, nachher %d, eingefügt %d)" % [
-				old_lines.size(), new_lines.size(), inserted_lines.size()]
+	if new_lines.size() != old_lines.size() + inserted_lines.size() - removed_lines.size():
+		return "Zeilenzahl stimmt nicht (vorher %d, nachher %d, eingefügt %d, entfernt %d)" % [
+				old_lines.size(), new_lines.size(), inserted_lines.size(), removed_lines.size()]
 	var i := 0
 	for j in new_lines.size():
 		if inserted_lines.has(j):
 			continue
+		while removed_lines.has(i):
+			i += 1
+		if i >= old_lines.size():
+			return "Unerwartete Zeile %d" % (j + 1)
 		if old_lines[i] != new_lines[j] and not changed_lines.has(j):
 			return "Unerwartete Änderung in Zeile %d" % (j + 1)
 		i += 1
 	return ""
+
+
+## Zeile „transform = Transform3D(…)“ für einen neuen Knoten (#106): Matrix
+## mit BASIS_DECIMALS, Position (auch die Höhe) mit POSITION_DECIMALS
+## Nachkommastellen, wie Godot ohne überflüssige Nullen.
+static func transform_text(t: Transform3D) -> String:
+	var numbers := _numbers_of(var_to_str(t))
+	var parts := PackedStringArray()
+	for k in numbers.size():
+		parts.append(format_number(numbers[k].to_float(), BASIS_DECIMALS if k < 9 else POSITION_DECIMALS))
+	return "transform = Transform3D(%s)" % ", ".join(parts)
 
 
 ## Block eines Knotens: {"header": Zeile der Kopfzeile, "end": erste Zeile
@@ -363,6 +595,110 @@ static func _default_separators(count: int) -> PackedStringArray:
 	for k in count:
 		result.append("" if k == 0 else " ")
 	return result
+
+
+# --- Hilfen für Einfügen und Entfernen (#106) ----------------------------------
+
+## ext_resource-Zeilen: {"list": [{"line", "attrs"}], "last": Index der
+## letzten oder -1}.
+static func _ext_resources(lines: PackedStringArray) -> Dictionary:
+	var result := {"list": [], "last": -1}
+	for i in lines.size():
+		var line := _strip_cr(lines[i])
+		if line.begins_with("[ext_resource "):
+			result["list"].append({"line": i, "attrs": header_attributes(line)})
+			result["last"] = i
+	return result
+
+
+## Ids aller ExtResource("…") in einer Zeile.
+static func _ext_ids_in(line: String) -> PackedStringArray:
+	var result := PackedStringArray()
+	if _ext_id_regex == null:
+		_ext_id_regex = RegEx.create_from_string("ExtResource\\(\\s*\"([^\"]*)\"\\s*\\)")
+	for m in _ext_id_regex.search_all(line):
+		result.append(m.get_string(1))
+	return result
+
+
+## Wird id außerhalb der entfernten Zeilen noch verwendet?
+static func _ext_id_still_used(lines: PackedStringArray, removed_set: Dictionary, id: String) -> bool:
+	for k in lines.size():
+		if removed_set.has(k):
+			continue
+		var line := _strip_cr(lines[k])
+		if not line.begins_with("[ext_resource ") and _ext_ids_in(line).has(id):
+			return true
+	return false
+
+
+## Blöcke aller Unterknoten von node_path (parent = node_path oder darunter).
+static func _descendant_blocks(lines: PackedStringArray, node_path: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for i in lines.size():
+		var line := _strip_cr(lines[i])
+		if not line.begins_with("[node "):
+			continue
+		var attrs := header_attributes(line)
+		var parent: String = attrs.get("parent", "")
+		if parent == node_path or parent.begins_with(node_path + "/"):
+			var block := find_block(lines, "%s/%s" % [parent, attrs.get("name", "")])
+			if not block.is_empty():
+				result.append(block)
+	return result
+
+
+## Zeilen, die beim Entfernen eines Blocks wegfallen: Kopfzeile bis vor den
+## nächsten Abschnitt (samt Leerzeile). Am Dateiende fällt stattdessen die
+## Leerzeile davor weg; die letzte (leere) Zeile bleibt.
+static func _removal_range(lines: PackedStringArray, block: Dictionary) -> Array:
+	var from: int = block["header"]
+	var to: int = block["end"]
+	if to >= lines.size():
+		if _strip_cr(lines[lines.size() - 1]) == "":
+			to = lines.size() - 1
+		if from > 0 and _strip_cr(lines[from - 1]) == "":
+			from -= 1
+	return range(from, to)
+
+
+## Abschnitt ([connection …] oder [editable …]), der auf node_path oder
+## einen Unterknoten verweist, als Text; "" wenn keiner.
+static func _referencing_section(lines: PackedStringArray, node_path: String) -> String:
+	for i in lines.size():
+		var line := _strip_cr(lines[i])
+		if not (line.begins_with("[connection") or line.begins_with("[editable")):
+			continue
+		var attrs := header_attributes(line)
+		for key: String in ["from", "to", "path"]:
+			var value: String = attrs.get(key, "")
+			if value == node_path or value.begins_with(node_path + "/"):
+				return "„%s“" % line
+	return ""
+
+
+## Index des ersten Abschnitts nach den Knoten ([connection]/[editable]) oder -1.
+static func _first_non_node_section(lines: PackedStringArray) -> int:
+	for i in lines.size():
+		var line := _strip_cr(lines[i])
+		if line.begins_with("[connection") or line.begins_with("[editable"):
+			return i
+	return -1
+
+
+## Einfügestelle am Dateiende: vor der letzten (leeren) Zeile.
+static func _eof_anchor(lines: PackedStringArray) -> int:
+	if lines.size() > 0 and _strip_cr(lines[lines.size() - 1]) == "":
+		return lines.size() - 1
+	return lines.size()
+
+
+## Ab at folgen nur noch Leerzeilen (oder nichts mehr).
+static func _is_eof_tail(lines: PackedStringArray, at: int) -> bool:
+	for k in range(at, lines.size()):
+		if _strip_cr(lines[k]) != "":
+			return false
+	return true
 
 
 static func _strip_cr(line: String) -> String:
