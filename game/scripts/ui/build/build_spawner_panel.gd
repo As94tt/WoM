@@ -12,6 +12,11 @@ extends PanelContainer
 ## „Werte (spawngruppen.csv)“, die Felder aus dem Schema der Tabelle
 ## (TableField.create, ohne die Schlüsselspalte) in einer Bildlaufliste,
 ## Prüfergebnis und Bedienung. Neue Spalten im Schema erscheinen von selbst.
+##
+## Seit W3b (#139) zeigt das Panel mit dem Werkzeug „Spawner“ oben die
+## Auswahlliste „Gegner“ (alle aus gegner.csv) und die Bedienung zum Setzen
+## (set_create_mode); den Teil mit den Werten nur, solange ein Spawnbereich
+## ausgewählt ist (set_spawner_visible).
 
 ## Gültiger, geänderter Zellwert.
 signal cell_committed(column_name: String, text: String)
@@ -19,16 +24,21 @@ signal cell_committed(column_name: String, text: String)
 signal radius_committed(value: float)
 ## Anzahl ungültiger (nicht übernommener) Eingaben hat sich geändert.
 signal input_errors_changed(count: int)
+## Gegner im Werkzeug „Spawner“ gewählt (auch erneut derselbe, #139).
+signal enemy_chosen(enemy_id: String)
 
 const RADIUS_COLUMN := "radius"
 const CHECK_OK := "Prüfung: in Ordnung."
 const HINT := "Enter oder Feld verlassen übernimmt · ungültige Eingaben werden rot markiert und nicht übernommen · Strg+Z nimmt zurück"
 const FIXED_POINTS_HINT := "Feste Punkte (%d): kein Radius, verschieben verschiebt alle Punkte mit."
+## Spalte der Auswahlliste im Werkzeug „Spawner“ (#139).
+const ENEMY_COLUMN := "Gegner"
 
 var _schema: TableSchema = null
 var _fields: Dictionary[String, TableField] = {}
 var _radius_field: TableTextField = null
 var _input_errors := 0
+var _enemy_field: TableChoiceField = null
 
 
 func _ready() -> void:
@@ -48,6 +58,22 @@ func _ready() -> void:
 	_radius_field.committed.connect(func(_column: String, text: String) -> void:
 		radius_committed.emit(float(TableTextPatcher.parse_cell(radius, text)[0])))
 	_radius_field.input_error_changed.connect(_on_input_error_changed)
+	# Auswahlliste „Gegner“ des Werkzeugs „Spawner“ (#139).
+	var enemy := ColumnSchema.new()
+	enemy.name = ENEMY_COLUMN
+	enemy.type = ColumnSchema.Type.REF
+	enemy.ref_table = "gegner"
+	enemy.ref_label = "Gegner"
+	enemy.required = true
+	enemy.description = "Gegner des neuen Spawners (gegner.csv). Die Stufen kommen vom Gebiet; alles Weitere danach unten im Panel."
+	_enemy_field = TableField.create(enemy) as TableChoiceField
+	%EnemyBox.add_child(_enemy_field)
+	# Auch ein erneuter Klick auf denselben Eintrag zählt (Setzen wieder an).
+	_enemy_field.get_option_button().get_popup().index_pressed.connect(func(index: int) -> void:
+		var ids := _enemy_field.get_ids()
+		if index >= 0 and index < ids.size():
+			enemy_chosen.emit(ids[index]))
+	_enemy_field.committed.connect(func(_column: String, text: String) -> void: enemy_chosen.emit(text))
 
 
 ## Spawner anzeigen. info: {"area": Text Bereich, "group": Schlüssel,
@@ -72,7 +98,7 @@ func show_spawner(info: Dictionary) -> void:
 	%Scroll.visible = not missing
 	%ValuesTitle.visible = not missing
 	%MissingLabel.visible = missing
-	%MissingLabel.text = "Gruppe %s fehlt in %s (anlegen folgt mit W3b)." % [info.get("group", ""),
+	%MissingLabel.text = "Gruppe %s fehlt in %s." % [info.get("group", ""),
 			schema.file_name() if schema != null else "der Tabelle"]
 	set_cells(cells)
 	set_check({}, PackedStringArray())
@@ -118,6 +144,37 @@ func get_field_names() -> PackedStringArray:
 
 func get_radius_field() -> TableTextField:
 	return _radius_field
+
+
+## Teil „Gegner wählen und setzen“ zeigen (Werkzeug „Spawner“, #139):
+## enemy_id ist der gewählte Gegner, hint die Bedienzeile.
+func set_create_mode(on: bool, enemy_id := "", hint := "") -> void:
+	%CreateBox.visible = on
+	if on:
+		_enemy_field.set_text(enemy_id)
+		%CreateHint.text = hint
+
+
+func is_create_mode() -> bool:
+	return %CreateBox.visible
+
+
+## Teil mit Bereich, Radius und Werten zeigen (ein Spawnbereich ist
+## ausgewählt).
+func set_spawner_visible(on: bool) -> void:
+	%SpawnerBox.visible = on
+
+
+func is_spawner_visible() -> bool:
+	return %SpawnerBox.visible
+
+
+func get_enemy_field() -> TableChoiceField:
+	return _enemy_field
+
+
+func get_create_hint() -> String:
+	return %CreateHint.text
 
 
 func get_input_error_count() -> int:

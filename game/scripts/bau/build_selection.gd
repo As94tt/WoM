@@ -28,8 +28,12 @@ extends RefCounted
 const COLLECTIONS: Array[StringName] = [&"Buildings", &"Placeholders", &"Gather", &"Points", &"Npcs", &"Props",
 		&"Enemies"]
 ## Sammelknoten, deren Szenen-Instanzen gelöscht und kopiert werden dürfen
-## (#106); Spawns, Punkte, NPC-Punkte und Sammelobjekte gehören W3 bis W6.
+## (#106); Punkte, NPC-Punkte und Sammelobjekte gehören W4 bis W6.
 const DELETABLE_COLLECTIONS: Array[StringName] = [&"Buildings", &"Props"]
+## Sammelknoten der Spawnbereiche (#139): dort dürfen EnemySpawnArea-Knoten
+## gelöscht und (mit Radius) kopiert werden; die Platzhalter-Pfosten unter
+## Placeholders bleiben ausgenommen.
+const SPAWN_COLLECTION := &"Enemies"
 ## Teile eines Knotens, die nicht zur Hüllbox zählen (Spawn-Fläche der
 ## Platzhalter, Glitzern der Sammelobjekte, Umriss der Spawnbereiche).
 const SKIP_NAMES: Array[StringName] = [&"Area", &"LootSparkle", &"DebugArea"]
@@ -55,11 +59,25 @@ static func is_selectable(node: Node) -> bool:
 	return parent != null and parent.get_parent() == zone and COLLECTIONS.has(parent.name)
 
 
-## Darf gelöscht und kopiert werden (#106): auswählbare Szenen-Instanz direkt
-## unter Buildings oder Props.
+## Darf gelöscht werden (#106): auswählbare Szenen-Instanz direkt unter
+## Buildings oder Props, seit #139 auch ein Spawnbereich unter Enemies.
 static func can_delete(node: Node) -> bool:
-	return is_selectable(node) and node.scene_file_path != "" \
-			and DELETABLE_COLLECTIONS.has(node.get_parent().name)
+	if not is_selectable(node):
+		return false
+	if is_spawn_area(node):
+		return true
+	return node.scene_file_path != "" and DELETABLE_COLLECTIONS.has(node.get_parent().name)
+
+
+## Darf kopiert werden: wie can_delete, Spawnbereiche aber nur mit Radius
+## (feste Punkte, z. B. ein Boss, sind nicht kopierbar, #139).
+static func can_duplicate(node: Node) -> bool:
+	return can_delete(node) and (not is_spawn_area(node) or has_radius_handle(node))
+
+
+## Spawnbereich (EnemySpawnArea) direkt unter Enemies (#139).
+static func is_spawn_area(node: Node) -> bool:
+	return node is EnemySpawnArea and node.get_parent() != null and node.get_parent().name == SPAWN_COLLECTION
 
 
 ## Auswählbar und sichtbar (im Entwickler-Panel ausgeblendete Platzhalter

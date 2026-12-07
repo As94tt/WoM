@@ -89,12 +89,27 @@ static var _ext_id_regex: RegEx = null
 ## Weicht der Wert in der Datei (fehlt die Zeile: default) vom Basiswert ab,
 ## gilt die Datei als veraltet. Ergebnis zusätzlich "expected_properties":
 ## {node_path → {Eigenschaft → Soll-Wert}}.
+##
+## Seit W3b (#139) können added-Einträge statt einer Szene einen Knoten mit
+## Skript beschreiben (Spawnbereich): {"node_path": "Enemies/WolfJung",
+## "type": "Marker3D", "script": "res://scripts/world/enemy_spawn_area.gd",
+## "properties": {"spawn_group": &"…", "radius": 8.0}, "defaults":
+## {"radius": 6.0}, "transform": Transform3D}. Block:
+## [node name="WolfJung" type="Marker3D" parent="Enemies"], darunter
+## „transform = …“, „script = ExtResource(…)“ und die Eigenschaften in der
+## angegebenen Reihenfolge (eine Eigenschaft mit ihrem Standardwert aus
+## defaults entfällt). Fehlt die ext_resource-Zeile des Skripts, kommt sie
+## wie bei Szenen hinter die letzte vorhandene (type="Script"). Ergebnis
+## zusätzlich "added_scripts": {node_path → Skriptpfad}; die Eigenschaften
+## stehen in "expected_properties", "added_nodes" hat für solche Knoten "".
+## Optional "children": [{"name", "transform"}] = feste Punkte (Marker3D)
+## unter dem neuen Knoten.
 static func patch(text: String, changes: Array, added: Array = [], removed: Array = [],
 		properties: Array = []) -> Dictionary:
 	var result := {"ok": false, "text": text, "error": "", "stale": false,
 			"changed_lines": PackedInt32Array(), "inserted_lines": PackedInt32Array(),
 			"removed_lines": PackedInt32Array(), "expected": {}, "added_nodes": {},
-			"removed_nodes": PackedStringArray(), "node_delta": 0, "expected_properties": {}}
+			"removed_nodes": PackedStringArray(), "node_delta": 0, "expected_properties": {}, "added_scripts": {}}
 	var lines := text.split("\n")
 	var ending := "\r" if lines.size() > 0 and String(lines[0]).ends_with("\r") else ""
 	# Ersetzungen: Zeilenindex (Original) → neue Zeile; Einfügungen dahinter:
@@ -230,6 +245,7 @@ static func patch(text: String, changes: Array, added: Array = [], removed: Arra
 	var new_ext: Array[Dictionary] = []
 	var by_parent: Dictionary = {}
 	var added_nodes: Dictionary = {}
+	var added_scripts: Dictionary = {}
 	for entry: Dictionary in added:
 		var node_path := String(entry.get("node_path", ""))
 		var slash := node_path.rfind("/")
@@ -241,36 +257,66 @@ static func patch(text: String, changes: Array, added: Array = [], removed: Arra
 			result["error"] = "Knoten %s gibt es schon" % node_path
 			return result
 		var scene_path := String(entry.get("scene", ""))
-		if scene_path == "":
+		var type_name := String(entry.get("type", ""))
+		var script_path := String(entry.get("script", ""))
+		if scene_path == "" and (type_name == "" or script_path == ""):
 			result["error"] = "Neuer Knoten %s ohne Szene" % node_path
 			return result
+		# Szene (Instanz) oder Skript des Knotens (#139) als ext_resource.
+		var resource_path := scene_path if scene_path != "" else script_path
+		var resource_type := "PackedScene" if scene_path != "" else "Script"
 		var id := ""
 		for info: Dictionary in ext["list"]:
-			if info["attrs"].get("path", "") == scene_path and info["attrs"].get("type", "") == "PackedScene" \
+			if info["attrs"].get("path", "") == resource_path and info["attrs"].get("type", "") == resource_type \
 					and not removed_set.has(info["line"]):
 				id = info["attrs"].get("id", "")
 				break
 		for info in new_ext:
-			if id == "" and info["path"] == scene_path:
+			if id == "" and info["path"] == resource_path and info["type"] == resource_type:
 				id = info["id"]
 		if id == "":
 			max_number += 1
-			id = "%d_%s" % [max_number, scene_path.get_file().get_basename().to_snake_case()]
+			id = "%d_%s" % [max_number, resource_path.get_file().get_basename().to_snake_case()]
 			var uid_text := ""
 			if uses_uid:
-				var uid := ResourceLoader.get_resource_uid(scene_path)
+				var uid := ResourceLoader.get_resource_uid(resource_path)
 				if uid != ResourceUID.INVALID_ID:
 					uid_text = " uid=\"%s\"" % ResourceUID.id_to_text(uid)
-			new_ext.append({"path": scene_path, "id": id,
-					"text": "[ext_resource type=\"PackedScene\"%s path=\"%s\" id=\"%s\"]" % [uid_text, scene_path, id]})
+			new_ext.append({"path": resource_path, "id": id, "type": resource_type,
+					"text": "[ext_resource type=\"%s\"%s path=\"%s\" id=\"%s\"]" % [resource_type, uid_text,
+							resource_path, id]})
 		used_ids[id] = true
 		var parent := node_path.substr(0, slash)
+		var node_name := node_path.substr(slash + 1)
 		var transform_line := transform_text(entry.get("transform", Transform3D.IDENTITY))
-		by_parent.get_or_add(parent, []).append([
-				"[node name=\"%s\" parent=\"%s\" instance=ExtResource(\"%s\")]" % [node_path.substr(slash + 1), parent, id],
-				transform_line])
+		if scene_path != "":
+			by_parent.get_or_add(parent, []).append([
+					"[node name=\"%s\" parent=\"%s\" instance=ExtResource(\"%s\")]" % [node_name, parent, id],
+					transform_line])
+			added_nodes[node_path] = scene_path
+		else:
+			var block_lines: Array = [
+					"[node name=\"%s\" type=\"%s\" parent=\"%s\"]" % [node_name, type_name, parent],
+					transform_line, "script = ExtResource(\"%s\")" % id]
+			var props: Dictionary = entry.get("properties", {})
+			var defaults: Dictionary = entry.get("defaults", {})
+			for property: String in props:
+				var value: Variant = props[property]
+				expected_properties.get_or_add(node_path, {})[property] = str_to_var(format_property(value))
+				if defaults.has(property) and property_values_near(value, defaults[property]):
+					continue
+				block_lines.append("%s = %s" % [property, format_property(value)])
+			by_parent.get_or_add(parent, []).append(block_lines)
+			added_nodes[node_path] = ""
+			added_scripts[node_path] = script_path
+			# Feste Punkte (Marker3D-Kinder), z. B. ein wiederhergestellter
+			# Boss-Bereich, dessen Löschen schon gespeichert war.
+			for child: Dictionary in entry.get("children", []):
+				by_parent[parent].append([
+						"[node name=\"%s\" type=\"Marker3D\" parent=\"%s\"]" % [child.get("name", ""), node_path],
+						transform_text(child.get("transform", Transform3D.IDENTITY))])
+				node_delta += 1
 		expected[node_path] = parse_property_line(transform_line, "transform")["value"]
-		added_nodes[node_path] = scene_path
 		node_delta += 1
 	for parent: String in by_parent:
 		var blocks: Array = by_parent[parent]
@@ -375,6 +421,7 @@ static func patch(text: String, changes: Array, added: Array = [], removed: Arra
 	result["removed_nodes"] = removed_nodes
 	result["node_delta"] = node_delta
 	result["expected_properties"] = expected_properties
+	result["added_scripts"] = added_scripts
 	return result
 
 

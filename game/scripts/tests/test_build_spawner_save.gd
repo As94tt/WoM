@@ -144,7 +144,7 @@ func test_enemies_ist_auswaehlbar() -> void:
 	check(BuildSelection.is_selectable(woelfe), "Spawnbereich auswählbar")
 	check(not BuildSelection.is_selectable(_zone.get_node(^"Enemies/Hauptmann/Thron")), "fester Punkt nicht")
 	check(_mode.get_selectable_nodes().has(woelfe), "beim Einschalten gesammelt")
-	check(not BuildSelection.can_delete(woelfe), "Spawner löschen gehört zu W3b")
+	check(BuildSelection.can_delete(woelfe), "Spawner löschbar (seit W3b)")
 	check_equal(BuildMode.property_default(woelfe, "radius"), 6.0, "Standardradius aus dem Skript")
 	check_equal(_mode.spawn_areas_of("training_woelfe"), [woelfe] as Array[EnemySpawnArea], "Bereiche der Gruppe")
 	var cells := _mode.current_row_cells(TABLE, "training_woelfe")

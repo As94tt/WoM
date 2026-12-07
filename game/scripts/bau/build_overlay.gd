@@ -10,7 +10,9 @@ extends Node3D
 ##   halbtransparente Kopie des Modells),
 ## - seit #107 die Kreise der Spawnbereiche (Linie am Boden mit dem Radius,
 ##   bei festen Punkten ein kleiner Kreis je Punkt; der ausgewählte heller)
-##   und am ausgewählten Kreis der Radius-Griff (Würfel am Rand in +X).
+##   und am ausgewählten Kreis der Radius-Griff (Würfel am Rand in +X),
+## - seit #139 der Kreis unter dem Mauszeiger beim Setzen eines Spawners
+##   (Farben wie die Hüllbox-Vorschau beim Setzen).
 ## folgt den Knoten jedes Bild (auch nach Verschieben, Drehen, Rückgängig)
 ## und hängt nie an den Knoten der Gebiets-Szene selbst. Farben und Größen aus
 ## BuildEditSettings (Daten), keine UI-Farben.
@@ -35,6 +37,8 @@ var _ring_mesh: ArrayMesh = null
 var _ring_material: StandardMaterial3D = null
 var _ring_selected_material: StandardMaterial3D = null
 var _handle: MeshInstance3D = null
+## Kreis beim Setzen eines Spawners (#139).
+var _spawn_preview: MeshInstance3D = null
 
 
 func _init() -> void:
@@ -81,6 +85,41 @@ func _ready() -> void:
 	_handle.material_override = _line_material(settings.spawn_ring_selected_color)
 	_handle.visible = false
 	add_child(_handle)
+	# Kreis beim Setzen eines Spawners (#139): Material wie die Vorschau.
+	_spawn_preview = MeshInstance3D.new()
+	_spawn_preview.name = "SpawnPreview"
+	_spawn_preview.mesh = _ring_mesh
+	_spawn_preview.layers = _dev_layer()
+	_spawn_preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spawn_preview.material_override = _placement_material
+	_spawn_preview.visible = false
+	add_child(_spawn_preview)
+
+
+## Kreis mit radius um center (Welt, am Boden) beim Setzen eines Spawners
+## (#139); valid = false (außerhalb aller Gebiete) zeigt
+## placement_invalid_color.
+func show_spawn_preview(center: Vector3, radius: float, valid: bool) -> void:
+	if _spawn_preview == null:
+		return
+	var r := maxf(radius, 0.01)
+	_spawn_preview.global_transform = Transform3D(Basis.from_scale(Vector3(r, 1.0, r)), center + Vector3.UP * 0.1)
+	_placement_material.albedo_color = settings.placement_color if valid else settings.placement_invalid_color
+	_spawn_preview.visible = true
+
+
+func hide_spawn_preview() -> void:
+	if _spawn_preview != null:
+		_spawn_preview.visible = false
+
+
+func is_spawn_preview_visible() -> bool:
+	return _spawn_preview != null and _spawn_preview.visible
+
+
+## Mitte des Kreises beim Setzen (für Tests und die Tour).
+func get_spawn_preview_center() -> Vector3:
+	return _spawn_preview.global_position if _spawn_preview != null else Vector3.ZERO
 
 
 # --- Spawnbereiche (#107) ------------------------------------------------------------
