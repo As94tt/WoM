@@ -20,3 +20,4 @@ banditenlager_gruppe_1;banditenlager;bandit:2|banditenschuetze:1|banditenhexer:1
 banditenlager_gruppe_2;banditenlager;bandit:2|banditenschuetze:1|banditenhexer:1;4;6;3;300;ja;;0;0;0;0;;Lagergruppe, Art je Platz gewichtet gewürfelt
 banditenlager_gruppe_3;banditenlager;bandit:2|banditenschuetze:1|banditenhexer:1;4;6;3;300;ja;;0;0;0;0;;Lagergruppe, Art je Platz gewichtet gewürfelt
 banditenlager_patrouille;banditenlager;bandit:1|banditenschuetze:1;4;6;2;300;ja;;0;0;0;0;;Vorerst stehend (Radius 4), Laufweg Südtor bis Nordtor folgt mit #80
+boss_arena_hauptmann;boss_arena;banditenhauptmann:1;10;10;1;1800;nein;;0;0;0;0;;Boss an festem Punkt (Thron in der Mitte, Blick zum Eingang), 30 min Respawn

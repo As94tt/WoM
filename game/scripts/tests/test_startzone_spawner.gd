@@ -45,6 +45,9 @@ const EXPECTED := {
 		# Vorerst stehend; der Laufweg folgt mit #80.
 		"Enemies/Patrouille": [&"banditenlager_patrouille", 2, [&"bandit", &"banditenschuetze"], 4, 6],
 	},
+	"boss_arena.tscn": {
+		"Enemies/Hauptmann": [&"boss_arena_hauptmann", 1, [&"banditenhauptmann"], 10, 10],
+	},
 }
 
 var _root: Node3D = null
@@ -135,13 +138,42 @@ func test_grauschnauze_im_dunklen_wald() -> void:
 	_clear()
 
 
+func test_boss_auf_dem_thron() -> void:
+	var parts := _start_zone("boss_arena.tscn")
+	var manager: EnemySpawnManager = parts[1]
+	var boss: Enemy = manager.get_slots()[0].enemy if not manager.get_slots().is_empty() else null
+	check(boss != null and boss.enemy_id == &"banditenhauptmann", "Hauptmann erscheint")
+	if boss != null:
+		check_near(boss.global_position.x, -10.0, 0.01, "Mitte der Arena (X)")
+		check_near(boss.global_position.z, -10.0, 0.01, "Mitte der Arena (Z)")
+		var facing := -boss.global_transform.basis.z
+		check(facing.z > 0.99, "blickt zum Eingang (+Z): %s" % facing)
+		var ai := boss.get_ai()
+		check(ai != null and ai.is_in_room(Vector3(-10, 0, 15)) and not ai.is_in_room(Vector3(-10, 0, 25)),
+				"Boss-Raum (30 m) um den Thron wie bisher")
+	_clear()
+
+
+## Alle Gebiets-Szenen: kein Pfosten für Gegner (Spawn, Gegner, Boss, mit
+## Spawngruppe) mehr; Pfosten für NPCs und Flächen bleiben. Jeder
+## Spawnbereich verweist auf eine Gruppe seines Gebiets.
 func test_keine_gegner_pfosten() -> void:
-	for file: String in EXPECTED:
-		var zone := (load(ZONE_DIR.path_join(file)) as PackedScene).instantiate()
+	var files := Array(DirAccess.get_files_at(ZONE_DIR)).filter(func(f: String) -> bool: return f.ends_with(".tscn"))
+	check(files.size() >= 8, "alle Gebiets-Szenen gefunden: %d" % files.size())
+	for file: String in files:
+		var zone := (load(ZONE_DIR.path_join(file)) as PackedScene).instantiate() as WorldZone
 		for post: PlaceholderPost in zone.find_children("*", "PlaceholderPost", true, false):
 			check(post.kind not in [SPAWN_KIND, ENEMY_KIND, BOSS_KIND] and post.spawn_group_id == &"",
 					"%s: Gegner-Pfosten %s übrig" % [file, zone.get_path_to(post)])
-		check(not zone.has_node(^"Placeholders"), "%s: leerer Sammelknoten Placeholders entfernt" % file)
+		var placeholders := zone.get_node_or_null(^"Placeholders")
+		check(placeholders == null or placeholders.get_child_count() > 0,
+				"%s: kein leerer Sammelknoten Placeholders" % file)
+		for area: EnemySpawnArea in zone.find_children("*", "EnemySpawnArea", true, false):
+			var row := area.get_group_row()
+			check(row != null, "%s/%s: Spawngruppe %s in spawngruppen.csv" % [file, area.name, area.spawn_group])
+			if row != null:
+				check_equal(StringName(str(row.get_value("gebiet", ""))), zone.data.id,
+						"%s/%s: Gebiet der Spawngruppe" % [file, area.name])
 		zone.free()
 
 
