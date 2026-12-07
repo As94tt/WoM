@@ -26,61 +26,84 @@ layout_mode = 2
 theme_type_variation = &"Subtitle"
 text = "Spawner"
 
-[node name="AreaLabel" type="Label" parent="Rows"]
+[node name="CreateBox" type="VBoxContainer" parent="Rows"]
 unique_name_in_owner = true
+visible = false
 layout_mode = 2
-theme_type_variation = &"SmallLabel"
-autowrap_mode = 3
+theme_type_variation = &"ButtonList"
 
-[node name="GroupLabel" type="Label" parent="Rows"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_type_variation = &"SmallLabel"
-autowrap_mode = 3
-
-[node name="RadiusBox" type="VBoxContainer" parent="Rows"]
+[node name="EnemyBox" type="VBoxContainer" parent="Rows/CreateBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"ButtonList"
 
-[node name="RadiusHint" type="Label" parent="Rows"]
+[node name="CreateHint" type="Label" parent="Rows/CreateBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"SmallHintText"
 autowrap_mode = 3
 
-[node name="ValuesTitle" type="Label" parent="Rows"]
+[node name="SpawnerBox" type="VBoxContainer" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_type_variation = &"ButtonList"
+
+[node name="AreaLabel" type="Label" parent="Rows/SpawnerBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+autowrap_mode = 3
+
+[node name="GroupLabel" type="Label" parent="Rows/SpawnerBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+autowrap_mode = 3
+
+[node name="RadiusBox" type="VBoxContainer" parent="Rows/SpawnerBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ButtonList"
+
+[node name="RadiusHint" type="Label" parent="Rows/SpawnerBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
+[node name="ValuesTitle" type="Label" parent="Rows/SpawnerBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"Subtitle"
 text = "Werte (spawngruppen.csv)"
 
-[node name="Scroll" type="ScrollContainer" parent="Rows"]
+[node name="Scroll" type="ScrollContainer" parent="Rows/SpawnerBox"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
 
-[node name="Fields" type="VBoxContainer" parent="Rows/Scroll"]
+[node name="Fields" type="VBoxContainer" parent="Rows/SpawnerBox/Scroll"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"ButtonList"
 
-[node name="MissingLabel" type="Label" parent="Rows"]
+[node name="MissingLabel" type="Label" parent="Rows/SpawnerBox"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_type_variation = &"HintText"
 autowrap_mode = 3
 
-[node name="CheckLabel" type="Label" parent="Rows"]
+[node name="CheckLabel" type="Label" parent="Rows/SpawnerBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"SmallLabel"
 autowrap_mode = 3
 
-[node name="HintLabel" type="Label" parent="Rows"]
+[node name="HintLabel" type="Label" parent="Rows/SpawnerBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"SmallHintText"

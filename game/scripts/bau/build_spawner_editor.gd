@@ -7,7 +7,13 @@ extends Node
 ## werden Schritte im Verlauf (BuildMode.commit_property bzw. commit_row),
 ## nach Rückgängig/Wiederholen, Speichern und der Prüfung zeigt das Panel
 ## den neuen Stand. Kind von BuildMode, läuft auch bei pausierter Welt.
-## Anlegen, Löschen, Kopieren und Vorschau folgen mit W3b (#139).
+## Seit W3b (#139) zeigt das Panel mit dem Werkzeug „Spawner“ zusätzlich die
+## Gegner-Auswahl (set_create_mode); es ist dann auch ohne ausgewählten
+## Spawnbereich sichtbar. Ein neu gesetzter Spawner wird ausgewählt und
+## zeigt seine (neue) Zeile.
+
+## Gegner im Panel gewählt (Werkzeug „Spawner“).
+signal enemy_chosen(enemy_id: String)
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_spawner_panel.tscn")
 
@@ -15,6 +21,8 @@ var build_mode: BuildMode = null
 
 var _panel: BuildSpawnerPanel = null
 var _area: EnemySpawnArea = null
+## Werkzeug „Spawner“ aktiv (#139).
+var _create_mode := false
 
 
 func _init() -> void:
@@ -43,10 +51,24 @@ func setup(mode: BuildMode) -> void:
 	_panel.cell_committed.connect(_on_cell_committed)
 	_panel.radius_committed.connect(_on_radius_committed)
 	_panel.input_errors_changed.connect(func(count: int) -> void: mode.set_input_errors(count))
+	_panel.enemy_chosen.connect(func(enemy_id: String) -> void: enemy_chosen.emit(enemy_id))
 
 
 func get_panel() -> BuildSpawnerPanel:
 	return _panel
+
+
+## Werkzeug „Spawner“ an/aus (#139): Gegner-Auswahl mit enemy_id und der
+## Bedienzeile hint oben im Panel; das Panel bleibt dann auch ohne Auswahl
+## sichtbar.
+func set_create_mode(on: bool, enemy_id := "", hint := "") -> void:
+	_create_mode = on
+	_panel.set_create_mode(on, enemy_id, hint)
+	_update_visibility()
+
+
+func is_create_mode() -> bool:
+	return _create_mode
 
 
 ## Spawnbereich, den das Panel zeigt, oder null.
@@ -78,15 +100,24 @@ func _on_selection_changed(node: Node3D) -> void:
 	var area := node as EnemySpawnArea
 	if area == null or not build_mode.is_active():
 		_area = null
-		_panel.visible = false
+		_update_visibility()
 		# Nicht übernommene Eingaben verfallen mit dem Panel.
 		build_mode.set_input_errors(0)
 		return
-	if area == _area and _panel.visible:
+	if area == _area and _panel.visible and _panel.is_spawner_visible():
 		return
 	_area = area
-	_panel.visible = true
+	_update_visibility()
 	refresh()
+
+
+## Panel sichtbar, solange ein Spawnbereich ausgewählt oder das Werkzeug
+## „Spawner“ aktiv ist; der Teil mit den Werten nur mit Auswahl.
+func _update_visibility() -> void:
+	var active := build_mode != null and build_mode.is_active()
+	var has_area := is_instance_valid(_area)
+	_panel.set_spawner_visible(has_area)
+	_panel.visible = active and (has_area or _create_mode)
 
 
 func _on_cell_committed(column_name: String, text: String) -> void:
@@ -103,7 +134,7 @@ func _on_radius_committed(value: float) -> void:
 
 ## Prüfergebnis der Zeile ins Panel (rote Felder, Prüfzeile).
 func _update_check() -> void:
-	if _area == null or not _panel.visible:
+	if not is_instance_valid(_area) or not _panel.visible:
 		return
 	var key := String(_area.spawn_group)
 	_panel.set_check(build_mode.get_row_check_errors(BuildMode.SPAWN_TABLE, key), build_mode.get_check_lines())

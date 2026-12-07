@@ -1038,6 +1038,8 @@ func _setup_build_mode() -> void:
 	_build_mode.register_tool(BuildSelectTool.new())
 	# Seit #106: Objekte aus dem Asset-Katalog setzen.
 	_build_mode.register_tool(BuildPlaceTool.new())
+	# Seit #139: Spawner anlegen (Gegner wählen, Klick setzt).
+	_build_mode.register_tool(BuildSpawnTool.new())
 
 
 ## Abschnitt „Bau-Modus“ im Entwickler-Panel: Ein/Aus und warum gesperrt.

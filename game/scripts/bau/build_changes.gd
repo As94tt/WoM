@@ -415,6 +415,8 @@ func get_added(zone_path: String) -> Array[Dictionary]:
 			item["script"] = entry["script"]
 			item["properties"] = properties
 			item["defaults"] = (entry.get("defaults", {}) as Dictionary).duplicate()
+			if not (entry.get("children", []) as Array).is_empty():
+				item["children"] = (entry["children"] as Array).duplicate(true)
 		result.append(item)
 	return result
 

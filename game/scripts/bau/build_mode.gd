@@ -68,6 +68,16 @@ extends Node
 ## dann die Tabellen (table_saver), dann die Szenen; schlägt eine Szene
 ## fehl, werden die schon geschriebenen Dateien aus ihren Sicherungen
 ## zurückgespielt. Danach lädt Data die Tabellen neu.
+##
+## Seit W3b (#139) legt BuildMode Spawner an, kopiert und löscht sie:
+## place_spawner (Werkzeug „Spawner“, BuildSpawnTool) setzt einen
+## Spawnbereich unter Enemies (fehlt Enemies, entsteht er) und legt in
+## spawngruppen.csv eine neue Zeile an (ID <gebiet>_<gegner>, belegt: _2,
+## _3 …; Stufen vom Gebiet), beides in einem Schritt im Verlauf. Entf und
+## Strg+D gelten auch für Spawnbereiche: eine Kopie bekommt eine eigene Zeile
+## mit kopierten Werten (feste Punkte sind nicht kopierbar), Löschen nimmt
+## die Zeile nur mit, wenn kein anderer Bereich und kein Platzhalter-Pfosten
+## sie mehr nutzt. Gespeichert wird alles gemeinsam wie seit W3a.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -105,7 +115,15 @@ const DUPLICATE_ACTION := &"build_duplicate"
 const PROPS := &"Props"
 const CATALOG_DATA: AssetCatalogData = preload("res://data/world/asset_katalog.tres")
 const OUTSIDE_ZONES := "Außerhalb aller Gebiete: nichts gesetzt."
-const NOT_DELETABLE := "Löschen und Kopieren nur für Objekte unter Buildings und Props."
+const NOT_DELETABLE := "Löschen und Kopieren nur für Objekte unter Buildings und Props und Spawner unter Enemies."
+## Spawner (#139).
+const ENEMIES := &"Enemies"
+const SPAWN_AREA_SCRIPT := "res://scripts/world/enemy_spawn_area.gd"
+const SPAWN_AREA_TYPE := "Marker3D"
+const NO_COPY_FIXED_POINTS := "Kopieren nur für Bereiche mit Radius."
+const GROUP_KEPT := "Gruppe %s bleibt (noch %d %s)."
+const GROUP_MISSING := "Gruppe %s fehlt in spawngruppen.csv: nicht kopiert."
+const UNKNOWN_ENEMY := "Gegner %s gibt es nicht: nichts gesetzt."
 ## So lange steht ein Hinweis (z. B. „außerhalb aller Gebiete“) im Infofeld.
 const NOTICE_SECONDS := 5.0
 ## Strahl gegen das Gelände: Schrittweite und Reichweite in Metern.
@@ -498,9 +516,11 @@ func info_text() -> String:
 		lines.append("Werkzeug: %s%s" % [_active_tool.title, " · " + tool_info if tool_info != "" else ""])
 	if is_instance_valid(_selected):
 		lines.append_array(BuildSelection.describe(_selected))
-		if BuildSelection.can_delete(_selected):
+		if BuildSelection.can_duplicate(_selected):
 			lines.append("%s löscht · %s kopiert" % [InputLabels.shortcut_for_action(DELETE_ACTION),
 					InputLabels.shortcut_for_action(DUPLICATE_ACTION)])
+		elif BuildSelection.can_delete(_selected):
+			lines.append("%s löscht · %s" % [InputLabels.shortcut_for_action(DELETE_ACTION), NO_COPY_FIXED_POINTS])
 	if _notice != "" and Time.get_ticks_msec() < _notice_until_msec:
 		lines.append(_notice)
 	lines.append_array(get_check_lines())
@@ -982,7 +1002,12 @@ func zone_at(world_xz: Vector2) -> WorldZone:
 ## Zahl („Zaun“, „Zaun2“, …). Belegt sind die Kinder des Sammelknotens und
 ## Namen, die noch gelöscht in der Datei stehen.
 func unique_name(zone: Node, parent: String, scene_path: String) -> String:
-	var base := AssetCatalog.node_name_for(scene_path)
+	return unique_node_name(zone, parent, AssetCatalog.node_name_for(scene_path))
+
+
+## Freier Knotenname im Sammelknoten parent: base, sonst base2, base3 …
+## (#139: auch für Spawner, z. B. „WolfJung“, „Woelfe2“).
+func unique_node_name(zone: Node, parent: String, base: String) -> String:
 	var taken := changes.removed_names(zone.scene_file_path, parent)
 	var holder := zone.get_node_or_null(NodePath(parent))
 	if holder != null:
@@ -1024,6 +1049,8 @@ func delete_selected() -> bool:
 	if not BuildSelection.can_delete(node):
 		show_notice(NOT_DELETABLE)
 		return false
+	if BuildSelection.is_spawn_area(node):
+		return _delete_spawner(node as EnemySpawnArea)
 	var zone_path := BuildSelection.zone_path_of(node)
 	var node_path := BuildSelection.node_path_of(node)
 	var entry := _entry_of(node)
@@ -1043,18 +1070,30 @@ func duplicate_selected() -> Node3D:
 	if not BuildSelection.can_delete(node):
 		show_notice(NOT_DELETABLE)
 		return null
+	if not BuildSelection.can_duplicate(node):
+		show_notice(NO_COPY_FIXED_POINTS)
+		return null
+	var zone := BuildSelection.zone_of(node)
+	var xz := _copy_target(node)
+	var parent := String(node.get_parent().name)
+	var world := Vector3(xz.x, ground_height(xz.x, xz.y), xz.y)
+	if BuildSelection.is_spawn_area(node):
+		return _duplicate_spawner(node as EnemySpawnArea, world)
+	var entry := {"scene": node.scene_file_path, "parent": parent,
+			"name": unique_name(zone, parent, node.scene_file_path),
+			"transform": Transform3D(node.transform.basis, _to_parent_local(zone, parent, world))}
+	return _add_step("%s kopieren" % node.name, zone.scene_file_path, entry)
+
+
+## Welt-XZ der Kopie: settings.copy_offset Meter nach Kamera-rechts, an der
+## Gebietsgrenze geklemmt.
+func _copy_target(node: Node3D) -> Vector2:
 	var zone := BuildSelection.zone_of(node)
 	var camera := get_viewport().get_camera_3d()
 	var right := Vector3(camera.global_basis.x.x, 0.0, camera.global_basis.x.z) if camera != null else Vector3.RIGHT
 	right = right.normalized() if right.length() > 0.001 else Vector3.RIGHT
 	var target := node.global_position + right * settings.copy_offset
-	var xz := BuildSelection.clamp_to_rect(zone.get_rect(), Vector2(target.x, target.z))
-	var parent := String(node.get_parent().name)
-	var world := Vector3(xz.x, ground_height(xz.x, xz.y), xz.y)
-	var entry := {"scene": node.scene_file_path, "parent": parent,
-			"name": unique_name(zone, parent, node.scene_file_path),
-			"transform": Transform3D(node.transform.basis, _to_parent_local(zone, parent, world))}
-	return _add_step("%s kopieren" % node.name, zone.scene_file_path, entry)
+	return BuildSelection.clamp_to_rect(zone.get_rect(), Vector2(target.x, target.z))
 
 
 ## Verlaufsschritt „erscheint“ anlegen und ausführen; das neue Objekt.
@@ -1067,8 +1106,9 @@ func _add_step(step_name: String, zone_path: String, entry: Dictionary) -> Node3
 ## Verlaufsschritt: Objekt aus entry erzeugen (auch Rückgängig von Löschen).
 func _apply_add(zone_path: String, entry: Dictionary) -> void:
 	var zone := _find_zone(zone_path)
-	var scene := load(entry["scene"]) as PackedScene if zone != null else null
-	if scene == null:
+	var is_script_node := String(entry.get("script", "")) != ""
+	var scene := load(entry["scene"]) as PackedScene if zone != null and not is_script_node else null
+	if zone == null or (scene == null and not is_script_node):
 		push_warning("BuildMode: %s in %s nicht erzeugt." % [entry.get("scene", ""), zone_path])
 		return
 	var parent := zone.get_node_or_null(NodePath(entry["parent"])) as Node3D
@@ -1079,21 +1119,48 @@ func _apply_add(zone_path: String, entry: Dictionary) -> void:
 		parent.name = entry["parent"]
 		zone.add_child(parent)
 		parent.owner = zone
-	var node := scene.instantiate() as Node3D
+	var node := _create_script_node(entry) if is_script_node else scene.instantiate() as Node3D
 	node.name = entry["name"]
 	node.transform = entry["transform"]
 	parent.add_child(node)
 	node.owner = zone
+	# Feste Punkte eines wiederhergestellten Spawnbereichs (#139).
+	for child: Dictionary in entry.get("children", []):
+		var point := Marker3D.new()
+		point.name = child["name"]
+		point.transform = child["transform"]
+		node.add_child(point)
+		point.owner = zone
 	var node_path := "%s/%s" % [entry["parent"], entry["name"]]
 	if String(node.name) != entry["name"]:
 		push_warning("BuildMode: Name %s schon vergeben." % node_path)
-	var stored := entry.duplicate()
+	var stored := entry.duplicate(true)
 	stored["transform"] = node.transform
 	changes.note_added(zone_path, node_path, stored)
 	if _active:
 		_selectable.append(node)
+		if node is EnemySpawnArea:
+			_refresh_spawn_overlay()
 		select_node(node)
 	_update_info()
+
+
+## Knoten mit Skript aus einem Eintrag (#139: Spawnbereich, Marker3D mit
+## enemy_spawn_area.gd und seinen Eigenschaften).
+func _create_script_node(entry: Dictionary) -> Node3D:
+	var node: Node3D = Marker3D.new() if entry.get("type", SPAWN_AREA_TYPE) == SPAWN_AREA_TYPE else Node3D.new()
+	node.set_script(load(entry["script"]))
+	var properties: Dictionary = entry.get("properties", {})
+	for property: String in properties:
+		node.set(property, properties[property])
+	return node
+
+
+## Markierungen und Spawnkreise neu anlegen (neuer oder entfernter Spawner).
+func _refresh_spawn_overlay() -> void:
+	_overlay.show_markers(_selectable)
+	_overlay.show_spawn_areas(_selectable)
+	_overlay.set_selected(get_selected())
 
 
 ## Verlaufsschritt: Objekt entfernen (auch Rückgängig von Setzen).
@@ -1108,6 +1175,8 @@ func _apply_remove(zone_path: String, node_path: String) -> void:
 	_selectable.erase(node)
 	node.get_parent().remove_child(node)
 	node.queue_free()
+	if _active and node is EnemySpawnArea:
+		_refresh_spawn_overlay()
 	_update_info()
 
 
@@ -1117,8 +1186,18 @@ func _entry_of(node: Node3D) -> Dictionary:
 	var zone_path := BuildSelection.zone_path_of(node)
 	var node_path := BuildSelection.node_path_of(node)
 	var base := changes.get_base(zone_path, node_path)
-	return {"scene": node.scene_file_path, "parent": String(node.get_parent().name), "name": String(node.name),
+	var entry := {"scene": node.scene_file_path, "parent": String(node.get_parent().name), "name": String(node.name),
 			"transform": node.transform, "base": base if not base.is_empty() else BuildSelection.get_value(node)}
+	if node is EnemySpawnArea and node.scene_file_path == "":
+		# Spawnbereich (#139): Skript, Gruppe, Radius und feste Punkte.
+		var area := node as EnemySpawnArea
+		entry.merge(spawner_entry(String(node.name), String(area.spawn_group), area.radius, node.transform), true)
+		var children: Array = []
+		for point in area.get_fixed_points():
+			children.append({"name": String(point.name), "transform": point.transform})
+		if not children.is_empty():
+			entry["children"] = children
+	return entry
 
 
 ## Welt-Punkt in den Koordinaten des Sammelknotens (fehlt er, liegt er im
@@ -1134,6 +1213,195 @@ func _find_zone(zone_path: String) -> WorldZone:
 		if zone.scene_file_path == zone_path:
 			return zone
 	return null
+
+
+# --- Spawner anlegen, kopieren, löschen (#139) ----------------------------------------
+
+## Eintrag für einen Spawnbereich unter Enemies (für _apply_add und den
+## Szenen-Patcher): Marker3D mit enemy_spawn_area.gd, spawn_group und radius
+## (Standard aus dem Skript: Zeile entfällt).
+static func spawner_entry(node_name: String, group: String, radius: float, transform: Transform3D) -> Dictionary:
+	return {"scene": "", "parent": String(ENEMIES), "name": node_name, "type": SPAWN_AREA_TYPE,
+			"script": SPAWN_AREA_SCRIPT,
+			"properties": {"spawn_group": StringName(group), "radius": radius},
+			"defaults": {"radius": spawn_area_default_radius()},
+			"transform": transform}
+
+
+## Standardradius eines Spawnbereichs (Skript, gilt ohne radius-Zeile).
+static func spawn_area_default_radius() -> float:
+	var script := load(SPAWN_AREA_SCRIPT) as Script
+	var value: Variant = script.get_property_default_value(&"radius") if script != null else null
+	return float(value) if value != null else 6.0
+
+
+## Kennung eines Gebiets in den Tabellen (ZoneData.id, z. B. „wolfswiese“).
+static func zone_id(zone: WorldZone) -> String:
+	return String(zone.data.id) if zone != null and zone.data != null else ""
+
+
+## Neue, freie ID für spawngruppen.csv: base, sonst base_2, base_3 … Belegt
+## ist jede ID aus der Tabelle (Daten und Datei) und jede in dieser Sitzung
+## berührte (neu angelegte und noch nicht gespeichert gelöschte).
+func new_spawn_id(base: String) -> String:
+	var taken: Dictionary = {}
+	for row: TableRow in Data.rows(SPAWN_TABLE):
+		taken[row.id()] = true
+	for key in changes.touched_keys(SPAWN_TABLE):
+		taken[key] = true
+	var schema := table_saver.load_schema(SPAWN_TABLE)
+	var file := table_saver.target_file(SPAWN_TABLE)
+	if schema != null and FileAccess.file_exists(file):
+		var text: String = TableTextPatcher.decode(FileAccess.get_file_as_bytes(file))["text"]
+		for key: String in TableTextPatcher.read_table(text, schema).get("rows", {}):
+			taken[key] = true
+	if not taken.has(base):
+		return base
+	var n := 2
+	while taken.has("%s_%d" % [base, n]):
+		n += 1
+	return "%s_%d" % [base, n]
+
+
+## Zellen einer neuen Zeile ({Spalte: Text}): Standardwerte des Schemas
+## (anzahl 1, respawn_s 180 …), sonst leer; gebiet = Gebiet, gegner =
+## <gegner>:1, Stufen aus dem Gebiet (level_min/level_max, sonst 1).
+func new_spawn_cells(zone: WorldZone, key: String, enemy_id: String) -> Dictionary:
+	var cells := {}
+	var schema := table_saver.load_schema(SPAWN_TABLE)
+	if schema != null:
+		for column in schema.columns:
+			var normalized := TableTextPatcher.normalize(column, column.default_value)
+			cells[column.name] = normalized[0] if normalized[1] == "" else ""
+	var level_min := 1
+	var level_max := 1
+	if zone != null and zone.data != null:
+		level_min = maxi(1, zone.data.level_min)
+		level_max = maxi(level_min, zone.data.level_max)
+	cells["id"] = key
+	cells["gebiet"] = zone_id(zone)
+	cells["gegner"] = "%s:1" % enemy_id
+	cells["stufe_min"] = str(level_min)
+	cells["stufe_max"] = str(level_max)
+	return cells
+
+
+## Spawner für enemy_id an Welt-X/Z setzen (Höhe = Gelände, Radius 6) unter
+## Enemies des Gebiets an dieser Stelle, mit neuer Zeile in
+## spawngruppen.csv. Ein Schritt im Verlauf; der neue Spawner ist danach
+## ausgewählt. null (mit Hinweis) außerhalb aller Gebiete oder bei
+## unbekanntem Gegner.
+func place_spawner(enemy_id: String, world_xz: Vector2) -> EnemySpawnArea:
+	var zone := zone_at(world_xz)
+	if zone == null:
+		show_notice(OUTSIDE_ZONES)
+		_show_message(OUTSIDE_ZONES)
+		return null
+	if enemy_id == "" or Data.gegner(StringName(enemy_id)) == null:
+		show_notice(UNKNOWN_ENEMY % enemy_id)
+		return null
+	var key := new_spawn_id("%s_%s" % [zone_id(zone), enemy_id])
+	var node_name := unique_node_name(zone, ENEMIES, enemy_id.to_pascal_case())
+	var world := Vector3(world_xz.x, ground_height(world_xz.x, world_xz.y), world_xz.y)
+	var entry := spawner_entry(node_name, key, spawn_area_default_radius(),
+			Transform3D(Basis.IDENTITY, _to_parent_local(zone, ENEMIES, world)))
+	return _spawner_add_step("%s setzen" % node_name, zone.scene_file_path, entry, key,
+			new_spawn_cells(zone, key, enemy_id))
+
+
+## Kopie eines Spawnbereichs mit Radius an world: gleicher Radius und
+## gleiche Drehung, eigene Zeile mit den Werten des Originals (ID ohne
+## endende _<Zahl>, hochgezählt), Name des Originals plus Zahl.
+func _duplicate_spawner(area: EnemySpawnArea, world: Vector3) -> EnemySpawnArea:
+	var source := String(area.spawn_group)
+	var cells := current_row_cells(SPAWN_TABLE, source)
+	if cells.is_empty():
+		show_notice(GROUP_MISSING % source)
+		return null
+	var zone := BuildSelection.zone_of(area)
+	var key := new_spawn_id(_strip_suffix(source, "_"))
+	cells["id"] = key
+	var node_name := unique_node_name(zone, ENEMIES, _strip_suffix(String(area.name), ""))
+	var entry := spawner_entry(node_name, key, area.radius,
+			Transform3D(area.transform.basis, _to_parent_local(zone, ENEMIES, world)))
+	return _spawner_add_step("%s kopieren" % area.name, zone.scene_file_path, entry, key, cells)
+
+
+## Spawnbereich löschen; seine Zeile fällt nur mit weg, wenn kein anderer
+## Bereich (alle Gebiete, auch ungespeicherte) und kein Platzhalter-Pfosten
+## sie nutzt. Sonst Hinweis „Gruppe … bleibt (noch 2 Bereiche)“.
+func _delete_spawner(area: EnemySpawnArea) -> bool:
+	var zone_path := BuildSelection.zone_path_of(area)
+	var node_path := BuildSelection.node_path_of(area)
+	var key := String(area.spawn_group)
+	var cells := current_row_cells(SPAWN_TABLE, key)
+	var users := spawn_group_users(key, area)
+	var drop_row := users == 0 and not cells.is_empty()
+	var row_key := key if drop_row else ""
+	var entry := _entry_of(area)
+	history.add_step("%s löschen" % area.name,
+			_apply_spawner_remove.bind(zone_path, node_path, row_key, data_row_cells(SPAWN_TABLE, key)),
+			_apply_spawner_add.bind(zone_path, entry, row_key, cells))
+	if users > 0:
+		show_notice(GROUP_KEPT % [key, users, "Bereich" if users == 1 else "Bereiche"])
+	return true
+
+
+## Anzahl der Nutzer einer Spawngruppe außer except: Spawnbereiche aller
+## Gebiete (auch neue, ungespeicherte) und Platzhalter-Pfosten mit
+## spawn_group_id.
+func spawn_group_users(key: String, except: Node = null) -> int:
+	var count := 0
+	var seen: Dictionary = {}
+	var nodes: Array = get_tree().get_nodes_in_group(EnemySpawnArea.GROUP)
+	nodes.append_array(get_selectable_nodes())
+	for node: Variant in nodes:
+		if not is_instance_valid(node) or node == except or seen.has(node) or not (node as Node).is_inside_tree():
+			continue
+		seen[node] = true
+		if node is EnemySpawnArea and String((node as EnemySpawnArea).spawn_group) == key:
+			count += 1
+		elif node is PlaceholderPost and String((node as PlaceholderPost).spawn_group_id) == key:
+			count += 1
+	return count
+
+
+## Schritt „Spawner erscheint“ (Knoten und neue Zeile) anlegen und
+## ausführen; der neue Spawnbereich.
+func _spawner_add_step(step_name: String, zone_path: String, entry: Dictionary, key: String,
+		cells: Dictionary) -> EnemySpawnArea:
+	var node_path := "%s/%s" % [entry["parent"], entry["name"]]
+	history.add_step(step_name, _apply_spawner_add.bind(zone_path, entry, key, cells),
+			_apply_spawner_remove.bind(zone_path, node_path, key, {}))
+	return find_zone_node(zone_path, node_path) as EnemySpawnArea
+
+
+## Verlaufsschritt: Zeile key (falls angegeben) erscheint mit cells, dann der
+## Knoten (er wird ausgewählt und zeigt die Zeile im Panel).
+func _apply_spawner_add(zone_path: String, entry: Dictionary, key: String, cells: Dictionary) -> void:
+	if key != "":
+		changes.add_row(SPAWN_TABLE, key, cells)
+	_apply_add(zone_path, entry)
+	run_table_check(SPAWN_TABLE)
+	if key != "":
+		row_applied.emit(SPAWN_TABLE, key)
+
+
+## Verlaufsschritt: Knoten verschwindet, dann die Zeile key (falls
+## angegeben; base = Zellen in der Datei, falls sie nie berührt wurde).
+func _apply_spawner_remove(zone_path: String, node_path: String, key: String, base: Dictionary) -> void:
+	_apply_remove(zone_path, node_path)
+	if key != "":
+		changes.remove_row(SPAWN_TABLE, key, base)
+	run_table_check(SPAWN_TABLE)
+
+
+## Endung entfernen: „training_woelfe_2“ → „training_woelfe“ (separator
+## „_“), „Woelfe2“ → „Woelfe“ (separator "").
+static func _strip_suffix(text: String, separator: String) -> String:
+	var regex := RegEx.create_from_string("%s\\d+$" % separator)
+	var stripped := regex.sub(text, "")
+	return stripped if stripped != "" else text
 
 
 # --- Verlauf (#131) ----------------------------------------------------------------

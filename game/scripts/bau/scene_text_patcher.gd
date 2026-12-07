@@ -102,6 +102,8 @@ static var _ext_id_regex: RegEx = null
 ## wie bei Szenen hinter die letzte vorhandene (type="Script"). Ergebnis
 ## zusätzlich "added_scripts": {node_path → Skriptpfad}; die Eigenschaften
 ## stehen in "expected_properties", "added_nodes" hat für solche Knoten "".
+## Optional "children": [{"name", "transform"}] = feste Punkte (Marker3D)
+## unter dem neuen Knoten.
 static func patch(text: String, changes: Array, added: Array = [], removed: Array = [],
 		properties: Array = []) -> Dictionary:
 	var result := {"ok": false, "text": text, "error": "", "stale": false,
@@ -307,6 +309,13 @@ static func patch(text: String, changes: Array, added: Array = [], removed: Arra
 			by_parent.get_or_add(parent, []).append(block_lines)
 			added_nodes[node_path] = ""
 			added_scripts[node_path] = script_path
+			# Feste Punkte (Marker3D-Kinder), z. B. ein wiederhergestellter
+			# Boss-Bereich, dessen Löschen schon gespeichert war.
+			for child: Dictionary in entry.get("children", []):
+				by_parent[parent].append([
+						"[node name=\"%s\" type=\"Marker3D\" parent=\"%s\"]" % [child.get("name", ""), node_path],
+						transform_text(child.get("transform", Transform3D.IDENTITY))])
+				node_delta += 1
 		expected[node_path] = parse_property_line(transform_line, "transform")["value"]
 		node_delta += 1
 	for parent: String in by_parent:
