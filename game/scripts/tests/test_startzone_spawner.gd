@@ -32,6 +32,12 @@ const EXPECTED := {
 		"Enemies/Woelfe4": [&"dunkler_wald_woelfe", 2, [&"waldwolf"], 5, 6],
 		"Enemies/Woelfe5": [&"dunkler_wald_woelfe", 2, [&"waldwolf"], 5, 6],
 	},
+	"banditenstrasse.tscn": {
+		"Enemies/Bandit": [&"banditenstrasse_bandit", 1, [&"bandit"], 3, 5],
+		"Enemies/Schuetze": [&"banditenstrasse_schuetze", 1, [&"banditenschuetze"], 3, 5],
+		"Enemies/Paar": [&"banditenstrasse_paar", 2, [&"bandit", &"banditenschuetze"], 3, 5],
+		"Enemies/Paar2": [&"banditenstrasse_paar", 2, [&"bandit", &"banditenschuetze"], 3, 5],
+	},
 }
 
 var _root: Node3D = null
