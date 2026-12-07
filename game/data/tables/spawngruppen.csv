@@ -1,6 +1,6 @@
 ﻿# Was in einem Spawnbereich erscheint. Gegner als Werte-Paare gegner_id:gewichtung. Seltene Gegner (#36) über die Spalten selten_*: Chance je Erscheinen oder zufällige Zeit, höchstens einer gleichzeitig. beutetabelle (#103): optionale Beutetabelle für alle Gegner der Gruppe, z. B. Questbeute (zusätzlich zu eigener, Familien- und Gebietsbeute).
 id;gebiet;gegner;stufe_min;stufe_max;anzahl;respawn_s;gemeinsamer_angriff;selten_gegner;selten_stufe;selten_chance;selten_zeit_min_s;selten_zeit_max_s;beutetabelle;notiz
-wolfswiese_rudel;wolfswiese;wolf_jung:1;1;3;4;180;ja;grauschnauze;6;0;1200;2400;;Beispiel: Grauschnauze erscheint nach 20–40 min zusätzlich
+wolfswiese_rudel;wolfswiese;wolf_jung:1;1;3;4;180;ja;grauschnauze;6;0;1200;2400;;Testgruppe für test_enemies.gd, nicht in der Welt (#140): Grauschnauze erscheint nach 20–40 min zusätzlich
 # Testgelände (#36): eigene Spawnbereiche in training.tscn, Abstand zu den Puppen.
 training_woelfe;trainingsgelaende;wolf_jung:1;1;3;4;180;ja;grauschnauze;6;15;0;0;;Rudel, 15 % Chance je Erscheinen auf Grauschnauze
 training_banditen;trainingsgelaende;bandit:1;3;5;2;180;ja;;0;0;0;0;;

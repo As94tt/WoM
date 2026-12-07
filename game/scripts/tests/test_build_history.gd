@@ -5,7 +5,7 @@ extends TestSuite
 ## mark_saved als Andockpunkt für #132).
 
 const EPS := 0.0001
-const ZONE := "res://scenes/world/zones/wolfswiese.tscn"
+const ZONE := "res://scripts/tests/vorlagen/wolfswiese.tscn"
 const ZONE_B := "res://scenes/world/zones/dorf.tscn"
 
 var _now := 0

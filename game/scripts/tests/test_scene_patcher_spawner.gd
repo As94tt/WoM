@@ -3,10 +3,11 @@ extends TestSuite
 ## (Marker3D, enemy_spawn_area.gd, spawn_group, radius) einfügen, samt
 ## fehlendem Sammelknoten Enemies und fehlender Skript-ext_resource;
 ## Spawnbereiche (auch mit festen Punkten) entfernen; BuildSaver prüft und
-## schreibt auf Kopien unter user://. Die echten Gebiets-Szenen werden nur
-## gelesen (Prüfsumme vorher/nachher).
+## schreibt auf Kopien unter user://. Vorlage ohne Enemies ist
+## vorlagen/wolfswiese.tscn (Wolfswiese vor #140). Die echten
+## Gebiets-Szenen werden nur gelesen (Prüfsumme vorher/nachher).
 
-const WIESE := "res://scenes/world/zones/wolfswiese.tscn"
+const WIESE := "res://scripts/tests/vorlagen/wolfswiese.tscn"
 const TRAINING := "res://scenes/world/zones/training.tscn"
 const ZONE_DIR := "res://scenes/world/zones"
 const SCRIPT := "res://scripts/world/enemy_spawn_area.gd"
