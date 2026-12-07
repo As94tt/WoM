@@ -34,6 +34,8 @@ extends RefCounted
 
 const POSITION_DECIMALS := 2
 const BASIS_DECIMALS := 4
+## Eigenschaften wie radius (#107).
+const PROPERTY_DECIMALS := 2
 ## Toleranz beim Vergleich Datei ↔ Basiswert (Meter bzw. Bogenmaß).
 const TOLERANCE := 0.01
 
@@ -78,11 +80,21 @@ static var _ext_id_regex: RegEx = null
 ##   [connection]/[editable] auf den Knoten, ist das ein Konflikt. Weicht die
 ##   Stelle in der Datei vom Basiswert ab, gilt die Datei als veraltet.
 ## - load_steps im Kopf (falls vorhanden) wird nachgeführt.
-static func patch(text: String, changes: Array, added: Array = [], removed: Array = []) -> Dictionary:
+##
+## Seit W3a (#107) zusätzlich properties: Eigenschaftszeilen einzelner Knoten
+## [{"node_path": "Enemies/Woelfe", "property": "radius", "base": 6.0,
+## "value": 8.5, "default": 6.0}, …]. Die Zeile „radius = …“ des Blocks wird
+## ersetzt; fehlt sie (Standardwert), kommt sie hinter die letzte Zeile des
+## Blocks. Zahlen wie Godot („8.5“, „3.0“), auf PROPERTY_DECIMALS gerundet.
+## Weicht der Wert in der Datei (fehlt die Zeile: default) vom Basiswert ab,
+## gilt die Datei als veraltet. Ergebnis zusätzlich "expected_properties":
+## {node_path → {Eigenschaft → Soll-Wert}}.
+static func patch(text: String, changes: Array, added: Array = [], removed: Array = [],
+		properties: Array = []) -> Dictionary:
 	var result := {"ok": false, "text": text, "error": "", "stale": false,
 			"changed_lines": PackedInt32Array(), "inserted_lines": PackedInt32Array(),
 			"removed_lines": PackedInt32Array(), "expected": {}, "added_nodes": {},
-			"removed_nodes": PackedStringArray(), "node_delta": 0}
+			"removed_nodes": PackedStringArray(), "node_delta": 0, "expected_properties": {}}
 	var lines := text.split("\n")
 	var ending := "\r" if lines.size() > 0 and String(lines[0]).ends_with("\r") else ""
 	# Ersetzungen: Zeilenindex (Original) → neue Zeile; Einfügungen dahinter:
@@ -128,6 +140,45 @@ static func patch(text: String, changes: Array, added: Array = [], removed: Arra
 		else:
 			inserted[block["header"]] = [line["text"] + line_ending]
 		expected[node_path] = line["value"]
+	# --- Eigenschaften (#107) ---
+	var expected_properties: Dictionary = {}
+	for change: Dictionary in properties:
+		var node_path := String(change.get("node_path", ""))
+		var property := String(change.get("property", ""))
+		if removed_paths.has(node_path):
+			result["error"] = "Knoten %s zugleich geändert und gelöscht" % node_path
+			return result
+		var block := find_block(lines, node_path)
+		if block.is_empty() or property == "":
+			result["error"] = "Knoten %s nicht gefunden" % node_path
+			return result
+		var at := find_property_line(lines, block, property)
+		var current: Variant = change.get("default")
+		if at >= 0:
+			current = str_to_var(_strip_cr(lines[at]).substr(property.length() + 3))
+		var base: Variant = change.get("base")
+		if not property_values_near(current, base):
+			result["error"] = STALE_REASON
+			result["stale"] = true
+			return result
+		var value: Variant = change.get("value")
+		var new_text := "%s = %s" % [property, format_property(value)]
+		expected_properties.get_or_add(node_path, {})[property] = str_to_var(format_property(value))
+		if at >= 0:
+			var old_line := String(lines[at])
+			var line_ending := "" if old_line.ends_with("") else ""
+			if replaced.has(at):
+				result["error"] = "Knoten %s: %s doppelt geändert" % [node_path, property]
+				return result
+			if new_text + line_ending != old_line:
+				replaced[at] = new_text + line_ending
+		elif not property_values_near(value, current):
+			# Hinter die letzte nicht leere Zeile des Blocks.
+			var last: int = block["end"] - 1
+			while last > block["header"] and _strip_cr(lines[last]) == "":
+				last -= 1
+			var line_ending := "" if String(lines[last]).ends_with("") else ""
+			inserted.get_or_add(last, []).append(new_text + line_ending)
 	# --- Entfernen (#106) ---
 	var node_delta := 0
 	var dropped_ids: Dictionary = {}
@@ -323,6 +374,7 @@ static func patch(text: String, changes: Array, added: Array = [], removed: Arra
 	result["added_nodes"] = added_nodes
 	result["removed_nodes"] = removed_nodes
 	result["node_delta"] = node_delta
+	result["expected_properties"] = expected_properties
 	return result
 
 
@@ -541,6 +593,30 @@ static func build_line(parsed: Dictionary, base: Dictionary, value: Dictionary) 
 	# Soll-Wert so, wie er nach dem Laden der neuen Zeile herauskommt.
 	var check := parse_property_line(text, kind)
 	return {"text": text, "value": check["value"]}
+
+
+## Zeile „<property> = …“ im Block (#107) oder -1.
+static func find_property_line(lines: PackedStringArray, block: Dictionary, property: String) -> int:
+	var prefix := property + " = "
+	for j in range(int(block["header"]) + 1, int(block["end"])):
+		if _strip_cr(lines[j]).begins_with(prefix):
+			return j
+	return -1
+
+
+## Wert einer Eigenschaft wie Godot ihn in Szenen schreibt (#107):
+## Kommazahlen auf PROPERTY_DECIMALS gerundet mit Punkt („8.5“, „3.0“).
+static func format_property(value: Variant) -> String:
+	if value is float:
+		return var_to_str(snappedf(value, pow(10.0, -PROPERTY_DECIMALS)))
+	return var_to_str(value)
+
+
+## Eigenschaftswerte gleich (Zahlen mit TOLERANCE).
+static func property_values_near(a: Variant, b: Variant) -> bool:
+	if (a is float or a is int) and (b is float or b is int):
+		return absf(float(a) - float(b)) <= TOLERANCE
+	return a == b
 
 
 ## Zahl mit höchstens decimals Nachkommastellen, ohne überflüssige Nullen,

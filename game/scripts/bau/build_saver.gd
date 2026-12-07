@@ -37,14 +37,22 @@ var refresh_cache := true
 
 ## Ein Gebiet speichern. changes wie BuildChanges.get_changes(zone_path),
 ## seit #106 zusätzlich gesetzte (added, BuildChanges.get_added) und
-## gelöschte Objekte (removed, BuildChanges.get_removed).
+## gelöschte Objekte (removed, BuildChanges.get_removed), seit #107
+## geänderte Eigenschaften (properties, BuildChanges.get_property_changes,
+## z. B. der Radius eines Spawnbereichs). dry_run (#107): nur patchen und
+## prüfen (Stufen 1–3), nichts schreiben (Trockenlauf vor dem gemeinsamen
+## Speichern von Tabellen und Szenen).
 ## Ergebnis: {"ok": bool, "zone_path", "file": geschriebene Datei, "count":
 ## Anzahl Objekte, "error": Grund oder "", "stale": bool, "editor_open": bool,
 ## "backup": Pfad der Sicherung oder ""}.
-func save_zone(zone_path: String, changes: Array, added: Array = [], removed: Array = []) -> Dictionary:
+func save_zone(zone_path: String, changes: Array, added: Array = [], removed: Array = [],
+		properties: Array = [], dry_run := false) -> Dictionary:
 	var file: String = path_resolver.call(zone_path)
+	var nodes: Dictionary = {}
+	for entry: Dictionary in changes + added + removed + properties:
+		nodes[entry.get("node_path", "")] = true
 	var result := {"ok": false, "zone_path": zone_path, "file": file,
-			"count": changes.size() + added.size() + removed.size(), "error": "",
+			"count": nodes.size(), "error": "",
 			"stale": false, "editor_open": is_open_in_editor(zone_path), "backup": ""}
 	if result["count"] == 0:
 		result["ok"] = true
@@ -58,7 +66,7 @@ func save_zone(zone_path: String, changes: Array, added: Array = [], removed: Ar
 		result["error"] = "Datei ist kein reiner UTF-8-Text"
 		return result
 	# 1. Patchen.
-	var patched := SceneTextPatcher.patch(old_text, changes, added, removed)
+	var patched := SceneTextPatcher.patch(old_text, changes, added, removed, properties)
 	if not patched["ok"]:
 		result["error"] = patched["error"]
 		result["stale"] = patched["stale"]
@@ -75,7 +83,7 @@ func save_zone(zone_path: String, changes: Array, added: Array = [], removed: Ar
 	if load_error != "":
 		result["error"] = "Prüfung fehlgeschlagen: %s" % load_error
 		return result
-	if new_text == old_text:
+	if dry_run or new_text == old_text:
 		result["ok"] = true
 		return result
 	# 4. Sicherung der alten Fassung.
@@ -94,6 +102,17 @@ func save_zone(zone_path: String, changes: Array, added: Array = [], removed: Ar
 	if refresh_cache:
 		refresh_cached_scene(file)
 	return result
+
+
+## Sicherung zurückspielen (#107: gemeinsames Speichern, ein späterer
+## Schritt ist fehlgeschlagen). "" oder Grund.
+func restore(file: String, backup: String) -> String:
+	if backup == "" or not FileAccess.file_exists(backup):
+		return "Sicherung %s fehlt" % backup
+	var error := _write_and_replace(file, FileAccess.get_file_as_bytes(backup).get_string_from_utf8())
+	if error == "" and refresh_cache:
+		refresh_cached_scene(file)
+	return error
 
 
 ## Szene ist laut Editor-Layout im Godot-Editor offen (nur ein Hinweis: die
@@ -160,7 +179,31 @@ func _verify_load(file: String, old_text: String, new_text: String, patched: Dic
 	for node_path: String in patched.get("removed_nodes", PackedStringArray()):
 		if not added.has(node_path) and _state_has_node(state, node_path):
 			return "Knoten %s ist noch da" % node_path
+	# Eigenschaften (#107): Soll-Wert in der neuen Fassung. Fehlt die Zeile
+	# dort, bleibt der Standardwert (der Patcher lässt sie nur weg, wenn der
+	# Soll-Wert der Standardwert ist).
+	var properties: Dictionary = patched.get("expected_properties", {})
+	for node_path: String in properties:
+		if not _state_has_node(state, node_path):
+			return "Knoten %s fehlt in der neuen Fassung" % node_path
+		for property: String in properties[node_path]:
+			var actual: Variant = scene_state_property(state, node_path, property)
+			if actual != null and not SceneTextPatcher.property_values_near(actual, properties[node_path][property]):
+				return "Knoten %s: %s hat nicht den Soll-Wert" % [node_path, property]
 	return ""
+
+
+## Wert einer Eigenschaft eines Knotens aus einem SceneState oder null
+## (Zeile fehlt bzw. Knoten fehlt).
+static func scene_state_property(state: SceneState, node_path: String, property: String) -> Variant:
+	for idx in state.get_node_count():
+		if String(state.get_node_path(idx)).trim_prefix("./") != node_path:
+			continue
+		for p in state.get_node_property_count(idx):
+			if state.get_node_property_name(idx, p) == StringName(property):
+				return state.get_node_property_value(idx, p)
+		return null
+	return null
 
 
 ## Szene, deren Instanz der Knoten ist ("" = keine Instanz oder fehlt).
