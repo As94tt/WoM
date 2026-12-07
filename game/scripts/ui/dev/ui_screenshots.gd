@@ -367,8 +367,15 @@ extends Node
 ##                                        ausgewählt (Umriss, Infofeld), gezogen,
 ##                                        verschoben und gedreht, Markierungen der
 ##                                        unsichtbaren Punkte, Zustand nach
-##                                        Rückgängig; zurück im Spiel mit der
-##                                        Spielerkamera. Dateien bau_<Breite>x<Höhe>_*.png
+##                                        Rückgängig; seit #132 Speichern-Button
+##                                        aktiv, Ergebnis mit Dateiliste, Meldung
+##                                        bei veralteter Datei (geschrieben wird
+##                                        nur in Kopien unter user://bau_tour/,
+##                                        nie in die echten Gebiets-Szenen); zurück
+##                                        im Spiel mit der Spielerkamera, dann die
+##                                        Rückfrage „Speichern / Verwerfen /
+##                                        Abbrechen“ bei „Spiel beenden“.
+##                                        Dateien bau_<Breite>x<Höhe>_*.png
 ##   --host --ui-screenshots=<Ordner> --ui-screenshots-bau-probe
 ##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-bau-probe
 ##                                        Zwei-Instanzen-Probe (#105): Der Host
@@ -7820,6 +7827,10 @@ func _run_build_tour() -> void:
 	await _shot(_build_name("03_flugkamera_andere_stelle"))
 	# 4.–7. Auswahl, Verschieben, Drehen, Markierungen, Rückgängig (#131).
 	await _build_edit_shots(mode)
+	# 9.–11. Speichern in Kopien unter user:// (#132).
+	if not await _build_save_shots(mode):
+		get_tree().quit(1)
+		return
 	# 8. F12: zurück im Spiel, Spielerkamera, Figur unverändert.
 	Input.parse_input_event(f12)
 	await _bar_alive(players, 0.8)
@@ -7827,6 +7838,8 @@ func _run_build_tour() -> void:
 	print("Probe: Spielerkamera wieder aktiv %s, Figur bewegt %.2f m" % [
 			get_viewport().get_camera_3d() == player_camera, player.global_position.distance_to(start_position)])
 	await _shot(_build_name("08_zurueck_im_spiel"))
+	# 12. Spielmenü → „Spiel beenden“ mit Ungespeichertem: Rückfrage (#132).
+	await _build_leave_shot(hud, mode, players)
 	get_tree().quit()
 
 
@@ -7896,6 +7909,129 @@ func _build_edit_shots(mode: BuildMode) -> void:
 	await _wait(0.4)
 	_build_edit_log("Tour nach Rückgängig", mode)
 	await _shot(_build_name("07_nach_rueckgaengig"))
+
+
+## Ablage der Tour (#132): Kopien der Gebiets-Szenen, Sicherungen, ein
+## gestelltes Editor-Layout. Die echten Gebiets-Szenen werden nie geschrieben.
+const BUILD_TOUR_DIR := "user://bau_tour"
+
+
+## Ordner unter user://bau_tour samt Inhalt löschen.
+func _build_remove_dir(path: String) -> void:
+	if not path.begins_with(BUILD_TOUR_DIR) or not DirAccess.dir_exists_absolute(path):
+		return
+	for sub in DirAccess.get_directories_at(path):
+		_build_remove_dir(path.path_join(sub))
+	for f in DirAccess.get_files_at(path):
+		DirAccess.remove_absolute(path.path_join(f))
+	DirAccess.remove_absolute(path)
+
+
+## Speichern der Tour umleiten: Jede Gebiets-Szene wird beim ersten
+## Speichern nach user://bau_tour/<Pfad> kopiert und nur die Kopie
+## geschrieben. Dazu ein Editor-Layout, in dem dorf.tscn „offen“ ist (Hinweis).
+func _build_redirect_saves(mode: BuildMode) -> void:
+	_build_remove_dir(BUILD_TOUR_DIR)
+	DirAccess.make_dir_recursive_absolute(BUILD_TOUR_DIR)
+	var saver := mode.saver
+	saver.backup_dir = BUILD_TOUR_DIR.path_join("sicherung")
+	saver.check_dir = BUILD_TOUR_DIR.path_join("pruefung")
+	saver.editor_layout_path = BUILD_TOUR_DIR.path_join("editor_layout.cfg")
+	var layout := ConfigFile.new()
+	layout.set_value("EditorNode", "open_scenes", PackedStringArray(["res://scenes/world/zones/dorf.tscn"]))
+	layout.save(saver.editor_layout_path)
+	saver.path_resolver = func(zone_path: String) -> String:
+		var copy := BUILD_TOUR_DIR.path_join(zone_path.trim_prefix("res://"))
+		if not FileAccess.file_exists(copy):
+			DirAccess.make_dir_recursive_absolute(copy.get_base_dir())
+			var f := FileAccess.open(copy, FileAccess.WRITE)
+			f.store_buffer(FileAccess.get_file_as_bytes(zone_path))
+			f.close()
+		return copy
+
+
+## Prüfsummen der echten Gebiets-Szenen (vorher/nachher vergleichen).
+func _build_zone_hashes() -> Dictionary:
+	var result := {}
+	for f in DirAccess.get_files_at("res://scenes/world/zones"):
+		result[f] = FileAccess.get_md5("res://scenes/world/zones".path_join(f))
+	return result
+
+
+## Bildschirmfotos zu #132 im Startdorf: Speichern-Button aktiv (Haus
+## verschoben und gedreht, ein Spawn auf der Wolfswiese verschoben),
+## Ergebnis mit Dateiliste, Meldung bei veralteter Datei. false bei Fehler.
+func _build_save_shots(mode: BuildMode) -> bool:
+	var hashes := _build_zone_hashes()
+	_build_redirect_saves(mode)
+	var village: WorldZone = null
+	var meadow: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Startdorf":
+			village = zone
+		elif zone.name == "Wolfswiese":
+			meadow = zone
+	if village == null or meadow == null:
+		push_error("UiScreenshots: Startdorf oder Wolfswiese fehlen")
+		return false
+	var house := village.get_node(^"Buildings/House2") as Node3D
+	var house_center := house.global_position + Vector3(0, 3, 0)
+	# 9. Wiederholen (Haus verschoben und gedreht) und ein Spawn auf der
+	# Wolfswiese: zwei Gebiete ungespeichert, Button „Speichern“ aktiv.
+	mode.redo()
+	mode.redo()
+	var spawn := meadow.get_node(^"Placeholders/Spawn2") as Node3D
+	var before := BuildSelection.get_value(spawn)
+	mode.commit_value(spawn, before, BuildChanges.make_value(float(before["x"]) + 5.0, before["z"], before["yaw"]))
+	mode.select_node(house)
+	_build_look(mode, house.global_position + Vector3(0, 3, 0), Vector3(-6, 14, 24))
+	await _wait(0.4)
+	_build_edit_log("Tour Speichern aktiv", mode)
+	print("Probe: Speichern-Button aktiv %s" % (not mode.get_save_button().disabled))
+	await _shot(_build_name("09_speichern_aktiv"))
+	# 10. Speichern: Ergebnis mit Dateiliste und Hinweisen im Infofeld.
+	var report := mode.save()
+	print("Probe: Speichern ok %s, Zeilen %s" % [report["ok"], report["lines"]])
+	await _wait(0.4)
+	_build_edit_log("Tour gespeichert", mode)
+	await _shot(_build_name("10_gespeichert_dateiliste"))
+	# 11. Veraltete Datei: Haus weiter verschieben, die Kopie ändert sich
+	# „von außen“ (wie nach einem Git-Wechsel), Speichern verweigert.
+	mode.nudge_selected(Vector2(1, 0))
+	var copy: String = mode.saver.path_resolver.call(village.scene_file_path)
+	var lines := FileAccess.get_file_as_string(copy).split("\n")
+	var block := SceneTextPatcher.find_block(lines, "Buildings/House2")
+	lines[block["property_line"]] = "transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 0, -43)"
+	var f := FileAccess.open(copy, FileAccess.WRITE)
+	f.store_string("\n".join(lines))
+	f.close()
+	var stale := mode.save()
+	print("Probe: Speichern bei veralteter Datei ok %s, Zeilen %s" % [stale["ok"], stale["lines"]])
+	_build_look(mode, house_center, Vector3(-6, 14, 24))
+	await _wait(0.4)
+	_build_edit_log("Tour veraltete Datei", mode)
+	await _shot(_build_name("11_veraltete_datei"))
+	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	return true
+
+
+## Bildschirmfoto zu #132: Spielmenü, „Spiel beenden“ mit ungespeicherter
+## Änderung öffnet die Rückfrage „Speichern / Verwerfen / Abbrechen“; die
+## Tour bricht ab (Abbrechen) und verwirft danach.
+func _build_leave_shot(hud: Hud, mode: BuildMode, players: Array) -> void:
+	hud.handle_cancel()
+	await _bar_alive(players, 0.4)
+	var menu := hud.get_node(^"%GameMenu") as GameMenu
+	menu._on_quit_pressed()
+	await _bar_alive(players, 0.5)
+	var dialog := mode.get_leave_dialog()
+	print("Probe: Rückfrage offen %s, Text „%s“, Fenster schließen sofort %s" % [dialog.visible,
+			(dialog.get_node(^"%MessageLabel") as Label).text, get_tree().auto_accept_quit])
+	await _shot(_build_name("12_rueckfrage_beenden"))
+	(dialog.get_node(^"%CancelButton") as Button).pressed.emit()
+	menu.close()
+	mode.changes.clear()
+	await _bar_alive(players, 0.3)
 
 
 ## Zwei-Instanzen-Probe (#105), Client: F12 in der Sitzung ist gesperrt

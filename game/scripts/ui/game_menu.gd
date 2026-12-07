@@ -11,6 +11,10 @@ extends Control
 ## Beim Host, solange Mitspieler da sind, erst nach Rückfrage, weil die
 ## Sitzung dann für alle endet. Das Menü selbst ist rein lokal.
 ##
+## Weltenbauer (#132): Hat der Bau-Modus ungespeicherte Änderungen, fragt
+## vor beiden Wegen zuerst BuildMode.confirm_leave (Speichern / Verwerfen /
+## Abbrechen); die Rückfrage des Hosts kommt danach.
+##
 ## „Aktionsleisten sperren“ (#21): Schalter direkt im Menü (über „Zurück zum
 ## Spiel“), gespeichert für die ganze Installation in user://settings.cfg
 ## (GameSettings). Standard: an. Darunter „Kampftext anzeigen“ (#34), ebenso
@@ -70,6 +74,18 @@ func _on_quit_pressed() -> void:
 
 func _request_leave(target: LeaveTarget) -> void:
 	_leave_target = target
+	# Weltenbauer (#132): bei ungespeicherten Änderungen zuerst dessen
+	# Rückfrage (Speichern / Verwerfen / Abbrechen), danach wie bisher.
+	var build_mode := BuildMode.find_in(get_tree())
+	if build_mode != null and build_mode.has_unsaved():
+		build_mode.confirm_leave(_confirm_session_end)
+		return
+	_confirm_session_end()
+
+
+## Beim Host mit Mitspielern erst „Sitzung beenden?“, sonst gleich verlassen.
+func _confirm_session_end() -> void:
+	var target := _leave_target
 	if Network.is_host() and Network.has_other_players():
 		var button := "Zur Charakterauswahl" if target == LeaveTarget.CHARACTER_SELECT else "Spiel beenden"
 		_confirm_dialog.open("Sitzung beenden?", HOST_LEAVE_MESSAGE, button, "Abbrechen")

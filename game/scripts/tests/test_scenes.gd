@@ -35,6 +35,8 @@ const SCRIPTS := [
 	"res://scripts/bau/build_overlay.gd",
 	"res://scripts/bau/build_select_tool.gd",
 	"res://scripts/bau/build_edit_settings.gd",
+	"res://scripts/bau/scene_text_patcher.gd",
+	"res://scripts/bau/build_saver.gd",
 ]
 
 
