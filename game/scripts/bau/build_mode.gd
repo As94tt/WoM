@@ -55,6 +55,19 @@ extends Node
 ## Punkt enthält (fehlt Props, entsteht er zur Laufzeit und beim Speichern
 ## in der Datei); Kopien bleiben im Sammelknoten des Originals. Löschen und
 ## Kopieren gibt es nur für Instanzen unter Buildings und Props.
+##
+## Seit W3a (#107) bearbeitet BuildMode Spawner: Spawnbereiche
+## (EnemySpawnArea unter Enemies) sind auswählbar und verschiebbar, ihr
+## Radius ist eine Eigenschaft (commit_property, Griff am Kreis und Feld im
+## Spawner-Panel, BuildSpawnerEditor), die Werte ihrer Spawngruppe sind eine
+## Tabellenzeile (commit_row, spawngruppen.csv). Beides sind Schritte im
+## selben Verlauf und landen in changes. Nach jeder Zeilenänderung läuft die
+## Datenprüfung als Trockenlauf (TableSaver.check_table); solange sie oder
+## eine Eingabe im Panel (set_input_errors) Fehler hat, ist Speichern
+## gesperrt. save() speichert alles gemeinsam: erst Trockenlauf aller Ziele,
+## dann die Tabellen (table_saver), dann die Szenen; schlägt eine Szene
+## fehl, werden die schon geschriebenen Dateien aus ihren Sicherungen
+## zurückgespielt. Danach lädt Data die Tabellen neu.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -68,6 +81,12 @@ signal active_tool_changed(tool: BuildTool)
 signal selection_changed(node: Node3D)
 ## Speichern beendet (Ergebnis wie save()).
 signal saved(report: Dictionary)
+## Verlaufsschritt hat eine Eigenschaft gesetzt (#107, z. B. radius).
+signal property_applied(zone_path: String, node_path: String, property: String)
+## Verlaufsschritt hat eine Tabellenzeile gesetzt (#107).
+signal row_applied(table: String, key: String)
+## Ergebnis der Datenprüfung (Trockenlauf) hat sich geändert (#107).
+signal check_changed
 
 const TOGGLE_ACTION := &"toggle_build_mode"
 ## Esc beendet den Bau-Modus (das Spielmenü öffnet dort nicht).
@@ -101,6 +120,12 @@ const LEAVE_TITLE := "Ungespeicherte Änderungen"
 const MESSAGE_DIALOG_SCENE := preload("res://scenes/ui/message_dialog.tscn")
 const EDIT_SETTINGS: BuildEditSettings = preload("res://data/world/build_edit.tres")
 const ENDED_BY_SESSION_MESSAGE := "Bau-Modus beendet: Eine Sitzung läuft."
+## Tabelle der Spawngruppen (#107).
+const SPAWN_TABLE := "spawngruppen"
+const RESTORED_LINE := "Zurückgespielt: %s (aus der Sicherung)"
+const NOTHING_WRITTEN := "Nichts gespeichert: erst die Fehler beheben."
+const TABLES_RELOADED := "Tabellen neu geladen: neue Werte gelten ab dem nächsten Erscheinen, Anzahl und Bereiche nach Neustart."
+const INPUT_ERRORS_LINE := "Ungültige Eingabe im Spawner-Panel: Speichern gesperrt."
 ## Startpose der Flugkamera, falls keine Kamera aktiv ist: 30 m hoch, Blick
 ## schräg nach unten.
 const FALLBACK_POSITION := Vector3(0, 30, 30)
@@ -129,8 +154,16 @@ var changes := BuildChanges.new()
 ## Schreibt die Änderungen in die Gebiets-Szenen (#132); Tests und die
 ## Bildschirmfoto-Tour leiten über saver.path_resolver auf Kopien um.
 var saver := BuildSaver.new()
+## Schreibt Tabellenzeilen (#107); Tests und die Tour leiten über
+## table_saver.path_resolver auf Kopien um.
+var table_saver := TableSaver.new()
 
 var _overlay: BuildOverlay = null
+## Ergebnisse des Trockenlaufs je Tabelle (#107): Tabelle → Ergebnis von
+## TableSaver.check_table.
+var _table_checks: Dictionary = {}
+## Ungültige Eingaben im Spawner-Panel (#107).
+var _input_errors := 0
 var _selected: Node3D = null
 var _selectable: Array[Node3D] = []
 var _undo_button: Button = null
@@ -463,6 +496,7 @@ func info_text() -> String:
 					InputLabels.shortcut_for_action(DUPLICATE_ACTION)])
 	if _notice != "" and Time.get_ticks_msec() < _notice_until_msec:
 		lines.append(_notice)
+	lines.append_array(get_check_lines())
 	if changes.has_dirty():
 		lines.append(unsaved_text())
 	lines.append_array(get_save_report())
@@ -651,6 +685,184 @@ func find_zone_node(zone_path: String, node_path: String) -> Node3D:
 		if zone.scene_file_path == zone_path:
 			return zone.get_node_or_null(NodePath(node_path)) as Node3D
 	return null
+
+
+# --- Eigenschaften und Tabellenzeilen (#107) ------------------------------------------
+
+## Standardwert einer Skript-Eigenschaft (gilt, wenn ihre Zeile in der Datei
+## fehlt), z. B. radius = 6 bei EnemySpawnArea.
+static func property_default(node: Node, property: String) -> Variant:
+	var script := node.get_script() as Script
+	if script != null:
+		var value: Variant = script.get_property_default_value(StringName(property))
+		if value != null:
+			return value
+	return node.get(property)
+
+
+## Eigenschaft sofort setzen, ohne Verlaufseintrag (Vorschau beim Ziehen).
+func preview_property(node: Node3D, property: String, value: Variant) -> void:
+	node.set(property, value)
+	_update_info()
+
+
+## Änderung einer Eigenschaft von before nach after als Schritt im Verlauf.
+func commit_property(node: Node3D, property: String, before: Variant, after: Variant, merge := false) -> void:
+	if not BuildSelection.is_selectable(node):
+		return
+	if BuildChanges.property_values_equal(before, after):
+		node.set(property, before)
+		return
+	var zone_path := BuildSelection.zone_path_of(node)
+	var node_path := BuildSelection.node_path_of(node)
+	changes.note_property_base(zone_path, node_path, property, before, property_default(node, property))
+	history.add_step("%s: %s ändern" % [node.name, property],
+			apply_property_value.bind(zone_path, node_path, property, after),
+			apply_property_value.bind(zone_path, node_path, property, before),
+			"%s|%s|%s" % [zone_path, node_path, property] if merge else "")
+
+
+## Verlaufsschritt: Eigenschaft setzen, als ungespeichert merken, Knoten
+## auswählen.
+func apply_property_value(zone_path: String, node_path: String, property: String, value: Variant) -> void:
+	var node := find_zone_node(zone_path, node_path)
+	if node == null:
+		push_warning("BuildMode: Knoten %s in %s nicht gefunden." % [node_path, zone_path])
+		return
+	changes.note_property_base(zone_path, node_path, property, node.get(property), property_default(node, property))
+	node.set(property, value)
+	changes.set_property(zone_path, node_path, property, value)
+	if _active:
+		select_node(node)
+	property_applied.emit(zone_path, node_path, property)
+	_update_info()
+
+
+## Zellen einer Zeile, wie sie in den Daten stehen ({Spalte: Text}, alle
+## Spalten des Schemas); {} wenn es die Zeile nicht gibt.
+func data_row_cells(table: String, key: String) -> Dictionary:
+	var schema := table_saver.load_schema(table)
+	var row := Data.row(table, key)
+	if schema == null or row == null:
+		return {}
+	var cells := {}
+	for column in schema.columns:
+		cells[column.name] = TableTextPatcher.row_text(row, column)
+	return cells
+
+
+## Aktuelle Zellen einer Zeile (ungespeicherter Stand oder Daten).
+func current_row_cells(table: String, key: String) -> Dictionary:
+	var cells := changes.get_row(table, key)
+	return cells if not cells.is_empty() else data_row_cells(table, key)
+
+
+## Zellen einer Zeile ändern (after: {Spalte: Text}, nur die geänderten oder
+## alle) als Schritt im Verlauf. Die Texte sind schon geprüft und in
+## Tabellen-Schreibweise (TableTextPatcher.normalize).
+func commit_row(table: String, key: String, after: Dictionary) -> void:
+	var before := current_row_cells(table, key)
+	if before.is_empty():
+		return
+	var changed := false
+	for column: String in after:
+		if str(after[column]) != str(before.get(column, "")):
+			changed = true
+	if not changed:
+		return
+	var target := before.duplicate()
+	target.merge(after, true)
+	changes.note_row_base(table, key, data_row_cells(table, key))
+	history.add_step("%s: %s ändern" % [table, key], apply_row_value.bind(table, key, target),
+			apply_row_value.bind(table, key, before))
+
+
+## Verlaufsschritt: Zeile setzen, Prüfung neu, einen Spawnbereich der Gruppe
+## auswählen (falls die Auswahl nicht schon einer ist).
+func apply_row_value(table: String, key: String, cells: Dictionary) -> void:
+	changes.note_row_base(table, key, data_row_cells(table, key))
+	changes.set_row(table, key, cells)
+	run_table_check(table)
+	if _active and table == SPAWN_TABLE:
+		var selected := get_selected() as EnemySpawnArea
+		if selected == null or String(selected.spawn_group) != key:
+			var areas := spawn_areas_of(key)
+			if not areas.is_empty():
+				select_node(areas[0])
+	row_applied.emit(table, key)
+	_update_info()
+
+
+## Auswählbare Spawnbereiche aller Gebiete, die die Spawngruppe key nutzen.
+func spawn_areas_of(key: String) -> Array[EnemySpawnArea]:
+	var result: Array[EnemySpawnArea] = []
+	for node in get_selectable_nodes():
+		if node is EnemySpawnArea and String((node as EnemySpawnArea).spawn_group) == key:
+			result.append(node)
+	return result
+
+
+## Datenprüfung als Trockenlauf für table (bzw. alle Tabellen mit
+## Änderungen): patcht die Datei im Speicher und lädt sie mit allen Tabellen.
+func run_table_check(table := "") -> void:
+	var tables := PackedStringArray([table]) if table != "" else changes.get_dirty_tables()
+	for name in tables:
+		if changes.is_table_dirty(name):
+			_table_checks[name] = table_saver.check_table(name, changes.get_table_changes(name))
+		else:
+			_table_checks.erase(name)
+	_on_changes_changed()
+	check_changed.emit()
+
+
+## Fehler der letzten Prüfung (DataError aus der Ladeprüfung) über alle
+## Tabellen.
+func get_check_errors() -> Array[DataError]:
+	var result: Array[DataError] = []
+	for name: String in _table_checks:
+		for e: DataError in _table_checks[name].get("errors", []):
+			result.append(e)
+	return result
+
+
+## Zeilen fürs Infofeld: Fehler der Prüfung, sonst Warnungen der geänderten
+## Zeilen.
+func get_check_lines() -> PackedStringArray:
+	var lines := PackedStringArray()
+	for name: String in _table_checks:
+		var result: Dictionary = _table_checks[name]
+		if not result["ok"]:
+			lines.append("Prüfung %s.csv: %s" % [name, result["error"]])
+		for warning: String in result.get("warnings", PackedStringArray()):
+			lines.append("Warnung: %s" % warning)
+	if _input_errors > 0:
+		lines.append(INPUT_ERRORS_LINE)
+	return lines
+
+
+## Prüfung ohne Fehler und keine ungültige Eingabe.
+func is_check_ok() -> bool:
+	if _input_errors > 0:
+		return false
+	for name: String in _table_checks:
+		if not _table_checks[name]["ok"]:
+			return false
+	return true
+
+
+## Ungültige (nicht übernommene) Eingaben im Spawner-Panel melden; solange
+## es welche gibt, ist Speichern gesperrt.
+func set_input_errors(count: int) -> void:
+	if count == _input_errors:
+		return
+	_input_errors = count
+	_on_changes_changed()
+	check_changed.emit()
+	_update_info()
+
+
+func get_input_errors() -> int:
+	return _input_errors
 
 
 # --- Setzen, Löschen, Kopieren (#106) ------------------------------------------------
@@ -911,19 +1123,45 @@ func get_redo_button() -> Button:
 	return _redo_button
 
 
-## Zeile fürs Infofeld, z. B. „Ungespeichert: Wolfswiese, Startdorf (3 Objekte)“.
+## Zeile fürs Infofeld, z. B. „Ungespeichert: Wolfswiese, Startdorf (3 Objekte)“,
+## seit #107 mit Tabellen: „Ungespeichert: Trainingsgelände, spawngruppen.csv
+## (1 Objekt, 1 Zeile)“.
 func unsaved_text() -> String:
+	return "Ungespeichert: %s (%s)" % [", ".join(_unsaved_names()), _unsaved_counts()]
+
+
+## Hinweis beim Ausschalten, z. B. „Ungespeichert: 2 Gebiete“ bzw.
+## „Ungespeichert: 1 Gebiet, 1 Tabelle“.
+func unsaved_message() -> String:
+	var parts := PackedStringArray()
+	var zones := changes.get_dirty_zones().size()
+	var tables := changes.get_dirty_tables().size()
+	if zones > 0 or tables == 0:
+		parts.append("%d %s" % [zones, "Gebiet" if zones == 1 else "Gebiete"])
+	if tables > 0:
+		parts.append("%d %s" % [tables, "Tabelle" if tables == 1 else "Tabellen"])
+	return "Ungespeichert: %s" % ", ".join(parts)
+
+
+func _unsaved_names() -> PackedStringArray:
 	var names: PackedStringArray = []
 	for zone_path in changes.get_dirty_zones():
 		names.append(_zone_display_name(zone_path))
+	for table in changes.get_dirty_tables():
+		names.append(table + ".csv")
+	return names
+
+
+## „3 Objekte“, „1 Objekt, 2 Zeilen“ oder „1 Zeile“.
+func _unsaved_counts() -> String:
+	var parts := PackedStringArray()
 	var count := changes.dirty_node_count()
-	return "Ungespeichert: %s (%d %s)" % [", ".join(names), count, "Objekt" if count == 1 else "Objekte"]
-
-
-## Hinweis beim Ausschalten, z. B. „Ungespeichert: 2 Gebiete“.
-func unsaved_message() -> String:
-	var count := changes.get_dirty_zones().size()
-	return "Ungespeichert: %d %s" % [count, "Gebiet" if count == 1 else "Gebiete"]
+	var rows := changes.dirty_row_count()
+	if count > 0 or rows == 0:
+		parts.append("%d %s" % [count, "Objekt" if count == 1 else "Objekte"])
+	if rows > 0:
+		parts.append("%d %s" % [rows, "Zeile" if rows == 1 else "Zeilen"])
+	return ", ".join(parts)
 
 
 func _zone_display_name(zone_path: String) -> String:
@@ -942,7 +1180,8 @@ func _update_history_buttons() -> void:
 
 func _on_changes_changed() -> void:
 	if _save_button != null:
-		_save_button.disabled = not changes.has_dirty()
+		# Seit #107 auch gesperrt, solange die Prüfung Fehler meldet.
+		_save_button.disabled = not changes.has_dirty() or not is_check_ok()
 	# Fenster schließen nur mit Rückfrage, solange etwas ungespeichert ist.
 	if is_inside_tree():
 		get_tree().auto_accept_quit = not changes.has_dirty()
@@ -976,37 +1215,28 @@ func has_unsaved() -> bool:
 	return changes.has_dirty()
 
 
-## Alle ungespeicherten Gebiete speichern. Ergebnis: {"ok": alles
-## geschrieben (oder nichts zu tun), "saved": Anzahl geschriebener Gebiete,
-## "lines": Meldungszeilen, "results": Ergebnisse von BuildSaver.save_zone}.
+## Alle ungespeicherten Gebiete und (seit #107) Tabellen speichern, alles
+## oder nichts: erst ein Trockenlauf aller Ziele, dann die Tabellen, dann
+## die Gebiete; schlägt ein Schreiben fehl, werden die schon geschriebenen
+## Dateien aus ihren Sicherungen zurückgespielt. Ergebnis: {"ok": alles
+## geschrieben (oder nichts zu tun), "saved": Anzahl geschriebener Dateien,
+## "lines": Meldungszeilen, "results": Ergebnisse von BuildSaver.save_zone
+## und TableSaver.save_table, "restored": zurückgespielte Dateien}.
 ## Die Zeilen stehen SAVE_REPORT_SECONDS lang im Infofeld; ein Fehler
 ## erscheint zusätzlich oben in der Mitte.
 func save() -> Dictionary:
-	var report := {"ok": true, "saved": 0, "lines": PackedStringArray(), "results": []}
+	var report := {"ok": true, "saved": 0, "lines": PackedStringArray(), "results": [], "restored": []}
 	var lines := PackedStringArray()
 	if not editor_check.call():
 		report["ok"] = false
 		lines.append(SAVE_EDITOR_ONLY)
 	elif not changes.has_dirty():
 		lines.append(NOTHING_TO_SAVE)
+	elif _input_errors > 0:
+		report["ok"] = false
+		lines.append("Nicht gespeichert: %s" % INPUT_ERRORS_LINE)
 	else:
-		for zone_path in changes.get_dirty_zones():
-			var result := saver.save_zone(zone_path, changes.get_changes(zone_path), changes.get_added(zone_path),
-					changes.get_removed(zone_path))
-			report["results"].append(result)
-			var shown := BuildSaver.display_path(result["file"])
-			if result["ok"]:
-				changes.mark_saved(zone_path)
-				report["saved"] += 1
-				var count: int = result["count"]
-				lines.append("Gespeichert: %s (%d %s)" % [shown, count, "Objekt" if count == 1 else "Objekte"])
-				if result["editor_open"]:
-					lines.append("Achtung: %s ist im Godot-Editor offen (laut Editor-Layout)." % shown)
-			else:
-				report["ok"] = false
-				lines.append("Nicht gespeichert: %s: %s" % [shown, result["error"]])
-		if report["saved"] > 0:
-			lines.append(EDITOR_RELOAD_HINT)
+		_save_all(report, lines)
 	report["lines"] = lines
 	_save_report = lines
 	_save_report_until_msec = Time.get_ticks_msec() + int(SAVE_REPORT_SECONDS * 1000.0)
@@ -1018,6 +1248,96 @@ func save() -> Dictionary:
 				break
 	saved.emit(report)
 	return report
+
+
+## Gemeinsames Speichern (#107): Trockenlauf, Tabellen, Gebiete, bei Fehler
+## zurückspielen.
+func _save_all(report: Dictionary, lines: PackedStringArray) -> void:
+	var tables := changes.get_dirty_tables()
+	var zones := changes.get_dirty_zones()
+	# 1. Trockenlauf aller Ziele: nichts wird geschrieben, solange einer scheitert.
+	var failed := false
+	for table in tables:
+		var check := table_saver.check_table(table, changes.get_table_changes(table))
+		_table_checks[table] = check
+		if not check["ok"]:
+			failed = true
+			lines.append("Nicht gespeichert: %s: %s" % [BuildSaver.display_path(check["file"]), check["error"]])
+	for zone_path in zones:
+		var check := saver.save_zone(zone_path, changes.get_changes(zone_path), changes.get_added(zone_path),
+				changes.get_removed(zone_path), changes.get_property_changes(zone_path), true)
+		if not check["ok"]:
+			failed = true
+			lines.append("Nicht gespeichert: %s: %s" % [BuildSaver.display_path(check["file"]), check["error"]])
+	if failed:
+		report["ok"] = false
+		if tables.size() + zones.size() > 1:
+			lines.append(NOTHING_WRITTEN)
+		check_changed.emit()
+		return
+	# 2. Tabellen, 3. Gebiete; geschriebene Dateien mit Sicherung merken.
+	var written: Array[Dictionary] = []
+	var saved_lines := PackedStringArray()
+	for table in tables:
+		var result := table_saver.save_table(table, changes.get_table_changes(table))
+		report["results"].append(result)
+		var shown := BuildSaver.display_path(result["file"])
+		if not result["ok"]:
+			_fail_and_restore(report, lines, written, "Nicht gespeichert: %s: %s" % [shown, result["error"]])
+			return
+		if result["backup"] != "":
+			written.append({"file": result["file"], "backup": result["backup"], "table": true})
+		var count: int = result["count"]
+		saved_lines.append("Gespeichert: %s (%d %s)" % [shown, count, "Zeile" if count == 1 else "Zeilen"])
+	var zones_saved := 0
+	for zone_path in zones:
+		var result := saver.save_zone(zone_path, changes.get_changes(zone_path), changes.get_added(zone_path),
+				changes.get_removed(zone_path), changes.get_property_changes(zone_path))
+		report["results"].append(result)
+		var shown := BuildSaver.display_path(result["file"])
+		if not result["ok"]:
+			_fail_and_restore(report, lines, written, "Nicht gespeichert: %s: %s" % [shown, result["error"]])
+			return
+		if result["backup"] != "":
+			written.append({"file": result["file"], "backup": result["backup"], "table": false})
+		zones_saved += 1
+		var count: int = result["count"]
+		saved_lines.append("Gespeichert: %s (%d %s)" % [shown, count, "Objekt" if count == 1 else "Objekte"])
+		if result["editor_open"]:
+			saved_lines.append("Achtung: %s ist im Godot-Editor offen (laut Editor-Layout)." % shown)
+	# 4. Alles geschrieben: sauber, Tabellen neu laden.
+	for table in tables:
+		changes.mark_table_saved(table)
+		_table_checks.erase(table)
+	for zone_path in zones:
+		changes.mark_saved(zone_path)
+	report["saved"] = tables.size() + zones_saved
+	lines.append_array(saved_lines)
+	if not tables.is_empty() and table_saver.reload():
+		lines.append(TABLES_RELOADED)
+	if zones_saved > 0:
+		lines.append(EDITOR_RELOAD_HINT)
+	check_changed.emit()
+
+
+## Schreiben fehlgeschlagen: schon geschriebene Dateien zurückspielen
+## (jüngste zuerst), nichts als gespeichert markieren.
+func _fail_and_restore(report: Dictionary, lines: PackedStringArray, written: Array[Dictionary],
+		reason: String) -> void:
+	report["ok"] = false
+	lines.append(reason)
+	for i in range(written.size() - 1, -1, -1):
+		var entry: Dictionary = written[i]
+		var error: String = table_saver.restore(entry["file"], entry["backup"]) if entry["table"] \
+				else saver.restore(entry["file"], entry["backup"])
+		var shown := BuildSaver.display_path(entry["file"])
+		if error == "":
+			report["restored"].append(entry["file"])
+			lines.append(RESTORED_LINE % shown)
+		else:
+			lines.append("Zurückspielen fehlgeschlagen: %s: %s (Sicherung: %s)" % [shown, error,
+					ProjectSettings.globalize_path(entry["backup"])])
+	check_changed.emit()
 
 
 ## Zeilen des letzten Speicherns, solange sie im Infofeld stehen.
@@ -1045,15 +1365,18 @@ func confirm_leave(on_done: Callable) -> bool:
 
 
 ## Text der Rückfrage, z. B. „Ungespeicherte Änderungen in 2 Gebieten
-## (3 Objekte): Wolfswiese, Startdorf.“
+## (3 Objekte): Wolfswiese, Startdorf.“, seit #107 mit Tabellen
+## „… in 1 Gebiet und 1 Tabelle (1 Objekt, 1 Zeile): Trainingsgelände,
+## spawngruppen.csv.“
 func leave_question() -> String:
-	var names: PackedStringArray = []
-	for zone_path in changes.get_dirty_zones():
-		names.append(_zone_display_name(zone_path))
-	var count := changes.dirty_node_count()
-	return "Ungespeicherte Änderungen in %d %s (%d %s): %s." % [names.size(),
-			"Gebiet" if names.size() == 1 else "Gebieten", count, "Objekt" if count == 1 else "Objekte",
-			", ".join(names)]
+	var zones := changes.get_dirty_zones().size()
+	var tables := changes.get_dirty_tables().size()
+	var where := ""
+	if zones > 0 or tables == 0:
+		where = "%d %s" % [zones, "Gebiet" if zones == 1 else "Gebieten"]
+	if tables > 0:
+		where += "%s%d %s" % [" und " if where != "" else "", tables, "Tabelle" if tables == 1 else "Tabellen"]
+	return "Ungespeicherte Änderungen in %s (%s): %s." % [where, _unsaved_counts(), ", ".join(_unsaved_names())]
 
 
 func _on_leave_save() -> void:

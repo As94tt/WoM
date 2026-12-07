@@ -8,8 +8,8 @@ extends RefCounted
 ## COLLECTIONS hängen. Damit fallen Teile von Unterszenen (z. B. die Krone des
 ## großen Baums) und zur Laufzeit erzeugte Knoten (Lehrer-Pfähle der
 ## ClassTrainers-Reihe, Spawn-Anzeigen, Gegner, NPCs, Spielfiguren) heraus;
-## Enemies/Dummies (Training), Hills, Bounds, Wege und Gelände sind keine
-## Sammelknoten dieser Liste.
+## Dummies (Training), Hills, Bounds, Wege und Gelände sind keine
+## Sammelknoten dieser Liste; Enemies (Spawnbereiche) ist es seit #107.
 ##
 ## Angeklickt wird per Strahl gegen die Hüllbox der sichtbaren Meshes eines
 ## Knotens (ohne Spawn-Fläche „Area“, Glitzern und Beschriftung), keine
@@ -23,8 +23,10 @@ extends RefCounted
 ## snap_to_ground, GatherNode) setzen sie nach einer Bewegung neu.
 
 ## Sammelknoten, deren direkte Kinder auswählbar sind.
-## Props (#106): neue Objekte aus dem Asset-Katalog.
-const COLLECTIONS: Array[StringName] = [&"Buildings", &"Placeholders", &"Gather", &"Points", &"Npcs", &"Props"]
+## Props (#106): neue Objekte aus dem Asset-Katalog. Enemies (#107):
+## Spawnbereiche (EnemySpawnArea), bisher nur im Trainingsgelände.
+const COLLECTIONS: Array[StringName] = [&"Buildings", &"Placeholders", &"Gather", &"Points", &"Npcs", &"Props",
+		&"Enemies"]
 ## Sammelknoten, deren Szenen-Instanzen gelöscht und kopiert werden dürfen
 ## (#106); Spawns, Punkte, NPC-Punkte und Sammelobjekte gehören W3 bis W6.
 const DELETABLE_COLLECTIONS: Array[StringName] = [&"Buildings", &"Props"]

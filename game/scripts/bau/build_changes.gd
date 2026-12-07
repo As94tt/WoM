@@ -18,6 +18,16 @@ extends RefCounted
 ## „Ungespeichert“ heißt: aktueller Wert ≠ Basiswert. Rückgängig bis zum
 ## Ausgangszustand macht ein Gebiet also wieder sauber. Spätere Werkzeuge
 ## (W2–W6) melden ihre Änderungen hier ebenfalls an.
+##
+## Seit W3a (#107) zwei weitere Teile mit derselben Regel:
+## - Eigenschaften je Knoten (z. B. radius eines Spawnbereichs): Basiswert,
+##   aktueller Wert und Standardwert der Eigenschaft (fehlt die Zeile in der
+##   Datei, gilt er). Sie gehören zum Gebiet (is_zone_dirty, mark_saved).
+## - Tabellenzeilen (z. B. spawngruppen.csv): je Tabelle und Schlüssel die
+##   Zellen als Text in Tabellen-Schreibweise ({Spalte: Text}, "" = leer),
+##   Basis (Stand der Daten beim ersten Berühren bzw. beim letzten Speichern)
+##   und aktueller Stand. Gespeichert wird mit TableSaver (get_table_changes,
+##   mark_table_saved).
 
 ## Ein Gebiet ist sauber geworden oder hat neue Änderungen.
 signal changed
@@ -36,6 +46,12 @@ var _zones: Dictionary = {}
 ## gelöschtes wieder hergestellt), heben sich beide auf.
 var _added: Dictionary = {}
 var _removed: Dictionary = {}
+## Seit W3a (#107): zone_path → {node_path → {Eigenschaft → {"base",
+## "value", "default"}}}.
+var _properties: Dictionary = {}
+## Seit W3a (#107): Tabelle → {Schlüssel → {"base": {Spalte: Text},
+## "value": {Spalte: Text}}}.
+var _rows: Dictionary = {}
 
 
 ## Wert {x, z, yaw}.
@@ -88,7 +104,156 @@ func is_zone_dirty(zone_path: String) -> bool:
 	for node_path: String in _zones.get(zone_path, {}):
 		if is_node_dirty(zone_path, node_path) and not _is_added_or_removed(zone_path, node_path):
 			return true
+	return not get_property_changes(zone_path).is_empty()
+
+
+# --- Eigenschaften (#107) ---------------------------------------------------------
+
+static func property_values_equal(a: Variant, b: Variant) -> bool:
+	if (a is float or a is int) and (b is float or b is int):
+		return absf(float(a) - float(b)) <= EPSILON
+	return a == b
+
+
+## Basiswert und Standardwert einer Eigenschaft merken, falls sie zum ersten
+## Mal berührt wird (sonst ohne Wirkung).
+func note_property_base(zone_path: String, node_path: String, property: String, base: Variant,
+		default: Variant) -> void:
+	var props: Dictionary = _properties.get_or_add(zone_path, {}).get_or_add(node_path, {})
+	if not props.has(property):
+		props[property] = {"base": base, "value": base, "default": default}
+
+
+## Aktuellen Wert setzen (Basiswert vorher mit note_property_base merken;
+## fehlt er, gilt value als Basis und Standard).
+func set_property(zone_path: String, node_path: String, property: String, value: Variant) -> void:
+	note_property_base(zone_path, node_path, property, value, value)
+	_properties[zone_path][node_path][property]["value"] = value
+	changed.emit()
+
+
+## Aktueller Wert einer berührten Eigenschaft oder null.
+func get_property(zone_path: String, node_path: String, property: String) -> Variant:
+	var entry: Dictionary = _properties.get(zone_path, {}).get(node_path, {}).get(property, {})
+	return entry.get("value")
+
+
+## Geänderte Eigenschaften eines Gebiets, nach Knotenpfad sortiert:
+## [{"node_path", "property", "base", "value", "default"}, …] (ohne gesetzte
+## und gelöschte Knoten).
+func get_property_changes(zone_path: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var nodes: Dictionary = _properties.get(zone_path, {})
+	var paths: Array = nodes.keys()
+	paths.sort()
+	for node_path: String in paths:
+		if _is_added_or_removed(zone_path, node_path):
+			continue
+		var props: Dictionary = nodes[node_path]
+		var names: Array = props.keys()
+		names.sort()
+		for property: String in names:
+			var entry: Dictionary = props[property]
+			if not property_values_equal(entry["base"], entry["value"]):
+				result.append({"node_path": node_path, "property": property, "base": entry["base"],
+						"value": entry["value"], "default": entry["default"]})
+	return result
+
+
+# --- Tabellenzeilen (#107) ----------------------------------------------------------
+
+## Basis einer Zeile merken (alle Zellen als Text), falls sie zum ersten Mal
+## berührt wird (sonst ohne Wirkung).
+func note_row_base(table: String, key: String, cells: Dictionary) -> void:
+	var rows: Dictionary = _rows.get_or_add(table, {})
+	if not rows.has(key):
+		rows[key] = {"base": cells.duplicate(), "value": cells.duplicate()}
+
+
+## Aktuelle Zellen einer Zeile setzen (Basis vorher mit note_row_base
+## merken). Fehlende Spalten bleiben, wie sie sind.
+func set_row(table: String, key: String, cells: Dictionary) -> void:
+	note_row_base(table, key, cells)
+	var value: Dictionary = _rows[table][key]["value"]
+	for column: String in cells:
+		value[column] = str(cells[column])
+	changed.emit()
+
+
+## Aktuelle Zellen einer berührten Zeile oder {} (nie berührt).
+func get_row(table: String, key: String) -> Dictionary:
+	return (_rows.get(table, {}).get(key, {}).get("value", {}) as Dictionary).duplicate()
+
+
+## Basis einer berührten Zeile oder {}.
+func get_row_base(table: String, key: String) -> Dictionary:
+	return (_rows.get(table, {}).get(key, {}).get("base", {}) as Dictionary).duplicate()
+
+
+func is_row_dirty(table: String, key: String) -> bool:
+	var entry: Dictionary = _rows.get(table, {}).get(key, {})
+	if entry.is_empty():
+		return false
+	for column: String in entry["value"]:
+		if str(entry["value"][column]) != str(entry["base"].get(column, "")):
+			return true
 	return false
+
+
+func is_table_dirty(table: String) -> bool:
+	for key: String in _rows.get(table, {}):
+		if is_row_dirty(table, key):
+			return true
+	return false
+
+
+## Tabellen mit ungespeicherten Zeilen (sortiert).
+func get_dirty_tables() -> PackedStringArray:
+	var result := PackedStringArray()
+	for table: String in _rows:
+		if is_table_dirty(table):
+			result.append(table)
+	result.sort()
+	return result
+
+
+## Geänderte Zeilen einer Tabelle für TableSaver, nach Schlüssel sortiert:
+## [{"key", "base": {Spalte: Text}, "value": {Spalte: Text}}, …], nur die
+## geänderten Spalten.
+func get_table_changes(table: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var rows: Dictionary = _rows.get(table, {})
+	var keys: Array = rows.keys()
+	keys.sort()
+	for key: String in keys:
+		var entry: Dictionary = rows[key]
+		var base := {}
+		var value := {}
+		for column: String in entry["value"]:
+			var now := str(entry["value"][column])
+			var before := str(entry["base"].get(column, ""))
+			if now != before:
+				base[column] = before
+				value[column] = now
+		if not value.is_empty():
+			result.append({"key": key, "base": base, "value": value})
+	return result
+
+
+## Anzahl ungespeicherter Zeilen über alle Tabellen.
+func dirty_row_count() -> int:
+	var count := 0
+	for table: String in _rows:
+		count += get_table_changes(table).size()
+	return count
+
+
+## Nach dem Speichern einer Tabelle: der aktuelle Stand wird zur Basis.
+func mark_table_saved(table: String) -> void:
+	for key: String in _rows.get(table, {}):
+		var entry: Dictionary = _rows[table][key]
+		entry["base"] = (entry["value"] as Dictionary).duplicate()
+	changed.emit()
 
 
 # --- Setzen und Löschen (#106) ------------------------------------------------------
@@ -175,7 +340,7 @@ func _is_added_or_removed(zone_path: String, node_path: String) -> bool:
 ## Gebiets-Szenen mit ungespeicherten Änderungen (sortiert).
 func get_dirty_zones() -> PackedStringArray:
 	var result: PackedStringArray = []
-	for zones: Dictionary in [_zones, _added, _removed]:
+	for zones: Dictionary in [_zones, _added, _removed, _properties]:
 		for zone_path: String in zones:
 			if not result.has(zone_path) and is_zone_dirty(zone_path):
 				result.append(zone_path)
@@ -183,15 +348,26 @@ func get_dirty_zones() -> PackedStringArray:
 	return result
 
 
+## Seit #107 auch ungespeicherte Tabellenzeilen.
 func has_dirty() -> bool:
-	return not get_dirty_zones().is_empty()
+	return not get_dirty_zones().is_empty() or not get_dirty_tables().is_empty()
 
 
-## Anzahl der geänderten, gesetzten und gelöschten Knoten über alle Gebiete.
+## Anzahl der geänderten, gesetzten und gelöschten Knoten über alle Gebiete
+## (ein Knoten mit neuer Stelle und neuem Radius zählt einmal, #107).
 func dirty_node_count() -> int:
 	var count := 0
-	for zone_path: String in _zones:
-		count += get_changes(zone_path).size()
+	var zone_paths: Dictionary = {}
+	for zones: Dictionary in [_zones, _properties]:
+		for zone_path: String in zones:
+			zone_paths[zone_path] = true
+	for zone_path: String in zone_paths:
+		var nodes: Dictionary = {}
+		for change in get_changes(zone_path):
+			nodes[change["node_path"]] = true
+		for change in get_property_changes(zone_path):
+			nodes[change["node_path"]] = true
+		count += nodes.size()
 	for zone_path: String in _added:
 		count += (_added[zone_path] as Dictionary).size()
 	for zone_path: String in _removed:
@@ -226,6 +402,10 @@ func mark_saved(zone_path: String) -> void:
 	_removed.erase(zone_path)
 	for node_path: String in nodes:
 		nodes[node_path]["base"] = nodes[node_path]["value"].duplicate()
+	var props: Dictionary = _properties.get(zone_path, {})
+	for node_path: String in props:
+		for property: String in props[node_path]:
+			props[node_path][property]["base"] = props[node_path][property]["value"]
 	changed.emit()
 
 
@@ -234,4 +414,6 @@ func clear() -> void:
 	_zones.clear()
 	_added.clear()
 	_removed.clear()
+	_properties.clear()
+	_rows.clear()
 	changed.emit()
