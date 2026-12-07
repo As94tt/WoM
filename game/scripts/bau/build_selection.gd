@@ -8,8 +8,8 @@ extends RefCounted
 ## COLLECTIONS hängen. Damit fallen Teile von Unterszenen (z. B. die Krone des
 ## großen Baums) und zur Laufzeit erzeugte Knoten (Lehrer-Pfähle der
 ## ClassTrainers-Reihe, Spawn-Anzeigen, Gegner, NPCs, Spielfiguren) heraus;
-## Enemies/Dummies (Training), Hills, Bounds, Wege und Gelände sind keine
-## Sammelknoten dieser Liste.
+## Dummies (Training), Hills, Bounds, Wege und Gelände sind keine
+## Sammelknoten dieser Liste; Enemies (Spawnbereiche) ist es seit #107.
 ##
 ## Angeklickt wird per Strahl gegen die Hüllbox der sichtbaren Meshes eines
 ## Knotens (ohne Spawn-Fläche „Area“, Glitzern und Beschriftung), keine
@@ -23,8 +23,10 @@ extends RefCounted
 ## snap_to_ground, GatherNode) setzen sie nach einer Bewegung neu.
 
 ## Sammelknoten, deren direkte Kinder auswählbar sind.
-## Props (#106): neue Objekte aus dem Asset-Katalog.
-const COLLECTIONS: Array[StringName] = [&"Buildings", &"Placeholders", &"Gather", &"Points", &"Npcs", &"Props"]
+## Props (#106): neue Objekte aus dem Asset-Katalog. Enemies (#107):
+## Spawnbereiche (EnemySpawnArea), bisher nur im Trainingsgelände.
+const COLLECTIONS: Array[StringName] = [&"Buildings", &"Placeholders", &"Gather", &"Points", &"Npcs", &"Props",
+		&"Enemies"]
 ## Sammelknoten, deren Szenen-Instanzen gelöscht und kopiert werden dürfen
 ## (#106); Spawns, Punkte, NPC-Punkte und Sammelobjekte gehören W3 bis W6.
 const DELETABLE_COLLECTIONS: Array[StringName] = [&"Buildings", &"Props"]
@@ -200,14 +202,67 @@ static func marker_position(node: Node3D) -> Vector3:
 
 
 ## Klickbereich in Weltkoordinaten: Hüllbox der Meshes bzw. Würfel um die
-## Markierung.
+## Markierung; bei Spawnbereichen mit Radius (#107) zusätzlich die flache
+## Kreisfläche (als Box; pick prüft den Kreis genau).
 static func pick_box(node: Node3D, settings: BuildEditSettings) -> AABB:
 	var local := local_visual_aabb(node)
 	if local.size != Vector3.ZERO:
 		return node.global_transform * local
+	var box := marker_box(node, settings)
+	if has_radius_handle(node):
+		var r := (node as EnemySpawnArea).radius
+		var c := marker_position(node)
+		box = box.merge(AABB(c - Vector3(r, 0.0, r), Vector3(r * 2.0, settings.marker_size, r * 2.0)))
+	return box
+
+
+## Würfel um die Markierung eines unsichtbaren Punkts (Weltkoordinaten).
+static func marker_box(node: Node3D, settings: BuildEditSettings) -> AABB:
 	var size := maxf(settings.marker_size * 2.0, settings.marker_arrow_length * 2.0)
 	var center := marker_position(node) + Vector3.UP * settings.marker_size * 0.5
 	return AABB(center - Vector3.ONE * size * 0.5, Vector3.ONE * size)
+
+
+## Wo der Strahl den Klickbereich von node trifft oder null. Spawnbereiche
+## (#107): Markierung oder Kreisfläche (nicht die Ecken der Box).
+static func pick_hit(node: Node3D, from: Vector3, dir: Vector3, settings: BuildEditSettings) -> Variant:
+	if not has_radius_handle(node) or has_visual(node):
+		return pick_box(node, settings).intersects_ray(from, dir)
+	var hit: Variant = marker_box(node, settings).intersects_ray(from, dir)
+	var c := marker_position(node)
+	var disc: Variant = Plane(Vector3.UP, c.y + settings.marker_size * 0.5).intersects_ray(from, dir)
+	if disc != null and Vector2(disc.x - c.x, disc.z - c.z).length() <= (node as EnemySpawnArea).radius:
+		if hit == null or from.distance_to(disc) < from.distance_to(hit):
+			hit = disc
+	return hit
+
+
+# --- Spawnbereiche (#107) ------------------------------------------------------------
+
+## Spawnbereich mit Kreis (Radius > 0, keine festen Punkte): hat einen
+## Radius-Griff und ein Radius-Feld im Panel.
+static func has_radius_handle(node: Node) -> bool:
+	return node is EnemySpawnArea and not (node as EnemySpawnArea).uses_fixed_points()
+
+
+## Griff am Kreisrand (Welt, Richtung +X), auf Höhe der Markierung.
+static func radius_handle_position(area: EnemySpawnArea) -> Vector3:
+	return marker_position(area) + Vector3(area.radius, 0.0, 0.0)
+
+
+## Klickbereich des Griffs (Weltkoordinaten), etwas größer als der Würfel.
+static func radius_handle_box(area: EnemySpawnArea, settings: BuildEditSettings) -> AABB:
+	var size := settings.radius_handle_size * 1.5
+	var center := radius_handle_position(area) + Vector3.UP * settings.radius_handle_size * 0.5
+	return AABB(center - Vector3.ONE * size * 0.5, Vector3.ONE * size)
+
+
+## Radius für einen Welt-Punkt (Abstand zum Mittelpunkt), auf radius_step
+## gerastet und auf radius_min … radius_max begrenzt.
+static func radius_at(area: EnemySpawnArea, world_xz: Vector2, settings: BuildEditSettings) -> float:
+	var c := area.global_position
+	var r := snappedf(Vector2(c.x, c.z).distance_to(world_xz), settings.radius_step)
+	return clampf(r, settings.radius_min, settings.radius_max)
 
 
 ## Nächster anklickbarer Knoten auf dem Strahl (from, dir) oder null.
@@ -218,7 +273,7 @@ static func pick(nodes: Array, from: Vector3, dir: Vector3, settings: BuildEditS
 		if not is_instance_valid(node) or not is_pickable(node):
 			continue
 		var box := pick_box(node, settings)
-		var hit: Variant = box.intersects_ray(from, dir)
+		var hit: Variant = pick_hit(node, from, dir, settings)
 		if hit == null:
 			continue
 		var distance := from.distance_to(hit)
@@ -251,6 +306,11 @@ static func describe(node: Node3D) -> PackedStringArray:
 		"X %s · Z %s · Drehung %s°" % [StatFormat.number(float(value["x"]), 2), StatFormat.number(float(value["z"]), 2),
 				roundi(rad_to_deg(float(value["yaw"])))],
 	]
+	if node is EnemySpawnArea:
+		var area := node as EnemySpawnArea
+		var shape := "Radius %s m" % StatFormat.number(area.radius, 1) if has_radius_handle(area) \
+				else "feste Punkte (%d)" % maxi(1, area.get_fixed_points().size())
+		lines.append("Spawner: %s · %s" % [area.spawn_group, shape])
 	if needs_restart_hint(node):
 		lines.append(RESTART_HINT)
 	return lines

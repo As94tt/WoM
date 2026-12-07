@@ -7840,6 +7840,10 @@ func _run_build_tour() -> void:
 	if not await _build_catalog_shots(mode):
 		get_tree().quit(1)
 		return
+	# 19.–22. Spawner im Trainingsgelände bearbeiten und speichern (#107).
+	if not await _build_spawner_shots(mode):
+		get_tree().quit(1)
+		return
 	# 8. F12: zurück im Spiel, Spielerkamera, Figur unverändert.
 	Input.parse_input_event(f12)
 	await _bar_alive(players, 0.8)
@@ -8020,6 +8024,9 @@ func _build_save_shots(mode: BuildMode) -> bool:
 	await _wait(0.4)
 	_build_edit_log("Tour veraltete Datei", mode)
 	await _shot(_build_name("11_veraltete_datei"))
+	# Seit #107 speichert der Bau-Modus alles oder nichts: die abgelehnte
+	# Änderung zurücknehmen, damit die folgenden Schritte speichern können.
+	mode.undo()
 	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
 	return true
 
@@ -8114,6 +8121,109 @@ func _build_catalog_shots(mode: BuildMode) -> bool:
 	await _shot(_build_name("18_gespeichert_objekte"))
 	mode.select_tool(&"auswahl")
 	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	return true
+
+
+## Prüfsummen der echten Tabellen (vorher/nachher vergleichen).
+func _build_table_hashes() -> Dictionary:
+	var result := {}
+	for f in DirAccess.get_files_at("res://data/tables"):
+		result[f] = FileAccess.get_md5("res://data/tables".path_join(f))
+	return result
+
+
+## Stand des Spawner-Panels im Log („Probe:“).
+func _build_spawner_log(label: String, mode: BuildMode) -> void:
+	var panel := mode.get_spawner_editor().get_panel()
+	var area := mode.get_spawner_editor().get_area()
+	print("Probe: %s – Panel sichtbar %s, Bereich %s, Radius %s, Kreise %d, Griff %s, ungültig %d, Prüfung „%s“, Speichern aktiv %s, Ungespeichert „%s“" % [
+			label, panel.visible, BuildSelection.node_path_of(area) if area != null else "–",
+			area.radius if area != null else 0.0, mode.get_overlay().get_spawn_ring_count(),
+			mode.get_overlay().is_radius_handle_visible(), mode.get_input_errors(),
+			panel.get_check_text(), not mode.get_save_button().disabled,
+			mode.unsaved_text() if mode.changes.has_dirty() else "nichts"])
+
+
+## Bildschirmfotos zu #107 im Trainingsgelände: Spawnkreise, ausgewählter
+## Spawner mit Panel (Radius und Werte geändert), ungültige Eingabe rot,
+## nach dem Speichern. Szene und spawngruppen.csv werden nur als Kopien
+## unter user://bau_tour/ geschrieben, die Daten nicht neu geladen. false
+## bei Fehler.
+func _build_spawner_shots(mode: BuildMode) -> bool:
+	var zone_hashes := _build_zone_hashes()
+	var table_hashes := _build_table_hashes()
+	var training: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Trainingsgelaende":
+			training = zone
+	if training == null or not training.has_node(^"Enemies/Woelfe"):
+		push_error("UiScreenshots: Trainingsgelände oder Spawnbereich Woelfe fehlen")
+		return false
+	var table_copy := BUILD_TOUR_DIR.path_join("data/tables/spawngruppen.csv")
+	DirAccess.make_dir_recursive_absolute(table_copy.get_base_dir())
+	var f := FileAccess.open(table_copy, FileAccess.WRITE)
+	f.store_buffer(FileAccess.get_file_as_bytes("res://data/tables/spawngruppen.csv"))
+	f.close()
+	mode.table_saver.path_resolver = func(_file: String) -> String: return table_copy
+	mode.table_saver.backup_dir = BUILD_TOUR_DIR.path_join("sicherung")
+	mode.table_saver.check_dir = BUILD_TOUR_DIR.path_join("pruefung")
+	mode.table_saver.reload_after_save = false
+	mode.select_tool(&"auswahl")
+	mode.clear_selection()
+	var woelfe := training.get_node(^"Enemies/Woelfe") as EnemySpawnArea
+	var banditen := training.get_node(^"Enemies/Banditen") as EnemySpawnArea
+	# 19. Spawnkreise von oben: Wölfe, Banditen, Schützen, Hexer, Grizzly, Hauptmann.
+	var middle := (woelfe.global_position + banditen.global_position) * 0.5
+	_build_look(mode, middle, Vector3(-10, 34, 26))
+	await _wait(0.5)
+	_build_spawner_log("Tour Spawnkreise", mode)
+	await _shot(_build_name("19_spawnkreise"))
+	# 20. Wölfe ausgewählt, Radius über den Griff auf 8 m, Respawn 120 s,
+	# ein zweiter Gegnertyp: Panel mit den Werten.
+	var camera := mode.get_camera()
+	_build_look(mode, woelfe.global_position, Vector3(-4, 22, 18))
+	await _wait(0.3)
+	var tool := mode.get_active_tool() as BuildSelectTool
+	var at_center := camera.unproject_position(BuildSelection.marker_position(woelfe) + Vector3(0, 0.3, 0))
+	tool.press(at_center)
+	tool.release(at_center)
+	var at_handle := camera.unproject_position(BuildSelection.radius_handle_position(woelfe))
+	var at_target := camera.unproject_position(woelfe.global_position + Vector3(8.1, 0, 0))
+	tool.press(at_handle)
+	tool.drag_to(at_target)
+	tool.release(at_target)
+	var panel := mode.get_spawner_editor().get_panel()
+	(panel.get_field("respawn_s") as TableTextField).enter_text("120")
+	(panel.get_field("gegner") as TablePairsField).add_pair()
+	await _wait(0.5)
+	_build_spawner_log("Tour Spawner ausgewählt", mode)
+	await _shot(_build_name("20_spawner_panel"))
+	# 21. Ungültige Eingabe: Stufe min „drei“ – rot, nicht übernommen,
+	# Speichern gesperrt.
+	(panel.get_field("stufe_min") as TableTextField).enter_text("drei")
+	await _wait(0.4)
+	_build_spawner_log("Tour ungültige Eingabe", mode)
+	await _shot(_build_name("21_ungueltige_eingabe"))
+	# 22. Behoben (Stufe min 2) und gespeichert: Ergebnis im Infofeld.
+	(panel.get_field("stufe_min") as TableTextField).enter_text("2")
+	var report := mode.save()
+	print("Probe: Spawner gespeichert %s, Zeilen %s" % [report["ok"], report["lines"]])
+	var row := ""
+	for line in FileAccess.get_file_as_string(table_copy).split("\n"):
+		if line.begins_with("training_woelfe;"):
+			row = line
+	var scene_copy: String = mode.saver.path_resolver.call(training.scene_file_path)
+	var scene_text := FileAccess.get_file_as_string(scene_copy)
+	print("Probe: Kopie spawngruppen.csv: „%s“, Kopie training.tscn mit radius = 8.0 %s" % [row,
+			scene_text.contains("radius = 8.0")])
+	await _wait(0.4)
+	_build_spawner_log("Tour Spawner gespeichert", mode)
+	await _shot(_build_name("22_nach_speichern"))
+	# Eine ungespeicherte Änderung für die Rückfrage beim Beenden (12).
+	(panel.get_field("respawn_s") as TableTextField).enter_text("150")
+	mode.clear_selection()
+	print("Probe: echte Gebiets-Szenen unverändert %s, echte Tabellen unverändert %s" % [
+			_build_zone_hashes() == zone_hashes, _build_table_hashes() == table_hashes])
 	return true
 
 

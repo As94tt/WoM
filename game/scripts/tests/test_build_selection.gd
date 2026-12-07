@@ -125,7 +125,8 @@ func test_auswaehlbar_nur_knoten_der_gebietsszene() -> void:
 	check(BuildSelection.is_selectable(teleport), "Points: auswählbar")
 	check(BuildSelection.is_selectable(npc), "Npcs (NPC-Punkte): auswählbar")
 	check(not BuildSelection.is_selectable(hill), "Hills: nicht auswählbar")
-	check(not BuildSelection.is_selectable(enemy), "Enemies (Training): nicht auswählbar")
+	# Seit #107: Spawnbereiche unter Enemies sind auswählbar.
+	check(BuildSelection.is_selectable(enemy), "Enemies (Spawnbereiche, #107): auswählbar")
 	check(not BuildSelection.is_selectable(_zone.get_node(^"Bounds")), "Bounds: nicht auswählbar")
 	check(not BuildSelection.is_selectable(_zone.get_node(^"Buildings")), "Sammelknoten selbst: nicht auswählbar")
 	check(not BuildSelection.is_selectable(house.get_node(^"Mesh")), "Teil einer Unterszene: nicht auswählbar")
@@ -152,8 +153,8 @@ func test_auswaehlbar_nur_knoten_der_gebietsszene() -> void:
 	check(not BuildSelection.is_selectable(unit), "Knoten außerhalb eines Gebiets: nicht auswählbar")
 	unit.free()
 	var all := BuildSelection.collect(tree)
-	check_equal(all.size(), 6, "collect findet die sechs auswählbaren Knoten")
-	check(not all.has(runtime) and not all.has(hill) and not all.has(enemy), "collect ohne Laufzeit-, Hügel-, Gegnerknoten")
+	check_equal(all.size(), 7, "collect findet die sieben auswählbaren Knoten")
+	check(not all.has(runtime) and not all.has(hill) and all.has(enemy), "collect ohne Laufzeit- und Hügelknoten")
 	check_equal(BuildSelection.zone_path_of(post), ZONE_PATH, "Schlüssel: Gebiets-Szene")
 	check_equal(BuildSelection.node_path_of(post), "Placeholders/Spawn", "Schlüssel: Pfad relativ zur Gebietswurzel")
 	# Im Entwickler-Panel ausgeblendete Platzhalter sind nicht anklickbar.

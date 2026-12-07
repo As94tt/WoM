@@ -7,7 +7,10 @@ extends Node3D
 ##   Knotennamen als Beschriftung.
 ## Alles liegt auf der Entwicklungs-Sichtebene 2 (WorldZone.DEV_RENDER_LAYER),
 ## - seit #106 die Hüllbox-Vorschau beim Setzen aus dem Katalog (Umriss, keine
-##   halbtransparente Kopie des Modells).
+##   halbtransparente Kopie des Modells),
+## - seit #107 die Kreise der Spawnbereiche (Linie am Boden mit dem Radius,
+##   bei festen Punkten ein kleiner Kreis je Punkt; der ausgewählte heller)
+##   und am ausgewählten Kreis der Radius-Griff (Würfel am Rand in +X).
 ## folgt den Knoten jedes Bild (auch nach Verschieben, Drehen, Rückgängig)
 ## und hängt nie an den Knoten der Gebiets-Szene selbst. Farben und Größen aus
 ## BuildEditSettings (Daten), keine UI-Farben.
@@ -26,6 +29,12 @@ var _placement: MeshInstance3D = null
 var _placement_material: StandardMaterial3D = null
 ## Markierung → Knoten
 var _markers: Dictionary[Node3D, Node3D] = {}
+## Spawnbereich → Kreise (#107)
+var _rings: Dictionary = {}
+var _ring_mesh: ArrayMesh = null
+var _ring_material: StandardMaterial3D = null
+var _ring_selected_material: StandardMaterial3D = null
+var _handle: MeshInstance3D = null
 
 
 func _init() -> void:
@@ -58,6 +67,104 @@ func _ready() -> void:
 	_placement.material_override = _placement_material
 	_placement.visible = false
 	add_child(_placement)
+	# Kreise der Spawnbereiche und Radius-Griff (#107).
+	_ring_mesh = _circle_lines_mesh()
+	_ring_material = _line_material(settings.spawn_ring_color)
+	_ring_selected_material = _line_material(settings.spawn_ring_selected_color)
+	_handle = MeshInstance3D.new()
+	_handle.name = "RadiusHandle"
+	var cube := BoxMesh.new()
+	cube.size = Vector3.ONE * settings.radius_handle_size
+	_handle.mesh = cube
+	_handle.layers = _dev_layer()
+	_handle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_handle.material_override = _line_material(settings.spawn_ring_selected_color)
+	_handle.visible = false
+	add_child(_handle)
+
+
+# --- Spawnbereiche (#107) ------------------------------------------------------------
+
+## Kreise für alle Spawnbereiche unter nodes anlegen.
+func show_spawn_areas(nodes: Array[Node3D]) -> void:
+	clear_spawn_areas()
+	for node in nodes:
+		if not is_instance_valid(node) or not node is EnemySpawnArea:
+			continue
+		var area := node as EnemySpawnArea
+		var count := 1 if BuildSelection.has_radius_handle(area) else maxi(1, area.get_fixed_points().size())
+		var rings: Array = []
+		for i in count:
+			var ring := MeshInstance3D.new()
+			ring.name = "Ring_%s_%d" % [area.name, i]
+			ring.mesh = _ring_mesh
+			ring.layers = _dev_layer()
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ring.material_override = _ring_material
+			add_child(ring)
+			rings.append(ring)
+		_rings[area] = rings
+	_update_rings()
+
+
+func clear_spawn_areas() -> void:
+	for area: Variant in _rings:
+		for ring: Variant in _rings[area]:
+			if is_instance_valid(ring):
+				ring.queue_free()
+	_rings.clear()
+	if _handle != null:
+		_handle.visible = false
+
+
+## Anzahl der Spawnbereiche mit Kreis (für Tests und die Tour).
+func get_spawn_ring_count() -> int:
+	return _rings.size()
+
+
+## Kreise eines Spawnbereichs (MeshInstance3D) oder [].
+func get_rings_for(area: Object) -> Array:
+	return _rings.get(area, [])
+
+
+func is_radius_handle_visible() -> bool:
+	return _handle != null and _handle.visible
+
+
+func get_radius_handle_position() -> Vector3:
+	return _handle.global_position if _handle != null else Vector3.ZERO
+
+
+func _update_rings() -> void:
+	if _handle == null:
+		return
+	var handle_area: EnemySpawnArea = null
+	for node: Variant in _rings:
+		var rings: Array = _rings[node]
+		var alive := is_instance_valid(node) and (node as Node).is_inside_tree()
+		var area: EnemySpawnArea = node if alive else null
+		var selected := alive and area == _selected
+		for i in rings.size():
+			var ring := rings[i] as MeshInstance3D
+			ring.visible = alive and area.is_visible_in_tree()
+			if not ring.visible:
+				continue
+			ring.material_override = _ring_selected_material if selected else _ring_material
+			var center := BuildSelection.marker_position(area)
+			var r := settings.spawn_point_ring_radius
+			if BuildSelection.has_radius_handle(area):
+				r = maxf(area.radius, 0.01)
+			else:
+				var points := area.get_fixed_points()
+				if i < points.size():
+					center = BuildSelection.marker_position(points[i])
+			ring.global_transform = Transform3D(Basis.from_scale(Vector3(r, 1.0, r)), center + Vector3.UP * 0.1)
+		if selected and BuildSelection.has_radius_handle(area):
+			handle_area = area
+	_handle.visible = handle_area != null
+	if handle_area != null:
+		_handle.global_position = BuildSelection.radius_handle_position(handle_area) \
+				+ Vector3.UP * settings.radius_handle_size * 0.5
 
 
 ## Hüllbox-Vorschau beim Setzen (#106): local_box in den Koordinaten des
@@ -92,6 +199,7 @@ func set_selected(node: Node3D) -> void:
 	if node != null:
 		_selected_box = BuildSelection.local_visual_aabb(node)
 	_update_highlight()
+	_update_rings()
 
 
 ## Markierungen für alle Knoten ohne sichtbares Mesh anlegen.
@@ -131,6 +239,7 @@ func is_highlight_visible() -> bool:
 func _process(_delta: float) -> void:
 	_update_highlight()
 	_update_markers()
+	_update_rings()
 
 
 func _update_highlight() -> void:
@@ -146,8 +255,9 @@ func _update_highlight() -> void:
 	var box := _selected_box
 	var frame := _selected.global_transform
 	if box.size == Vector3.ZERO:
-		# Unsichtbarer Punkt: Umriss um seine Markierung.
-		var marker_box := BuildSelection.pick_box(_selected, settings)
+		# Unsichtbarer Punkt: Umriss um seine Markierung (bei Spawnbereichen
+		# nicht um die ganze Kreisfläche, #107).
+		var marker_box := BuildSelection.marker_box(_selected, settings)
 		box = AABB(Vector3.ZERO - marker_box.size * 0.5, marker_box.size)
 		frame = Transform3D(Basis(Vector3.UP, BuildSelection.yaw_of(frame.basis)), marker_box.get_center())
 	var size := box.size + Vector3.ONE * settings.highlight_margin * 2.0
@@ -210,6 +320,32 @@ func _mesh_instance(mesh: Mesh, material: Material, at: Vector3) -> MeshInstance
 
 func _dev_layer() -> int:
 	return 1 << (WorldZone.DEV_RENDER_LAYER - 1)
+
+
+## Unbeleuchtete Linienfarbe, auch durch Gelände sichtbar (#107).
+func _line_material(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.no_depth_test = true
+	material.albedo_color = color
+	return material
+
+
+## Kreis mit Radius 1 in der XZ-Ebene aus 64 Linienstücken (#107).
+static func _circle_lines_mesh() -> ArrayMesh:
+	const SEGMENTS := 64
+	var points: PackedVector3Array = []
+	for i in SEGMENTS:
+		var a := TAU * i / SEGMENTS
+		var b := TAU * (i + 1) / SEGMENTS
+		points.append(Vector3(cos(a), 0.0, sin(a)))
+		points.append(Vector3(cos(b), 0.0, sin(b)))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	return mesh
 
 
 ## Die zwölf Kanten eines Würfels der Kantenlänge 1 um den Ursprung.

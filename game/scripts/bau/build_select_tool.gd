@@ -18,6 +18,9 @@ extends BuildTool
 ##   rotate_step_deg nach rechts bzw. links.
 ## - Esc bricht zuerst ein Ziehen ab (Objekt springt zurück), dann hebt es die
 ##   Auswahl auf (handle_cancel); erst danach beendet BuildMode den Modus.
+## - Seit #107: Am ausgewählten Spawnbereich mit Kreis sitzt am Rand ein
+##   Griff; Ziehen am Griff ändert den Radius (in radius_step-Schritten, nur
+##   Vorschau), Loslassen legt einen Schritt im Verlauf an, Esc bricht ab.
 
 const ACTION_NUDGE_FORWARD := &"build_nudge_forward"
 const ACTION_NUDGE_BACK := &"build_nudge_back"
@@ -34,6 +37,9 @@ var _drag_start_value := {}
 ## Griffpunkt in Welt-XZ und Höhe der Zieh-Ebene.
 var _grab_offset := Vector2.ZERO
 var _grab_height := 0.0
+## Ziehen am Radius-Griff (#107).
+var _radius_area: EnemySpawnArea = null
+var _radius_start := 0.0
 
 
 func _init() -> void:
@@ -48,6 +54,11 @@ func deactivate() -> void:
 
 func is_dragging() -> bool:
 	return _dragging
+
+
+## Wird gerade am Radius-Griff gezogen (#107)?
+func is_dragging_radius() -> bool:
+	return _radius_area != null
 
 
 func get_info_text() -> String:
@@ -92,6 +103,10 @@ func handle_input(event: InputEvent) -> bool:
 ## Esc: Ziehen abbrechen, sonst Auswahl aufheben; false = nichts zu tun
 ## (dann beendet Esc den Bau-Modus).
 func handle_cancel() -> bool:
+	if _radius_area != null:
+		cancel_drag()
+		_pressed = false
+		return true
 	if _dragging or _pressed:
 		var was_dragging := _dragging
 		cancel_drag()
@@ -108,6 +123,15 @@ func handle_cancel() -> bool:
 ## aufheben) und Ziehen vorbereiten.
 func press(screen_position: Vector2) -> void:
 	cancel_drag()
+	# Griff am Kreis des ausgewählten Spawnbereichs (#107) geht vor.
+	var selected := build_mode.get_selected()
+	if BuildSelection.has_radius_handle(selected) and build_mode.ray_hits_box(screen_position,
+			BuildSelection.radius_handle_box(selected, build_mode.settings)):
+		_radius_area = selected
+		_radius_start = _radius_area.radius
+		_pressed = true
+		_press_position = screen_position
+		return
 	var node := build_mode.pick_at(screen_position)
 	build_mode.select_node(node)
 	_pressed = node != null
@@ -126,6 +150,9 @@ func press(screen_position: Vector2) -> void:
 ## Maus bewegt bei gedrückter Taste: ab der Schwelle ziehen (Vorschau ohne
 ## Verlaufseintrag).
 func drag_to(screen_position: Vector2) -> void:
+	if _radius_area != null:
+		_drag_radius(screen_position)
+		return
 	if not _pressed or not is_instance_valid(_drag_node):
 		return
 	if not _dragging:
@@ -142,6 +169,15 @@ func drag_to(screen_position: Vector2) -> void:
 ## Taste losgelassen: ein Ziehen wird ein Schritt im Verlauf; ein Klick
 ## (unter der Schwelle) bleibt nur die Auswahl.
 func release(screen_position: Vector2) -> void:
+	if _radius_area != null:
+		if is_instance_valid(_radius_area):
+			if _dragging:
+				_drag_radius(screen_position)
+			build_mode.commit_property(_radius_area, "radius", _radius_start, _radius_area.radius)
+		_radius_area = null
+		_pressed = false
+		_dragging = false
+		return
 	if _dragging and is_instance_valid(_drag_node):
 		drag_to(screen_position)
 		build_mode.commit_value(_drag_node, _drag_start_value, BuildSelection.get_value(_drag_node))
@@ -152,11 +188,30 @@ func release(screen_position: Vector2) -> void:
 
 ## Ziehen abbrechen: Objekt springt an den Ausgangspunkt zurück.
 func cancel_drag() -> void:
+	if _radius_area != null and is_instance_valid(_radius_area):
+		build_mode.preview_property(_radius_area, "radius", _radius_start)
+	_radius_area = null
 	if _dragging and is_instance_valid(_drag_node):
 		build_mode.preview_value(_drag_node, _drag_start_value)
 	_dragging = false
 	_pressed = false
 	_drag_node = null
+
+
+## Radius-Griff gezogen: Abstand des Mauspunkts (auf Griffhöhe) zum
+## Mittelpunkt, gerastet (nur Vorschau).
+func _drag_radius(screen_position: Vector2) -> void:
+	if not is_instance_valid(_radius_area):
+		return
+	if not _dragging:
+		if screen_position.distance_to(_press_position) < build_mode.settings.drag_threshold_px:
+			return
+		_dragging = true
+	var hit: Variant = build_mode.ray_on_plane(screen_position, BuildSelection.radius_handle_position(_radius_area).y)
+	if hit == null:
+		return
+	build_mode.preview_property(_radius_area, "radius",
+			BuildSelection.radius_at(_radius_area, Vector2(hit.x, hit.z), build_mode.settings))
 
 
 ## Pfeiltaste → Richtung relativ zur Kamera: x rechts, y vorwärts.

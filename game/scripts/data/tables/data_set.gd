@@ -53,12 +53,15 @@ var _column_values: Dictionary[String, Dictionary] = {}
 var _rejected: Dictionary[String, Array] = {}
 
 
-## Lädt und prüft alle Tabellen.
-static func load_all(schema_dir: String, table_dir: String) -> DataSet:
+## Lädt und prüft alle Tabellen. overrides (#107): Tabelle → Ersatzdatei,
+## z. B. {"spawngruppen": "user://bau_pruefung/spawngruppen.csv"}; so prüft
+## der Tabellen-Schreiber (TableSaver) eine neue Fassung samt aller Verweise
+## und Prüfungen, bevor er sie schreibt.
+static func load_all(schema_dir: String, table_dir: String, overrides: Dictionary = {}) -> DataSet:
 	var data_set := DataSet.new()
 	data_set._load_schemas(schema_dir)
 	for table in data_set._sorted_tables():
-		var reader := TableReader.read(data_set.schemas[table], table_dir)
+		var reader := TableReader.read(data_set.schemas[table], table_dir, str(overrides.get(table, "")))
 		data_set.tables[table] = reader.rows
 		data_set._rejected[table] = reader.rejected_rows
 		data_set.errors.append_array(reader.errors)

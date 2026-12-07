@@ -517,6 +517,18 @@ texture_margin_right = 7.0
 texture_margin_bottom = 7.0
 draw_center = false
 
+[sub_resource type="StyleBoxTexture" id="SBT_input_invalid"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+texture = ExtResource("t_frames_input_field_normal")
+texture_margin_left = 7.0
+texture_margin_top = 7.0
+texture_margin_right = 7.0
+texture_margin_bottom = 7.0
+modulate_color = Color(0.95, 0.35, 0.3, 1)
+
 [sub_resource type="StyleBoxTexture" id="SBT_scroll_track"]
 content_margin_left = 4.0
 content_margin_top = 4.0
@@ -1319,6 +1331,8 @@ HintText/colors/font_color = Color(0.65, 0.65, 0.65, 1)
 HintText/font_sizes/font_size = 16
 InlineRow/base_type = &"HBoxContainer"
 InlineRow/constants/separation = 8
+InvalidLineEdit/base_type = &"LineEdit"
+InvalidLineEdit/styles/normal = SubResource("SBT_input_invalid")
 LineEdit/colors/caret_color = Color(0.95, 0.95, 0.95, 1)
 LineEdit/colors/font_color = Color(0.9, 0.9, 0.9, 1)
 LineEdit/colors/font_placeholder_color = Color(0.55, 0.55, 0.55, 1)
