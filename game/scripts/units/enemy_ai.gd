@@ -60,6 +60,15 @@ extends Node
 ## übertragen). Gerät einer in den Kampf, setzen alle ruhenden Mitglieder im
 ## Umkreis von gruppe_angriff_radius seine Gegner auf ihre Liste.
 ##
+## Hilferuf (#80, Profil hilferuf): Fällt das Leben im Kampf unter
+## hilferuf_ab_leben, ruft der Gegner einmal je Kampf mit Sprechblase
+## (hilferuf_spruch) um Hilfe (call_for_help). Ruhende Gegner derselben
+## Familie im Umkreis von hilferuf_radius, auch aus anderen Spawngruppen und
+## Spawnbereichen, setzen seine Angreifer auf ihre Liste (join_fight, ohne
+## selbst weiterzurufen); neutrale Gegner und Bosse kommen nie
+## (answers_help). Getrennt vom gemeinsamen Angreifen: Das bleibt still,
+## sofort beim Kampfbeginn und nur in der eigenen Spawngruppe.
+##
 ## Leistung: Die KI arbeitet nur, wenn ein lebender Spieler näher als
 ## ki_aktiv_radius ist oder der Gegner kämpft bzw. zurückläuft (geprüft alle
 ## ACTIVITY_INTERVAL Sekunden). Wahrnehmung, Zielwahl und Wegsuche laufen in
@@ -67,8 +76,10 @@ extends Node
 ## läuft jedes Physikbild.
 ##
 ## Netzwerk: ServerSync des Gegners überträgt state, path (Laufweg), home
-## (Ausgangspunkt) und last_use (zuletzt eingesetzte Fähigkeit). Keine RPCs;
-## Wirkung, Effekte und Abklingzeiten der Fähigkeiten laufen über CastSync.
+## (Ausgangspunkt) und last_use (zuletzt eingesetzte Fähigkeit). Wirkung,
+## Effekte und Abklingzeiten der Fähigkeiten laufen über CastSync. Einziges
+## Ereignis ist die Sprechblase (#80): Den Text würfelt der Host, das RPC
+## Enemy.speak bringt ihn zu allen.
 
 ## Nach dem Zurücksetzen am Ausgangspunkt (Host). Haken für #74 (Markierung).
 signal reset_done
@@ -126,6 +137,10 @@ const RETURN_TIMEOUT_EXTRA := 5.0
 
 ## Host: Gruppe für gemeinsames Angreifen (0 = keine).
 var group_id := 0
+## Host (#80): In diesem Kampf schon um Hilfe gerufen bzw. geflohen (je
+## einmal je Kampf; zurückgesetzt beim Kampfbeginn).
+var help_called := false
+var has_fled := false
 ## Host: Blickrichtung am Ausgangspunkt.
 var home_yaw := 0.0
 ## Host: KI arbeitet gerade (Spieler in der Nähe, Kampf oder Zurücklaufen).
@@ -260,6 +275,48 @@ func join_fight(attackers: Array[Unit]) -> void:
 		_enter_combat(false)
 
 
+## Host (#80): Hilferuf mit Sprechblase (hilferuf_spruch). Ruhende Gegner,
+## die dem Ruf folgen (answers_help), setzen die Angreifer dieses Gegners auf
+## ihre Liste. Gibt diese Gegner zurück. Zählt als „gerufen“ für diesen
+## Kampf, auch wenn niemand kommt.
+func call_for_help() -> Array[Enemy]:
+	var joined: Array[Enemy] = []
+	if not Network.is_host() or _enemy == null or _enemy.is_dead():
+		return joined
+	help_called = true
+	var profile := _enemy.get_ai_profile()
+	_enemy.say_line(profile.hilferuf_spruch, _rng)
+	var attackers := _threat_units()
+	if attackers.is_empty():
+		return joined
+	for unit in Unit.all_units(get_tree()):
+		var other := unit as Enemy
+		if other == null or not answers_help(_enemy, other, profile.hilferuf_radius):
+			continue
+		other.get_ai().join_fight(attackers)
+		if other.get_ai().state == State.COMBAT:
+			joined.append(other)
+	return joined
+
+
+## Folgt other dem Hilferuf von caller (#80)? Nur ruhende, lebende Gegner mit
+## KI derselben Familie (gegner.csv), die feindlich sind (nicht neutral) und
+## keine Bosse, im Umkreis von radius Metern (ohne Sichtlinie). Die
+## Spawngruppe spielt keine Rolle.
+static func answers_help(caller: Enemy, other: Enemy, radius: float) -> bool:
+	if other == null or caller == null or other == caller or other.is_dead() or other.get_ai() == null:
+		return false
+	if other.get_ai().state != State.IDLE:
+		return false
+	if other.get_base_reaction() != Unit.Reaction.HOSTILE:
+		return false
+	if other.get_rank() == Unit.Rank.BOSS or other.is_boss_encounter():
+		return false
+	if caller.get_family() == &"" or other.get_family() != caller.get_family():
+		return false
+	return other.global_position.distance_to(caller.global_position) <= radius
+
+
 ## Liegt point im Boss-Raum (#82)? Ohne Raum immer ja. Waagerecht gemessen
 ## vom Ausgangspunkt.
 func is_in_room(point: Vector3) -> bool:
@@ -389,6 +446,9 @@ func _step_combat(delta: float) -> void:
 	if not profile.has_room() and _horizontal_distance(_enemy.global_position, home) > profile.leine:
 		_start_return()
 		return
+	_check_health_events()
+	if state != State.COMBAT:
+		return
 	var boss := _boss()
 	if boss != null:
 		boss.advance(delta)
@@ -430,6 +490,8 @@ func _step_return(delta: float) -> void:
 func _enter_combat(alert_group: bool) -> void:
 	state = State.COMBAT
 	active = true
+	help_called = false
+	has_fled = false
 	_no_path_time = 0.0
 	_reachable = true
 	_decision_timer = 0.0
@@ -447,11 +509,7 @@ func _enter_combat(alert_group: bool) -> void:
 func _alert_group() -> void:
 	if group_id == 0:
 		return
-	var attackers: Array[Unit] = []
-	for key: String in _enemy.get_combat().get_threat():
-		var unit := Unit.from_path(get_tree(), NodePath(key))
-		if unit != null:
-			attackers.append(unit)
+	var attackers := _threat_units()
 	if attackers.is_empty():
 		return
 	var radius := Data.konstante(&"gruppe_angriff_radius", 10.0)
@@ -464,6 +522,32 @@ func _alert_group() -> void:
 		if other.global_position.distance_to(_enemy.global_position) > radius:
 			continue
 		other.get_ai().join_fight(attackers)
+
+
+## Einheiten auf der Bedrohungsliste (Angreifer).
+func _threat_units() -> Array[Unit]:
+	var attackers: Array[Unit] = []
+	for key: String in _enemy.get_combat().get_threat():
+		var unit := Unit.from_path(get_tree(), NodePath(key))
+		if unit != null:
+			attackers.append(unit)
+	return attackers
+
+
+## Lebensanteil in Prozent (0 bis 100).
+func _health_percent() -> float:
+	var stats := _enemy.get_stats()
+	if stats == null or stats.max_health <= 0.0:
+		return 100.0
+	return stats.health / stats.max_health * 100.0
+
+
+## Hilferuf und Flucht (#80) nach dem Leben, je einmal je Kampf.
+func _check_health_events() -> void:
+	var profile := _enemy.get_ai_profile()
+	var percent := _health_percent()
+	if profile.hilferuf and not help_called and percent < profile.hilferuf_ab_leben:
+		call_for_help()
 
 
 func _start_return() -> void:
