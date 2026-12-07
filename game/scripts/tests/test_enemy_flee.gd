@@ -129,7 +129,7 @@ static func _override_row(enemy: Enemy, changes: Dictionary) -> void:
 # --- Daten und Zustand -------------------------------------------------------
 
 func test_profile_und_zustand() -> void:
-	for id: StringName in [&"humanoid_nahkampf", &"humanoid_fernkampf"]:
+	for id: StringName in [&"humanoid_nahkampf", &"humanoid_fernkampf", &"zauberwirker"]:
 		var profile := AiProfileData.get_profile(id)
 		check(profile.has_flight(), "%s flieht" % id)
 		check_equal(profile.flucht_ab_leben, 15.0, "%s: unter 15 %%" % id)
@@ -137,7 +137,7 @@ func test_profile_und_zustand() -> void:
 		check_equal(profile.flucht_dauer_max, 6.0, "%s: höchstens 6 s" % id)
 		check_equal(profile.flucht_strecke, 12.0, "%s: 12 m" % id)
 		check_equal(profile.flucht_spruch, &"humanoid_flucht", "%s: Spruch" % id)
-	for id: StringName in [&"tier_wolf", &"boss_hauptmann", &"standard", &"zauberwirker"]:
+	for id: StringName in [&"tier_wolf", &"boss_hauptmann", &"standard"]:
 		check(not AiProfileData.get_profile(id).has_flight(), "%s flieht nicht" % id)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
@@ -172,6 +172,24 @@ func test_schwelle_spruch_und_hilferuf() -> void:
 	check(_texts(&"humanoid_flucht").has(bandit.get_speech()), "Sprechblase „%s“" % bandit.get_speech())
 	check(not bandit.auto_attacking, "kein automatischer Angriff auf der Flucht")
 	var limit := bandit.get_ai().get_flee_limit()
+	check(limit >= 4.0 and limit <= 6.0, "Dauer %.2f s zwischen 4 und 6 s" % limit)
+	_clear()
+
+
+func test_hexer_flieht() -> void:
+	var player := _player(Vector3(0, 0, 2))
+	var hexer := _enemy(&"banditenhexer", Vector3.ZERO)
+	_engage(hexer, player, 16.0)
+	_tick_alive(0.2, [player])
+	check_equal(hexer.get_ai().state, EnemyAi.State.COMBAT, "16 %: Hexer kämpft weiter")
+	check(not hexer.get_ai().has_fled, "16 %: keine Flucht")
+	_set_health(hexer, 14.0)
+	_tick_alive(DT, [player])
+	check_equal(hexer.get_ai().state, EnemyAi.State.FLEE, "14 %: Hexer flieht")
+	check(_texts(&"humanoid_flucht").has(hexer.get_speech()), "Sprechblase „%s“" % hexer.get_speech())
+	var caster := hexer.get_caster_node()
+	check(caster == null or not caster.is_casting(), "kein Zauber auf der Flucht")
+	var limit := hexer.get_ai().get_flee_limit()
 	check(limit >= 4.0 and limit <= 6.0, "Dauer %.2f s zwischen 4 und 6 s" % limit)
 	_clear()
 
