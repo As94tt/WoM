@@ -96,7 +96,7 @@ Solange Graubox gilt, unterscheiden sich die Gebiete der Startwelt nur über ihr
 | Dunkler Wald | dunkelgrün |
 | Boss-Arena | dunkelrot |
 
-Platzhalter-Pfähle für fehlende Inhalte (NPC, Questgeber, Übungspuppe, Spawn, Gegner, Boss, Bereich) haben je Art eine eigene Farbe in `game/data/world/placeholders/*.tres` und tragen immer eine Beschriftung („NPC: Händlerin“), Farbe ist also nie das einzige Merkmal. Sie sind nur im Entwicklungsmodus sichtbar.
+Platzhalter-Pfähle für fehlende Inhalte (NPC, Questgeber, Übungspuppe, Spawn, Gegner, Boss, Bereich) haben je Art eine eigene Farbe in `game/data/world/placeholders/*.tres` und tragen immer eine Beschriftung („NPC: Händlerin“), Farbe ist also nie das einzige Merkmal. Sie sind nur im Entwicklungsmodus sichtbar. Seit #140 stehen in der Startzone keine Pfähle für Spawn, Gegner und Boss mehr: Wolfswiese, Dunkler Wald, Banditenstraße, Banditenlager und Boss-Arena haben echte Spawnbereiche, deren Gegner als Graubox-Kapseln erscheinen (Umriss der Bereiche im Entwickler-Panel und im Bau-Modus). Pfähle für NPCs und Flächen bleiben, bis ihr System kommt.
 
 Spielfiguren (#30) sind graue Kapseln mit „Nase“ (Blickrichtung), eingefärbt in der Klassenfarbe aus den Klassendaten (`ClassData.color`) und gleichmäßig mit dem Größenfaktor des Volks (`RaceData.height_factor`) skaliert, wie in der Charaktervorschau. Das Geschlecht ändert am Platzhalter nichts. Über fremden Figuren steht eine Namensplakette (Name in Klassenfarbe, darunter die Stufe; Werte im UI-Styleguide).
 
