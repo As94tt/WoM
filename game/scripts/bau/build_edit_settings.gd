@@ -33,7 +33,7 @@ extends Resource
 ## Ersatzgröße der Hüllbox, solange die Szene noch vermessen wird (Meter).
 @export var placement_fallback_size: float = 1.0
 ## Kreis eines Spawnbereichs im Bau-Modus (#107), Linie am Boden.
-@export var spawn_ring_color: Color = Color(0.7, 0.7, 0.7, 1)
+@export var spawn_ring_color: Color = Color(0.2, 0.2, 0.2, 1)
 ## Kreis des ausgewählten Spawnbereichs.
 @export var spawn_ring_selected_color: Color = Color(1, 1, 1, 1)
 ## Radius der kleinen Kreise um feste Punkte (Boss), in Metern.
