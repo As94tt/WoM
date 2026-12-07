@@ -38,6 +38,13 @@ const EXPECTED := {
 		"Enemies/Paar": [&"banditenstrasse_paar", 2, [&"bandit", &"banditenschuetze"], 3, 5],
 		"Enemies/Paar2": [&"banditenstrasse_paar", 2, [&"bandit", &"banditenschuetze"], 3, 5],
 	},
+	"banditenlager.tscn": {
+		"Enemies/Gruppe1": [&"banditenlager_gruppe_1", 3, [&"bandit", &"banditenschuetze", &"banditenhexer"], 4, 6],
+		"Enemies/Gruppe2": [&"banditenlager_gruppe_2", 3, [&"bandit", &"banditenschuetze", &"banditenhexer"], 4, 6],
+		"Enemies/Gruppe3": [&"banditenlager_gruppe_3", 3, [&"bandit", &"banditenschuetze", &"banditenhexer"], 4, 6],
+		# Vorerst stehend; der Laufweg folgt mit #80.
+		"Enemies/Patrouille": [&"banditenlager_patrouille", 2, [&"bandit", &"banditenschuetze"], 4, 6],
+	},
 }
 
 var _root: Node3D = null
