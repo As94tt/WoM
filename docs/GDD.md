@@ -41,6 +41,16 @@ Klassisches Tab-Targeting nach WoW-Vorbild: Man wählt ein Ziel, Fähigkeiten tr
 | Kontrolle | Einfrieren, Betäuben, Stille als Auren mit Laufzeit |
 | Tod | Wiederbelebung durch Mitspieler oder Rückkehr zum Wiedereinstiegspunkt |
 
+### Gegner-KI
+
+Gegner stehen in ihrem Gebiet, bemerken Spieler in ihrer Wahrnehmungsweite, kämpfen gegen das Ziel mit der meisten Bedrohung und laufen an der Leine zurück, wenn sie sich zu weit von ihrem Platz entfernen. Wie sich ein Gegner verhält, legt sein **KI-Profil** fest (Daten, `game/data/ai_profiles/`). Seit #80 kommen zwei Verhaltensweisen dazu:
+
+- **Hilferuf:** Fällt ein Gegner im Kampf unter einen Lebensanteil (Standard 70 %), ruft er einmal um Hilfe. Ruhende Gegner derselben Familie im Umkreis (Standard 12 m) greifen dann mit an, auch aus anderen Gruppen. Neutrale Gegner und Bosse folgen keinem Hilferuf. Das ist getrennt vom gemeinsamen Angriff einer Gruppe. Humanoide und Zauberwirker rufen um Hilfe, Tiere und Bosse nicht.
+- **Flucht:** Fällt ein Gegner unter einen Lebensanteil (humanoide Profile 15 %), flieht er einmal für einige Sekunden (4–6 s), weg von dem Spieler mit der meisten Bedrohung, aber nicht über seine Leine hinaus. Er bleibt dabei angreifbar und heilt sich nicht. Danach kämpft er weiter. Bosse fliehen nie, Tiere nur, wenn ihr Profil es vorsieht.
+- **Sprechblasen:** Bei Hilferuf, Flucht und Phasenwechseln von Bossen sagt der Gegner einen kurzen Spruch, der als Sprechblase über seinem Kopf erscheint. Die Sprüche stehen in `sprueche.csv`, der Host würfelt sie aus, und alle Spieler sehen denselben Text.
+
+Alle Entscheidungen trifft der Host. Patrouillen (#145) und Wegpunkte im Bau-Modus (#146) folgen in eigenen Tickets.
+
 ## Klassen
 
 Fünf Grundklassen decken alle Kernmechaniken ab. Sie werden in dieser Reihenfolge eingeführt, weil jede auf den Mechaniken der vorherigen aufbaut. Fähigkeitsnamen sind Platzhalter.
