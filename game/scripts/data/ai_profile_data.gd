@@ -6,8 +6,9 @@ extends Resource
 ## hier und nicht in einer Tabelle, weil sie je Profil gelten, nicht je Stufe.
 ##
 ## Die Folge-Tickets erweitern die Resource: Fähigkeiten nach
-## Prioritätenliste und Zauberwirker (#79), Patrouille, Hilferuf und Flucht
-## (#80), Phasen der Bosse (#82: phasen, raum_radius).
+## Prioritätenliste und Zauberwirker (#79), Hilferuf und Flucht (#80:
+## hilferuf*, flucht*; die Sprüche stehen in sprueche.csv), Phasen der Bosse
+## (#82: phasen, raum_radius). Patrouillen folgen mit #145.
 
 ## Verhalten in Ruhe.
 enum Rest { STAND, WANDER }
@@ -39,6 +40,35 @@ const DEFAULT_ID := &"standard"
 ## Fernkämpfer wechseln in den Nahkampf, wenn das Ziel in Nahkampfreichweite
 ## ist. Aus: Sie weichen auf Schussabstand zurück.
 @export var nahkampf_wechsel := true
+
+@export_group("Hilferuf")
+## Hilferuf (#80): Fällt das Leben im Kampf unter hilferuf_ab_leben, ruft
+## der Gegner einmal je Kampf mit Sprechblase um Hilfe. Ruhende Gegner
+## derselben Familie im Umkreis von hilferuf_radius (auch aus anderen
+## Spawngruppen) setzen seine Angreifer auf ihre Liste; neutrale Gegner und
+## Bosse kommen nicht. Unabhängig vom gemeinsamen Angriff der Spawngruppe.
+@export var hilferuf := false
+## Hörweite des Hilferufs in Metern (ohne Sichtlinie).
+@export var hilferuf_radius := 12.0
+## Lebensanteil in Prozent, unter dem der Gegner ruft.
+@export_range(0.0, 100.0, 0.1) var hilferuf_ab_leben := 70.0
+## Spruch-ID in sprueche.csv für die Sprechblase (leer = ohne Blase).
+@export var hilferuf_spruch: StringName = &""
+
+@export_group("Flucht")
+## Flucht (#80): Fällt das Leben im Kampf unter flucht_ab_leben, flieht der
+## Gegner einmal je Kampf flucht_dauer_min bis flucht_dauer_max Sekunden
+## (mit Sprechblase) und kehrt danach in den Kampf zurück. 0 = flieht nie.
+## Gegner mit Rang boss fliehen nie, egal was hier steht.
+@export_range(0.0, 100.0, 0.1) var flucht_ab_leben := 0.0
+## Dauer der Flucht in Sekunden (zufällig dazwischen).
+@export var flucht_dauer_min := 4.0
+@export var flucht_dauer_max := 6.0
+## Länge eines Fluchtwegs in Metern. Kommt der Gegner vor Ablauf der Dauer
+## an, läuft er den nächsten Fluchtweg.
+@export var flucht_strecke := 12.0
+## Spruch-ID in sprueche.csv für die Sprechblase (leer = ohne Blase).
+@export var flucht_spruch: StringName = &""
 
 @export_group("Boss")
 ## Boss-Raum (#82): Kreis mit diesem Radius in Metern um den
@@ -85,6 +115,17 @@ func has_room() -> bool:
 ## Hat das Profil Phasen (Bosskampf, #82)?
 func has_phases() -> bool:
 	return not phasen.is_empty()
+
+
+## Flieht ein Gegner mit diesem Profil überhaupt (#80)? Den Rang boss prüft
+## EnemyAi.can_flee zusätzlich.
+func has_flight() -> bool:
+	return flucht_ab_leben > 0.0
+
+
+## Dauer einer Flucht (#80), zufällig zwischen flucht_dauer_min und _max.
+func flight_duration(rng: RandomNumberGenerator) -> float:
+	return rng.randf_range(minf(flucht_dauer_min, flucht_dauer_max), maxf(flucht_dauer_min, flucht_dauer_max))
 
 
 ## Wartezeit bis zum nächsten Wanderweg.

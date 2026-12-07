@@ -16,3 +16,7 @@ nahkampf_wechsel = false
 lauftempo_wandern = 2.5
 lauftempo_kampf = 6.0
 lauftempo_zurueck = 9.0
+hilferuf = true
+hilferuf_radius = 12.0
+hilferuf_ab_leben = 70.0
+hilferuf_spruch = &"humanoid_hilferuf"

@@ -374,6 +374,19 @@ Eindeutig: `faehigkeit`.
 | `bedingungen` | Werte-Paare (Wert: Text) |  |  |  | Bedingungen als Werte-Paare typ:wert, alle müssen stimmen (leer = immer). Typen: leben_unter (% eigenes Leben), ziel_leben_unter (%), ziel_abstand_min, ziel_abstand_max (Meter, Rand zu Rand), spieler_min mit spieler_radius, verbuendete_min mit verbuendete_radius (lebende Gegner ohne den Wirker), selbst_ohne_aura, ziel_ohne_aura (Aura-ID), ziel_zaubert:1 (zaubernder Spieler der Bedrohungsliste als Ziel). |
 | `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
 
+#### sprueche.csv – Sprüche
+
+Texte der Sprechblasen über Gegnern (#80), z. B. beim Hilferuf und bei der Flucht. Eine Zeile je Text; alle Zeilen mit derselben ID bilden eine Auswahl, aus der der Host nach Gewicht würfelt und den Text an alle schickt. Die Sprüche der Boss-Phasen stehen weiter im KI-Profil (BossPhaseData.spruch).
+
+Eindeutig: keine Vorgabe (mehrere Zeilen mit gleichen Werten erlaubt).
+
+| Spalte | Typ | Pflicht | Standard | Erlaubt | Erklärung |
+| --- | --- | --- | --- | --- | --- |
+| `id` | ID | ja |  |  | Spruch-ID, auf die ein KI-Profil verweist (hilferuf_spruch, flucht_spruch). Mehrere Zeilen mit derselben ID: Der Host wählt zufällig eine davon. |
+| `text` | Text | ja |  |  | Text der Sprechblase über dem Gegner (deutsch, keine Lokalisierung). |
+| `gewicht` | Kommazahl |  | 1 | ab 0,01 | Gewicht bei der Zufallsauswahl unter den Zeilen mit derselben ID (2 = doppelt so oft wie 1). |
+| `notiz` | Text | | | | Freie Anmerkung, wird vom Spiel ignoriert. |
+
 ### Welt
 
 #### gebiete.csv – Gebiete
