@@ -139,6 +139,10 @@ func _update_highlight() -> void:
 	if _selected == null or not is_instance_valid(_selected) or not _selected.is_inside_tree():
 		_highlight.visible = false
 		return
+	# Frisch gesetzte CSG-Objekte (#106) haben ihre Hüllbox erst ein Bild
+	# später: solange neu messen.
+	if _selected_box.size == Vector3.ZERO:
+		_selected_box = BuildSelection.local_visual_aabb(_selected)
 	var box := _selected_box
 	var frame := _selected.global_transform
 	if box.size == Vector3.ZERO:
