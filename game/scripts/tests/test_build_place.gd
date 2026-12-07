@@ -2,12 +2,13 @@ extends TestSuite
 ## Weltenbauer W2a (#106): Objekte setzen, löschen und kopieren mit
 ## Rückgängig/Wiederholen, BuildChanges (gesetzt/gelöscht heben sich auf),
 ## Namen mit Zahl, Strahl aufs Gelände, Werkzeug „Objekte“, Tasten Entf und
-## Strg+D, und Ende-zu-Ende auf einer Kopie der Wolfswiese unter user://:
+## Strg+D, und Ende-zu-Ende auf einer Kopie der Vorlage vorlagen/wolfswiese.tscn
+## (Wolfswiese vor #140) unter user://:
 ## Zaun und drei Bäume setzen, drehen, speichern, neu laden – die Objekte
 ## sind da, haben Kollision, der Diff enthält nur die neuen Blöcke. Die
 ## echten Gebiets-Szenen werden nur gelesen (Prüfsumme vorher/nachher).
 
-const SOURCE := "res://scenes/world/zones/wolfswiese.tscn"
+const SOURCE := "res://scripts/tests/vorlagen/wolfswiese.tscn"
 const ZONE_DIR := "res://scenes/world/zones"
 const DIR := "user://test_bau_setzen"
 const ZAUN := "res://assets/welt/zaeune/zaun.tscn"

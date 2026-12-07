@@ -2,6 +2,7 @@
 id;name;titel;familie;klasse;rang;gesinnung;kampfart;angriffstempo;schule;leben_mod;schaden_mod;ruestung_mod;zauberschutz_mod;ausweichen;parieren;blocken;immunitaeten;faehigkeiten;ki_profil;beutetabelle;modell;groesse;farbe;notiz
 # Test-Gegner (#36). KI-Profile seit #37 (leer = standard); kampfart, angriffstempo und schule bestimmen den automatischen Angriff. Klasse und Fähigkeits-Pools seit #79 (faehigkeitspools.csv); faehigkeiten = feste Fähigkeiten zusätzlich.
 wolf_jung;Junger Wolf;;tier;wolf;normal;feindlich;nahkampf;2;physisch;1;1;1;1;5;0;0;;;tier_wolf;wolf_jung;;0,8;;In Rudeln
+waldwolf;Wolf;;tier;wolf;normal;feindlich;nahkampf;2;physisch;1;1;1;1;5;0;0;;;tier_wolf;waldwolf;;1;;Dunkler Wald (#140), Graubox-Kapsel, zählt nicht für „Wolfsplage“, keine Questbeute
 bandit;Bandit;;humanoid;krieger;normal;feindlich;nahkampf;2;physisch;1;1;1;1;0;5;0;;;humanoid_nahkampf;banditen;;1;;
 banditenschuetze;Banditenschütze;;humanoid;schuetze;normal;feindlich;fernkampf;2,5;physisch;0,9;1;0,8;1;5;0;0;;;humanoid_fernkampf;banditen;;1;;Fernkampf, etwas weniger Leben und Rüstung
 banditenhexer;Banditenhexer;;humanoid;hexer;normal;feindlich;zauberwirker;2;schatten;0,8;1;0,5;1,5;0;0;0;;;zauberwirker;banditen;;1;;Zauberwirker (#86): Schattenzauber, kein automatischer Schuss, hält Abstand

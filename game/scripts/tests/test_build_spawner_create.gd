@@ -1,13 +1,14 @@
 extends TestSuite
 ## Weltenbauer W3b (#139): Spawner anlegen, kopieren und löschen auf Kopien
-## von wolfswiese.tscn, training.tscn und spawngruppen.csv unter user://.
+## der Vorlage vorlagen/wolfswiese.tscn (Wolfswiese vor #140, mit Pfosten),
+## training.tscn und spawngruppen.csv unter user://.
 ## Neue und gelöschte Zeilen in BuildChanges, gemeinsames Speichern von
 ## Knoten und Zeile, Werkzeug „Spawner“, IDs, Löschen mit und ohne weitere
 ## Nutzer, Kopieren, Rückgängig. Ende-zu-Ende: in der Südost-Ecke der
 ## Wolfswiese 4 junge Wölfe Stufe 2–4 mit 60 s Respawn anlegen, speichern,
 ## neu laden. Die echten Dateien werden nur gelesen (Prüfsumme vorher/nachher).
 
-const WIESE := "res://scenes/world/zones/wolfswiese.tscn"
+const WIESE := "res://scripts/tests/vorlagen/wolfswiese.tscn"
 const TRAINING := "res://scenes/world/zones/training.tscn"
 const SPAWN := "res://data/tables/spawngruppen.csv"
 const ZONE_DIR := "res://scenes/world/zones"

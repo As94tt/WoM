@@ -1,6 +1,6 @@
 ﻿# Was in einem Spawnbereich erscheint. Gegner als Werte-Paare gegner_id:gewichtung. Seltene Gegner (#36) über die Spalten selten_*: Chance je Erscheinen oder zufällige Zeit, höchstens einer gleichzeitig. beutetabelle (#103): optionale Beutetabelle für alle Gegner der Gruppe, z. B. Questbeute (zusätzlich zu eigener, Familien- und Gebietsbeute).
 id;gebiet;gegner;stufe_min;stufe_max;anzahl;respawn_s;gemeinsamer_angriff;selten_gegner;selten_stufe;selten_chance;selten_zeit_min_s;selten_zeit_max_s;beutetabelle;notiz
-wolfswiese_rudel;wolfswiese;wolf_jung:1;1;3;4;180;ja;grauschnauze;6;0;1200;2400;;Beispiel: Grauschnauze erscheint nach 20–40 min zusätzlich
+wolfswiese_rudel;wolfswiese;wolf_jung:1;1;3;4;180;ja;grauschnauze;6;0;1200;2400;;Testgruppe für test_enemies.gd, nicht in der Welt (#140): Grauschnauze erscheint nach 20–40 min zusätzlich
 # Testgelände (#36): eigene Spawnbereiche in training.tscn, Abstand zu den Puppen.
 training_woelfe;trainingsgelaende;wolf_jung:1;1;3;4;180;ja;grauschnauze;6;15;0;0;;Rudel, 15 % Chance je Erscheinen auf Grauschnauze
 training_banditen;trainingsgelaende;bandit:1;3;5;2;180;ja;;0;0;0;0;;
@@ -8,3 +8,16 @@ training_schuetzen;trainingsgelaende;banditenschuetze:1;3;5;2;180;ja;;0;0;0;0;;
 training_hexer;trainingsgelaende;banditenhexer:1;4;6;1;180;nein;;0;0;0;0;;
 training_grizzly;trainingsgelaende;grizzly_alt:1;7;7;1;300;nein;;0;0;0;0;;Elite
 training_hauptmann;trainingsgelaende;banditenhauptmann:1;10;10;1;1800;nein;;0;0;0;0;;Boss an festem Punkt, 30 min Respawn
+# Startzone (#140): Spawnbereiche (Enemies) in den Gebietsszenen statt Platzhalter-Pfosten. Werte Platzhalter nach Gebietsstufe; mehrere Bereiche teilen sich eine Gruppe, jeder hat eigene Plätze.
+wolfswiese_junge_woelfe;wolfswiese;wolf_jung:1;1;3;3;180;ja;;0;0;0;0;;5 Rudel auf der Wiese (Radius 12), Ziel der Wolfsquests
+dunkler_wald_grizzly;dunkler_wald;grizzly_alt:1;7;7;1;300;nein;;0;0;0;0;;Elite an festem Punkt
+dunkler_wald_grauschnauze;dunkler_wald;waldwolf:1;5;6;2;180;ja;grauschnauze;6;0;1200;2400;;Rudel, Grauschnauze (Selten 6) erscheint nach 20–40 min zusätzlich
+dunkler_wald_woelfe;dunkler_wald;waldwolf:1;5;6;2;180;ja;;0;0;0;0;;5 Rudel im Wald (Radius 6)
+banditenstrasse_bandit;banditenstrasse;bandit:1;3;5;1;180;nein;;0;0;0;0;;einzeln an der Straße
+banditenstrasse_schuetze;banditenstrasse;banditenschuetze:1;3;5;1;180;nein;;0;0;0;0;;einzeln an der Straße
+banditenstrasse_paar;banditenstrasse;bandit:1|banditenschuetze:1;3;5;2;180;ja;;0;0;0;0;;zu zweit, Art je Platz gewichtet gewürfelt
+banditenlager_gruppe_1;banditenlager;bandit:2|banditenschuetze:1|banditenhexer:1;4;6;3;300;ja;;0;0;0;0;;Lagergruppe, Art je Platz gewichtet gewürfelt
+banditenlager_gruppe_2;banditenlager;bandit:2|banditenschuetze:1|banditenhexer:1;4;6;3;300;ja;;0;0;0;0;;Lagergruppe, Art je Platz gewichtet gewürfelt
+banditenlager_gruppe_3;banditenlager;bandit:2|banditenschuetze:1|banditenhexer:1;4;6;3;300;ja;;0;0;0;0;;Lagergruppe, Art je Platz gewichtet gewürfelt
+banditenlager_patrouille;banditenlager;bandit:1|banditenschuetze:1;4;6;2;300;ja;;0;0;0;0;;Vorerst stehend (Radius 4), Laufweg Südtor bis Nordtor folgt mit #80
+boss_arena_hauptmann;boss_arena;banditenhauptmann:1;10;10;1;1800;nein;;0;0;0;0;;Boss an festem Punkt (Thron in der Mitte, Blick zum Eingang), 30 min Respawn

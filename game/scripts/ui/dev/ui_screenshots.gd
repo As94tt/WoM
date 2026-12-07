@@ -393,6 +393,16 @@ extends Node
 ##                                        in der Sitzung (gesperrt, Meldung), der
 ##                                        Client verlässt die Sitzung, danach
 ##                                        läuft beim Host die Tour wie oben weiter
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-startzone
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-startzone
+##                                        Gegner der Startzone (#140): Der Host
+##                                        fotografiert Spawnbereiche (Umriss an) und
+##                                        Gegner in Wolfswiese, Dunklem Wald,
+##                                        Banditenstraße, Banditenlager und
+##                                        Boss-Arena von oben; Host und Client geben
+##                                        je Gebiet Anzahl, Arten und Stufen der
+##                                        Gegner aus, die sie sehen („Probe:“).
+##                                        Dateien startzone_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -447,6 +457,7 @@ const ARG_GATHER := "--ui-screenshots-sammeln"
 const ARG_GATHER_PROBE := "--ui-screenshots-sammeln-probe"
 const ARG_BUILD := "--ui-screenshots-bau"
 const ARG_BUILD_PROBE := "--ui-screenshots-bau-probe"
+const ARG_STARTZONE := "--ui-screenshots-startzone"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -509,6 +520,7 @@ var _gather_tour := false
 var _gather_probe := false
 var _build_tour := false
 var _build_probe := false
+var _startzone := false
 var _is_client := false
 
 
@@ -569,6 +581,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var gather_probe := false
 	var build := false
 	var build_probe := false
+	var startzone := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -671,6 +684,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			build = true
 		elif arg == ARG_BUILD_PROBE:
 			build_probe = true
+		elif arg == ARG_STARTZONE:
+			startzone = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -728,6 +743,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._gather_probe = gather_probe and (hud or join)
 	node._build_tour = build and hud
 	node._build_probe = build_probe and (hud or join)
+	node._startzone = startzone and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -735,7 +751,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _build_probe and _is_client:
+	if _startzone:
+		_run_startzone_tour()
+	elif _build_probe and _is_client:
 		_run_build_probe_client()
 	elif _build_tour or _build_probe:
 		_run_build_tour()
@@ -8002,7 +8020,7 @@ func _build_save_shots(mode: BuildMode) -> bool:
 	# Wolfswiese: zwei Gebiete ungespeichert, Button „Speichern“ aktiv.
 	mode.redo()
 	mode.redo()
-	var spawn := meadow.get_node(^"Placeholders/Spawn2") as Node3D
+	var spawn := meadow.get_node(^"Enemies/JungeWoelfe2") as Node3D
 	var before := BuildSelection.get_value(spawn)
 	mode.commit_value(spawn, before, BuildChanges.make_value(float(before["x"]) + 5.0, before["z"], before["yaw"]))
 	mode.select_node(house)
@@ -8363,4 +8381,101 @@ func _run_build_probe_client() -> void:
 	await _wait(1.0)
 	Network.leave_session()
 	await _wait(0.5)
+	get_tree().quit()
+
+
+# --- Gegner der Startzone (#140) -------------------------------------------------
+
+## Gebiet, Spawnbereich für das Bild (Knotenname) und Kamera (Höhe, Abstand).
+const STARTZONE_SHOTS := [
+	[&"wolfswiese", "JungeWoelfe3", 16.0, 20.0],
+	[&"dunkler_wald", "Woelfe2", 14.0, 16.0],
+	[&"dunkler_wald", "Grizzly", 9.0, 12.0],
+	[&"banditenstrasse", "Paar", 12.0, 16.0],
+	[&"banditenlager", "Gruppe1", 22.0, 26.0],
+	[&"boss_arena", "Hauptmann", 14.0, 22.0],
+]
+
+
+func _startzone_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "startzone_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Lebende Gegner je Gebiet (Ort über das Gelände, auf Host und Client gleich):
+## {Gebiets-ID: [Gegner, …]}.
+func _startzone_enemies() -> Dictionary:
+	var result: Dictionary = {}
+	var terrain := WorldTerrain.find_in(get_tree())
+	for node in get_tree().get_nodes_in_group(Unit.GROUP):
+		var enemy := node as Enemy
+		if enemy == null or enemy.is_dead() or terrain == null:
+			continue
+		var zone := terrain.get_zone_at(enemy.global_position.x, enemy.global_position.z)
+		var zone_id := zone.data.id if zone != null and zone.data != null else &"?"
+		result.get_or_add(zone_id, []).append(enemy)
+	return result
+
+
+func _startzone_log(role: String) -> void:
+	var by_zone := _startzone_enemies()
+	for zone_id: StringName in [&"wolfswiese", &"dunkler_wald", &"banditenstrasse", &"banditenlager", &"boss_arena"]:
+		var kinds: Dictionary = {}
+		for enemy: Enemy in by_zone.get(zone_id, []):
+			var key := "%s %d" % [enemy.enemy_id, enemy.level]
+			kinds[key] = int(kinds.get(key, 0)) + 1
+		var parts := PackedStringArray()
+		var keys := kinds.keys()
+		keys.sort()
+		for key: String in keys:
+			parts.append("%s×%d" % [key, kinds[key]])
+		print("Probe: %s %s: %d Gegner (%s)" % [role, zone_id, (by_zone.get(zone_id, []) as Array).size(),
+				", ".join(parts)])
+
+
+func _run_startzone_tour() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt fehlt")
+		get_tree().quit(1)
+		return
+	if _is_client:
+		# Client: warten, bis der Host die Gegner übertragen hat.
+		for i in 80:
+			if _startzone_enemies().size() >= 5:
+				break
+			await _wait(0.25)
+		await _wait(2.0)
+		_startzone_log("Client")
+		await _shot(_startzone_name("client_ansicht"))
+		await _wait(0.5)
+		Network.leave_session()
+		await _wait(0.5)
+		get_tree().quit()
+		return
+	var manager := await _await_enemies()
+	if manager == null:
+		push_error("UiScreenshots: keine Gegner")
+		get_tree().quit(1)
+		return
+	await _wait(1.0)
+	_startzone_log("Host")
+	manager.set_debug_visible(true)
+	for shot: Array in STARTZONE_SHOTS:
+		var zone := _zone(shot[0])
+		var area: EnemySpawnArea = null
+		if zone != null:
+			area = zone.find_child(String(shot[1]), true, false) as EnemySpawnArea
+		if area == null:
+			push_error("UiScreenshots: Spawnbereich %s/%s fehlt" % [shot[0], shot[1]])
+			continue
+		var center := area.global_position
+		var near: Array = []
+		for enemy: Enemy in manager.get_enemies():
+			if enemy.global_position.distance_to(center) < maxf(area.radius, 2.0) + 4.0:
+				near.append("%s %d" % [enemy.enemy_id, enemy.level])
+		print("Probe: Bild %s/%s: %s" % [shot[0], shot[1], ", ".join(near)])
+		_ai_overview(center, float(shot[2]), float(shot[3]))
+		await _wait(0.6)
+		await _shot(_startzone_name("%s_%s" % [shot[0], String(shot[1]).to_snake_case()]))
 	get_tree().quit()

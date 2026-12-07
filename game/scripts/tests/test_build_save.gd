@@ -1,12 +1,13 @@
 extends TestSuite
 ## Speichern des Weltenbauers (#132, W1c) von Anfang bis Ende auf Kopien
-## einer echten Gebiets-Szene unter user://: verschieben, speichern, neu
-## laden, Position stimmt, Diff ist minimal; Sicherung, Temp-Datei,
-## veraltete Datei, Cache neu laden, Hinweis „im Editor offen“, dazu
-## Speichern über BuildMode (Button, Strg+S, Infofeld). Die echten Dateien
+## der Vorlage vorlagen/wolfswiese.tscn (Wolfswiese vor #140) unter
+## user://: verschieben, speichern, neu laden, Position stimmt, Diff ist
+## minimal; Sicherung, Temp-Datei, veraltete Datei, Cache neu laden, Hinweis
+## „im Editor offen“, dazu Speichern über BuildMode (Button, Strg+S,
+## Infofeld). Die echten Dateien
 ## unter scenes/world/zones werden nur gelesen (Prüfsumme vorher/nachher).
 
-const SOURCE := "res://scenes/world/zones/wolfswiese.tscn"
+const SOURCE := "res://scripts/tests/vorlagen/wolfswiese.tscn"
 const OTHER := "res://scenes/world/zones/dorf.tscn"
 const DIR := "user://test_bau_speichern"
 
