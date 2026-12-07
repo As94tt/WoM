@@ -14,6 +14,10 @@ const SCENES := [
 	"res://scenes/ui/hud/inventory_panel.tscn",
 	"res://scenes/ui/hud/item_slot.tscn",
 	"res://scenes/ui/build/build_toolbar.tscn",
+	"res://scenes/ui/build/build_catalog.tscn",
+	"res://assets/welt/zaeune/zaun.tscn",
+	"res://assets/welt/baeume/baum_klein.tscn",
+	"res://assets/welt/steine/stein.tscn",
 ]
 const SCRIPTS := [
 	"res://scripts/world/game_world.gd",
@@ -37,6 +41,12 @@ const SCRIPTS := [
 	"res://scripts/bau/build_edit_settings.gd",
 	"res://scripts/bau/scene_text_patcher.gd",
 	"res://scripts/bau/build_saver.gd",
+	"res://scripts/bau/asset_catalog.gd",
+	"res://scripts/bau/asset_catalog_data.gd",
+	"res://scripts/bau/asset_catalog_entry.gd",
+	"res://scripts/bau/asset_thumbnails.gd",
+	"res://scripts/bau/build_place_tool.gd",
+	"res://scripts/ui/build/build_catalog.gd",
 ]
 
 

@@ -65,6 +65,9 @@ static func for_key_event(event: InputEventKey) -> String:
 		keycode = event.physical_keycode
 	if keycode == KEY_ESCAPE:
 		return "Esc"
+	# Bau-Modus (#106): Beschriftung der deutschen Tastatur.
+	if keycode == KEY_DELETE:
+		return "Entf"
 	# Druckbare Zeichen direkt anzeigen (Ziffern, Buchstaben, ß, ´ ...).
 	if keycode > KEY_SPACE and keycode < KEY_SPECIAL:
 		var text := String.chr(keycode)

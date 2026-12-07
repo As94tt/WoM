@@ -92,6 +92,9 @@ func _process(delta: float) -> void:
 	_release_blocks()
 	if not flying:
 		return
+	# Tippen ins Suchfeld des Katalogs (#106) fliegt nicht.
+	if is_inside_tree() and get_viewport().gui_get_focus_owner() is LineEdit:
+		return
 	fly(delta, read_direction(), Input.is_physical_key_pressed(FAST_KEY),
 			Input.is_physical_key_pressed(SLOW_KEY))
 
