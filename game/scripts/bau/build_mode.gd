@@ -159,6 +159,8 @@ var saver := BuildSaver.new()
 var table_saver := TableSaver.new()
 
 var _overlay: BuildOverlay = null
+## Spawner-Panel (#107).
+var _spawner_editor: BuildSpawnerEditor = null
 ## Ergebnisse des Trockenlaufs je Tabelle (#107): Tabelle → Ergebnis von
 ## TableSaver.check_table.
 var _table_checks: Dictionary = {}
@@ -238,6 +240,9 @@ func _ready() -> void:
 	_leave_dialog.alternative.connect(_on_leave_discard)
 	_leave_dialog.cancelled.connect(func() -> void: _leave_callback = Callable())
 	_on_changes_changed()
+	_spawner_editor = BuildSpawnerEditor.new()
+	add_child(_spawner_editor)
+	_spawner_editor.setup(self)
 	_thumbnails = AssetThumbnails.new()
 	_thumbnails.cache_dir = CATALOG_DATA.preview_cache_dir
 	_thumbnails.size = CATALOG_DATA.thumbnail_size
@@ -326,6 +331,7 @@ func start() -> bool:
 	_active = true
 	_selectable = BuildSelection.collect(get_tree())
 	_overlay.show_markers(_selectable)
+	_overlay.show_spawn_areas(_selectable)
 	_overlay.visible = true
 	if _active_tool != null:
 		_active_tool.activate()
@@ -344,6 +350,7 @@ func stop(message := "") -> void:
 	select_node(null)
 	_active = false
 	_overlay.clear_markers()
+	_overlay.clear_spawn_areas()
 	_overlay.visible = false
 	_selectable.clear()
 	_camera.stop()
@@ -558,6 +565,10 @@ func clear_selection() -> void:
 	select_node(null)
 
 
+func get_spawner_editor() -> BuildSpawnerEditor:
+	return _spawner_editor
+
+
 func get_overlay() -> BuildOverlay:
 	return _overlay
 
@@ -586,6 +597,15 @@ func ray_hit_box(screen_position: Vector2, node: Node3D) -> Vector3:
 		if hit != null:
 			return hit
 	return node.global_position
+
+
+## Trifft der Strahl durch den Bildschirmpunkt die Box (Welt)? (#107)
+func ray_hits_box(screen_position: Vector2, box: AABB) -> bool:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return false
+	return box.intersects_ray(camera.project_ray_origin(screen_position),
+			camera.project_ray_normal(screen_position)) != null
 
 
 ## Schnittpunkt des Strahls mit der waagerechten Ebene auf height oder null.
@@ -822,6 +842,21 @@ func get_check_errors() -> Array[DataError]:
 	for name: String in _table_checks:
 		for e: DataError in _table_checks[name].get("errors", []):
 			result.append(e)
+	return result
+
+
+## Fehler der letzten Prüfung in der Zeile key von table, je Spalte
+## ({Spalte: Meldung}); Fehler ohne Spalte stehen unter "".
+func get_row_check_errors(table: String, key: String) -> Dictionary:
+	var result := {}
+	var check: Dictionary = _table_checks.get(table, {})
+	var line := int(check.get("key_lines", {}).get(key, -1))
+	if line < 0:
+		return result
+	for e: DataError in check.get("errors", []):
+		if e.line == line and e.file.get_file().get_basename() == table:
+			var column := e.column
+			result[column] = e.message if not result.has(column) else "%s; %s" % [result[column], e.message]
 	return result
 
 
