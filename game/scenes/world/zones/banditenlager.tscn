@@ -85,22 +85,30 @@ order = 60
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, -20)
 script = ExtResource("8_enemy_spawn_area")
 spawn_group = &"banditenlager_gruppe_1"
-radius = 8.0
+radius = 7.0
 
 [node name="Gruppe2" type="Marker3D" parent="Enemies"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 13)
 script = ExtResource("8_enemy_spawn_area")
 spawn_group = &"banditenlager_gruppe_2"
-radius = 8.0
+radius = 7.0
 
 [node name="Gruppe3" type="Marker3D" parent="Enemies"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 0, 5)
 script = ExtResource("8_enemy_spawn_area")
 spawn_group = &"banditenlager_gruppe_3"
-radius = 8.0
+radius = 7.0
 
 [node name="Patrouille" type="Marker3D" parent="Enemies"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0, -3.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, 0)
 script = ExtResource("8_enemy_spawn_area")
 spawn_group = &"banditenlager_patrouille"
 radius = 4.0
+
+[node name="Route" type="Node3D" parent="Enemies/Patrouille"]
+
+[node name="Sued" type="Marker3D" parent="Enemies/Patrouille/Route"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 35)
+
+[node name="Nord" type="Marker3D" parent="Enemies/Patrouille/Route"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -35)
