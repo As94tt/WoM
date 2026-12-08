@@ -402,3 +402,61 @@ func test_ein_gebiet() -> void:
 	check(report["ok"] and report["saved"] == 1, "nur die Wolfswiese gespeichert")
 	check_equal(_mode.get_asset_usage().zones_of(zaun).keys(), [_zone_path("dorf.tscn")], "Zaun nur noch im Startdorf")
 	_teardown()
+
+
+# --- Panel ----------------------------------------------------------------------------------
+
+func test_panel_austauschen() -> void:
+	_setup("panel")
+	var zaun := _asset("zaeune/zaun.tscn")
+	var puppe := _asset("puppen/puppe.tscn")
+	_mode.select_tool(&"assets")
+	var tool := _mode.get_active_tool() as BuildAssetTool
+	var panel := tool.get_panel()
+	panel.set_view(BuildAssetPanel.VIEW_LIST)
+	panel.choose_asset(zaun)
+	check(not panel.get_replace_targets().has(zaun), "Quelle nicht als Ziel wählbar")
+	check_equal(panel.get_replace_targets().size(), panel.get_listed_assets().size() - 1, "alle anderen Assets")
+	check_equal(panel.get_replace_error_text(), AssetReplace.NO_TARGET, "erst Ziel wählen")
+	check(panel.get_replace_button().disabled, "Austauschen aus")
+	check(panel.get_replace_hint_text().contains("Höhe danach prüfen"), "Hinweis zur Höhe")
+	check(panel.is_replace_all(), "Start: alle Gebiete")
+	panel.set_replace_target(puppe)
+	check_equal(panel.get_replace_preview_text(), "6 Exemplare in 2 Gebieten werden ersetzt.", "Vorschau")
+	check_equal(panel.get_replace_error_text(), "", "kein Grund")
+	check(not panel.get_replace_button().disabled, "Austauschen frei")
+	# Ein Gebiet: Auswahl der Gebiete mit der Quelle.
+	panel.set_replace_all(false)
+	check_equal(panel.get_replace_zones(), PackedStringArray([_zone_path("dorf.tscn"), _zone_path("wiese.tscn")]),
+			"Gebiete mit Zäunen")
+	panel.set_replace_zone(_zone_path("wiese.tscn"))
+	check_equal(panel.get_replace_preview_text(), "2 Exemplare in 1 Gebiet werden ersetzt.", "Vorschau ein Gebiet")
+	panel.set_replace_all(true)
+	# Hindernis: Gründe statt Vorschau, Button aus.
+	var wiese := _zone_path("wiese.tscn")
+	var text := FileAccess.get_file_as_string(wiese)
+	_write(wiese, text.replace("[node name=\"Zaun\" parent=\"Props\"", "[node name=\"Zaun\" parent=\"Props\" groups=[\"wache\"]"))
+	_mode.rebuild_asset_usage()
+	panel.update_detail()
+	check(panel.get_replace_error_text().contains("Wolfswiese: Props/Zaun – Zusatzangaben im Knotenkopf (groups)"),
+			"Grund mit Fundstelle: %s" % panel.get_replace_error_text())
+	check_equal(panel.get_replace_preview_text(), "", "keine Vorschau")
+	check(panel.get_replace_button().disabled, "Austauschen aus")
+	_write(wiese, text)
+	_mode.rebuild_asset_usage()
+	panel.update_detail()
+	# Austauschen per Button (ohne Rückfrage).
+	panel.get_replace_button().pressed.emit()
+	check_equal(_children("dorf.tscn", "Props").values().count(puppe), 3, "ausgetauscht")
+	check_equal(panel.get_replace_error_text(), AssetReplace.SAVE_FIRST, "danach gesperrt bis zum Speichern")
+	check(panel.get_replace_button().disabled, "Austauschen aus")
+	check_equal(panel.get_unsaved_usage_text(), "Ungespeichert: +0 / −6", "Zaun: 6 ungespeichert entfernt")
+	_mode.undo()
+	check_equal(panel.get_replace_preview_text(), "6 Exemplare in 2 Gebieten werden ersetzt.", "Rückgängig: wieder frei")
+	panel.get_replace_button().pressed.emit()
+	_mode.save()
+	check_equal(panel.get_usage_text(), BuildAssetPanel.NOT_USED, "nach dem Speichern: Zaun nirgends gesetzt")
+	check_equal(panel.get_replace_error_text(), AssetReplace.NOT_USED, "nichts mehr zu ersetzen")
+	panel.choose_asset(puppe)
+	check_equal(panel.get_usage_text(), "Startdorf: 4\nWolfswiese: 3", "Puppe je Gebiet")
+	_teardown()

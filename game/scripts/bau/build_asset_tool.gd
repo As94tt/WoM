@@ -23,6 +23,11 @@ extends BuildTool
 ## saver.backup_dir und entfernt nur die Wrapper-.tscn; die .glb bleibt im
 ## Eingangsordner. Danach werden Katalog und Index neu eingelesen. Wie
 ## „Anlegen“ kein Schritt im Verlauf.
+##
+## Seit #170 (W7b-5) tauscht „Austauschen“ in der Detailansicht ein Asset in
+## allen Gebieten oder einem gegen ein anderes (BuildMode.replace_asset,
+## Vorschau über BuildMode.replace_plan). Anders als Löschen ist das ein
+## Schritt im Verlauf; gespeichert wird wie sonst.
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_asset_manager.tscn")
 const CREATED := "Angelegt: %s"
@@ -82,6 +87,9 @@ func get_panel() -> BuildAssetPanel:
 		_panel.unsaved_provider = build_mode.changes.unsaved_scene_counts
 		_panel.delete_checker = delete_error
 		_panel.delete_requested.connect(request_delete)
+		_panel.replace_checker = func(source: String, target: String, zone_path: String) -> Dictionary:
+			return build_mode.replace_plan(source, target, zone_path)
+		_panel.replace_requested.connect(replace)
 		_setup_panel()
 	return _panel
 
@@ -169,6 +177,17 @@ func delete(scene_path: String) -> Dictionary:
 	if _panel != null:
 		_panel.refresh_assets()
 	build_mode.show_notice(DELETED % [BuildSaver.display_path(scene_path), BuildSaver.display_path(result["backup"])])
+	return result
+
+
+## Asset austauschen (#170, ohne Rückfrage; Rückgängig ist möglich).
+## Ergebnis wie BuildMode.replace_asset.
+func replace(source: String, target: String, zone_path := "") -> Dictionary:
+	if build_mode == null:
+		return {"ok": false, "errors": PackedStringArray(["Kein Bau-Modus."])}
+	var result := build_mode.replace_asset(source, target, zone_path)
+	if _panel != null:
+		_panel.update_detail()
 	return result
 
 

@@ -25,6 +25,14 @@ extends PanelContainer
 ## AssetUsage, Summe, ungespeicherte Exemplare aus BuildChanges), der Grund,
 ## warum „Löschen“ gesperrt ist, und der Button „Löschen“.
 ##
+## Seit #170 (W7b-5) folgt darunter der Bereich „Austauschen“: Ziel-Asset
+## (OptionButton mit allen anderen Katalog-Assets), Bereich „Alle Gebiete“ /
+## „Ein Gebiet“ (ChoiceButtons; bei „Ein Gebiet“ eine Auswahl der Gebiete, in
+## denen die Quelle steht), die Vorschau „n Exemplare in k Gebieten werden
+## ersetzt.“ bzw. die Gründe, warum es nicht geht (ErrorText, bei
+## Hindernissen mit Fundstellen), der Hinweis, die Höhe danach zu prüfen, und
+## der Button „Austauschen“ (nur bei fehlerfreier Vorschau, ohne Rückfrage).
+##
 ## Kommt das Spielfenster wieder in den Vordergrund (z. B. nachdem der
 ## Editor ein Modell eingelesen hat), wird die Liste neu eingelesen.
 
@@ -32,6 +40,9 @@ extends PanelContainer
 signal create_requested(form: Dictionary)
 ## „Löschen“ gedrückt (#163); das Werkzeug fragt nach und löscht.
 signal delete_requested(scene_path: String)
+## „Austauschen“ gedrückt (#170): source durch target ersetzen, zone_path ""
+## = alle Gebiete.
+signal replace_requested(source: String, target: String, zone_path: String)
 
 const NEW_CATEGORY := "Neue Kategorie …"
 const EMPTY_TEXT := "Keine neuen Modelle in %s."
@@ -52,6 +63,9 @@ const ZONE_LINE := "%s: %d"
 const SUM_TEXT := "Zusammen %d in %d %s (gespeicherter Stand)."
 const UNSAVED_TEXT := "Ungespeichert: +%d / −%d"
 const COUNT_TEXT := "%d Assets (Wrapper und Handszenen)"
+## Austauschen (#170).
+const REPLACE_CHOOSE := "Ziel wählen …"
+const REPLACE_HINT := "Position, Drehung und Größe bleiben, die Namen kommen vom neuen Asset · Höhe danach prüfen (der Fußpunkt kann abweichen) · ein Schritt im Verlauf, dann speichern"
 const LIST_HINT := "Gezählt wird der gespeicherte Stand aller Gebiets-Szenen · Löschen nur für ungenutzte Wrapper, die .glb bleibt"
 
 ## Index „Wo benutzt?“ (→ AssetUsage), vom Werkzeug gesetzt.
@@ -60,6 +74,9 @@ var usage_provider: Callable = Callable()
 var unsaved_provider: Callable = Callable()
 ## Grund, warum „Löschen“ gesperrt ist (scene_path → Text oder "").
 var delete_checker: Callable = Callable()
+## Vorschau „Austauschen“ (#170): (source, target, zone_path) → wie
+## AssetReplace.plan.
+var replace_checker: Callable = Callable()
 
 var _inbox_dir := ""
 var _root_dir := ""
@@ -81,6 +98,12 @@ var _asset_buttons: Dictionary = {}
 var _assets: Array[Dictionary] = []
 var _chosen_asset := ""
 var _new_hint := ""
+## Austauschen (#170): gewähltes Ziel, Bereich und Gebiet.
+var _replace_target := ""
+var _replace_all := true
+var _replace_zone := ""
+var _scope_group := ButtonGroup.new()
+var _replace_plan: Dictionary = {}
 
 
 func _ready() -> void:
@@ -105,6 +128,18 @@ func _ready() -> void:
 	%DeleteButton.pressed.connect(func() -> void:
 		if _chosen_asset != "":
 			delete_requested.emit(_chosen_asset))
+	%ReplaceAllButton.button_group = _scope_group
+	%ReplaceOneButton.button_group = _scope_group
+	%ReplaceAllButton.pressed.connect(func() -> void: set_replace_all(true))
+	%ReplaceOneButton.pressed.connect(func() -> void: set_replace_all(false))
+	%ReplaceTargetOption.item_selected.connect(func(index: int) -> void:
+		set_replace_target(String(%ReplaceTargetOption.get_item_metadata(index))))
+	%ReplaceZoneOption.item_selected.connect(func(index: int) -> void:
+		set_replace_zone(String(%ReplaceZoneOption.get_item_metadata(index))))
+	%ReplaceButton.pressed.connect(func() -> void:
+		if _chosen_asset != "" and not %ReplaceButton.disabled:
+			replace_requested.emit(_chosen_asset, _replace_target, get_replace_zone()))
+	%ReplaceHintLabel.text = REPLACE_HINT
 	_apply_view()
 
 
@@ -367,6 +402,7 @@ func update_detail() -> void:
 	%DetailBox.visible = not item.is_empty()
 	if item.is_empty():
 		%DeleteButton.disabled = true
+		%ReplaceButton.disabled = true
 		return
 	var path := String(item["path"])
 	%DetailNameLabel.text = String(item["name"])
@@ -382,6 +418,7 @@ func update_detail() -> void:
 	%DeleteErrorLabel.text = error
 	%DeleteErrorLabel.visible = error != ""
 	%DeleteButton.disabled = error != "" or not delete_checker.is_valid()
+	_update_replace(path, usage)
 
 
 func get_usage_text() -> String:
@@ -406,6 +443,130 @@ func get_delete_error_text() -> String:
 
 func get_delete_button() -> Button:
 	return %DeleteButton
+
+
+# --- Austauschen (#170) -------------------------------------------------------------
+
+## Ziel-Asset wählen ("" = keins); die Quelle selbst ist nicht wählbar.
+func set_replace_target(scene_path: String) -> void:
+	_replace_target = scene_path if scene_path != _chosen_asset else ""
+	update_detail()
+
+
+func get_replace_target() -> String:
+	return _replace_target
+
+
+## Bereich: true = alle Gebiete, false = ein Gebiet (get_replace_zone).
+func set_replace_all(all: bool) -> void:
+	_replace_all = all
+	update_detail()
+
+
+func is_replace_all() -> bool:
+	return _replace_all
+
+
+## Gebiet für „Ein Gebiet“ (Gebiets-Szene; schaltet auf „Ein Gebiet“).
+func set_replace_zone(zone_path: String) -> void:
+	_replace_zone = zone_path
+	_replace_all = false
+	update_detail()
+
+
+## Gebiet, auf das sich der Tausch bezieht; "" = alle Gebiete.
+func get_replace_zone() -> String:
+	return "" if _replace_all else _replace_zone
+
+
+## Szenenpfade der Zielauswahl in Anzeigereihenfolge (ohne „Ziel wählen …“).
+func get_replace_targets() -> PackedStringArray:
+	var result := PackedStringArray()
+	var option: OptionButton = %ReplaceTargetOption
+	for i in option.item_count:
+		if String(option.get_item_metadata(i)) != "":
+			result.append(String(option.get_item_metadata(i)))
+	return result
+
+
+## Gebiets-Szenen der Gebietsauswahl.
+func get_replace_zones() -> PackedStringArray:
+	var result := PackedStringArray()
+	var option: OptionButton = %ReplaceZoneOption
+	for i in option.item_count:
+		result.append(String(option.get_item_metadata(i)))
+	return result
+
+
+func get_replace_preview_text() -> String:
+	return %ReplacePreviewLabel.text if %ReplacePreviewLabel.visible else ""
+
+
+func get_replace_error_text() -> String:
+	return %ReplaceErrorLabel.text if %ReplaceErrorLabel.visible else ""
+
+
+func get_replace_hint_text() -> String:
+	return %ReplaceHintLabel.text
+
+
+func get_replace_button() -> Button:
+	return %ReplaceButton
+
+
+## Letzte Vorschau (wie AssetReplace.plan) oder {}.
+func get_replace_plan() -> Dictionary:
+	return _replace_plan
+
+
+## Bereich „Austauschen“ für die Quelle source nachführen: Zielauswahl,
+## Bereich, Gebietsauswahl, Vorschau bzw. Gründe und Button.
+func _update_replace(source: String, usage: AssetUsage) -> void:
+	if _replace_target == source:
+		_replace_target = ""
+	var targets: OptionButton = %ReplaceTargetOption
+	targets.clear()
+	targets.add_item(REPLACE_CHOOSE)
+	targets.set_item_metadata(0, "")
+	var target_index := 0
+	for item in _assets:
+		var path := String(item["path"])
+		if path == source:
+			continue
+		targets.add_item(String(item["name"]))
+		targets.set_item_metadata(targets.item_count - 1, path)
+		targets.set_item_tooltip(targets.item_count - 1, BuildSaver.display_path(path))
+		if path == _replace_target:
+			target_index = targets.item_count - 1
+	if target_index == 0:
+		_replace_target = ""
+	targets.select(target_index)
+	var zones: OptionButton = %ReplaceZoneOption
+	zones.clear()
+	var zone_index := 0
+	var in_zones := usage.zones_of(source) if usage != null else {}
+	for zone_path: String in in_zones:
+		zones.add_item(ZONE_LINE % [usage.zone_name(zone_path), in_zones[zone_path]])
+		zones.set_item_metadata(zones.item_count - 1, zone_path)
+		if zone_path == _replace_zone:
+			zone_index = zones.item_count - 1
+	if zones.item_count > 0:
+		zones.select(zone_index)
+		_replace_zone = String(zones.get_item_metadata(zone_index))
+	else:
+		_replace_zone = ""
+	zones.visible = not _replace_all and zones.item_count > 0
+	%ReplaceAllButton.set_pressed_no_signal(_replace_all)
+	%ReplaceOneButton.set_pressed_no_signal(not _replace_all)
+	_replace_plan = replace_checker.call(source, _replace_target, get_replace_zone()) \
+			if replace_checker.is_valid() else {}
+	var ok := bool(_replace_plan.get("ok", false))
+	%ReplacePreviewLabel.text = String(_replace_plan.get("text", ""))
+	%ReplacePreviewLabel.visible = ok
+	var errors: PackedStringArray = _replace_plan.get("errors", PackedStringArray())
+	%ReplaceErrorLabel.text = "\n".join(errors)
+	%ReplaceErrorLabel.visible = not errors.is_empty()
+	%ReplaceButton.disabled = not ok
 
 
 ## Art eines Katalog-Assets: „Wrapper“ oder „Handszene“.

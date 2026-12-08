@@ -250,6 +250,75 @@ focus_mode = 0
 disabled = true
 text = "Löschen"
 
+[node name="ReplaceTitleLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Austauschen"
+
+[node name="ReplaceTargetOption" type="OptionButton" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+
+[node name="ReplaceScopeChoices" type="GridContainer" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChoiceGrid"
+columns = 2
+
+[node name="ReplaceAllButton" type="Button" parent="Rows/ListBox/DetailBox/ReplaceScopeChoices"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_type_variation = &"ChoiceButton"
+toggle_mode = true
+button_pressed = true
+text = "Alle Gebiete"
+
+[node name="ReplaceOneButton" type="Button" parent="Rows/ListBox/DetailBox/ReplaceScopeChoices"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_type_variation = &"ChoiceButton"
+toggle_mode = true
+text = "Ein Gebiet"
+
+[node name="ReplaceZoneOption" type="OptionButton" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+focus_mode = 0
+
+[node name="ReplacePreviewLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"BodyText"
+autowrap_mode = 3
+
+[node name="ReplaceErrorLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ErrorText"
+autowrap_mode = 3
+
+[node name="ReplaceHintLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
+[node name="ReplaceButton" type="Button" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+disabled = true
+text = "Austauschen"
+
 [node name="HintLabel" type="Label" parent="Rows"]
 unique_name_in_owner = true
 layout_mode = 2
