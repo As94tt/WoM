@@ -510,6 +510,18 @@ extends Node
 ##                                        (Kopien gewählt), abgelehntes Drehen
 ##                                        am Gebietsrand (Meldung). Dateien
 ##                                        bau159_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-asset-manager
+##                                        Asset-Manager (#162) auf der
+##                                        Wolfswiese (offline, Bau-Modus):
+##                                        Werkzeug „Assets“ mit Liste (ein
+##                                        Modell „noch nicht importiert“) und
+##                                        ausgefülltem Formular, doppelte ID
+##                                        gesperrt, neues Asset im Katalog,
+##                                        zweimal in der Welt gesetzt. Modelle
+##                                        und Zielordner nur unter
+##                                        user://bau_tour/ (Kopien der
+##                                        training_dummy.glb), nichts gespeichert.
+##                                        Dateien bau162_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -578,6 +590,7 @@ const ARG_SCALE := "--ui-screenshots-skalieren"
 const ARG_GRID_RANDOM := "--ui-screenshots-raster-zufall"
 const ARG_MULTI_SELECT := "--ui-screenshots-mehrfachauswahl"
 const ARG_GROUP_TRANSFORM := "--ui-screenshots-gruppe-transform"
+const ARG_ASSET_MANAGER := "--ui-screenshots-asset-manager"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -654,6 +667,7 @@ var _scale_tour := false
 var _grid_random_tour := false
 var _multi_select_tour := false
 var _group_transform_tour := false
+var _asset_manager_tour := false
 var _is_client := false
 
 
@@ -728,6 +742,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var grid_random := false
 	var multi_select := false
 	var group_transform := false
+	var asset_manager := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -856,6 +871,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			multi_select = true
 		elif arg == ARG_GROUP_TRANSFORM:
 			group_transform = true
+		elif arg == ARG_ASSET_MANAGER:
+			asset_manager = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -929,6 +946,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._grid_random_tour = grid_random and hud
 	node._multi_select_tour = multi_select and hud
 	node._group_transform_tour = group_transform and hud
+	node._asset_manager_tour = asset_manager and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -936,7 +954,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _group_transform_tour:
+	if _asset_manager_tour:
+		_run_asset_manager_tour()
+	elif _group_transform_tour:
 		_run_group_transform_tour()
 	elif _multi_select_tour:
 		_run_multi_select_tour()
@@ -10295,6 +10315,169 @@ func _run_group_transform_tour() -> void:
 	var report := mode.save()
 	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
 	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- Asset-Manager (#162) ------------------------------------------------------------
+
+func _asset_manager_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau162_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Datei kopieren (Ordner wird angelegt); lines_without: Zeilen mit diesem
+## Anfang auslassen (z. B. „uid=“ in einer .import-Kopie).
+func _asset_manager_copy(from: String, to: String, lines_without := "") -> void:
+	DirAccess.make_dir_recursive_absolute(to.get_base_dir())
+	var f := FileAccess.open(to, FileAccess.WRITE)
+	if lines_without == "":
+		f.store_buffer(FileAccess.get_file_as_bytes(from))
+	else:
+		var kept := PackedStringArray()
+		for line in FileAccess.get_file_as_string(from).split("\n"):
+			if not line.begins_with(lines_without):
+				kept.append(line)
+		f.store_string("\n".join(kept))
+	f.close()
+
+
+## Stand im Log („Probe:“): Liste, Formular, Sperrgrund, Werkzeug, Infofeld.
+func _asset_manager_log(label: String, mode: BuildMode, panel: BuildAssetPanel) -> void:
+	var listed := PackedStringArray()
+	for path in panel.get_listed_models():
+		listed.append("%s%s" % [path.get_file(), " (nicht importiert)" if panel.get_model_button(path).disabled else ""])
+	print("Probe: %s – Werkzeug %s, Liste [%s], Formular %s, %s, Sperrgrund „%s“, Anlegen %s, Infofeld „%s“" % [
+			label, mode.get_active_tool().tool_id, ", ".join(listed), panel.get_form(), panel.get_file_text(),
+			panel.get_error_text(), "frei" if not panel.get_create_button().disabled else "gesperrt",
+			mode.get_toolbar().get_info().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#162) auf der Wolfswiese: Werkzeug „Assets“ mit zwei
+## Modellen im Eingangsordner (eins importiert, eins „noch nicht
+## importiert“), ausgefülltes Formular, gesperrtes Anlegen bei doppelter ID,
+## nach „Anlegen“ das neue Asset im Katalog und zweimal in der Welt gesetzt.
+## Eingangs- und Zielordner liegen unter user://bau_tour/ (Kopien der
+## training_dummy.glb und der vorhandenen Assets); assets/welt/ und die
+## Gebiets-Szenen bleiben unverändert, gespeichert wird nichts.
+func _run_asset_manager_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var meadow: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Wolfswiese":
+			meadow = zone
+	if mode == null or meadow == null:
+		push_error("UiScreenshots: Bau-Modus oder Wolfswiese fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var zone_hashes := _build_zone_hashes()
+	var real_root := mode.catalog_data.root_dir
+	var real_hashes := {}
+	for scene in AssetWrapper.scenes_in(real_root):
+		real_hashes[scene] = FileAccess.get_md5(scene)
+	_build_redirect_saves(mode)
+	# Umgeleitete Ordner: Kopie der vorhandenen Assets als Zielordner, zwei
+	# Kopien der Übungspuppe als Eingangsordner (eine mit .import ohne uid,
+	# eine ohne .import = noch nicht importiert).
+	var root := BUILD_TOUR_DIR.path_join("welt")
+	var inbox := BUILD_TOUR_DIR.path_join("modelle")
+	for scene in AssetWrapper.scenes_in(real_root):
+		_asset_manager_copy(scene, root.path_join(scene.trim_prefix(real_root + "/")))
+	var dummy := "res://assets/models/training_dummy/training_dummy.glb"
+	_asset_manager_copy(dummy, inbox.path_join("uebungspuppe.glb"))
+	_asset_manager_copy(dummy + ".import", inbox.path_join("uebungspuppe.glb.import"), "uid=")
+	_asset_manager_copy(dummy, inbox.path_join("holzkiste.glb"))
+	var data := mode.catalog_data.duplicate() as AssetCatalogData
+	data.root_dir = root
+	data.inbox_dir = inbox
+	mode.catalog_data = data
+	mode.reload_catalog()
+	var at := func(x: float, z: float) -> Vector3:
+		var p := meadow.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	var center: Vector3 = at.call(-36, 30)
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(-6, 9, 13))
+	mode.clear_selection()
+	# 1. Werkzeug „Assets“: Liste, Modell gewählt, Formular ausgefüllt.
+	mode.select_tool(&"assets")
+	var tool := mode.get_active_tool() as BuildAssetTool
+	var panel := tool.get_panel()
+	var puppet := inbox.path_join("uebungspuppe.glb")
+	panel.get_model_button(puppet).button_pressed = true
+	panel.set_model_name("Übungspuppe")
+	panel.set_category("Puppen")
+	panel.set_collision(AssetWrapper.COLLISION_BOX)
+	panel.set_ground_snap(true)
+	await _wait(0.6)
+	_asset_manager_log("Tour Formular", mode, panel)
+	await _shot(_asset_manager_name("01_liste_formular"))
+	# 2. Doppelte ID („Zaun“ gibt es schon): Anlegen gesperrt, Grund rot.
+	panel.set_model_name("Zaun")
+	await _wait(0.4)
+	_asset_manager_log("Tour ID belegt", mode, panel)
+	await _shot(_asset_manager_name("02_id_belegt"))
+	# 3. Anlegen: Katalog neu, Werkzeug „Objekte“ mit dem neuen Asset.
+	panel.set_model_name("Übungspuppe")
+	panel.get_create_button().pressed.emit()
+	var path := root.path_join("puppen/uebungspuppe.tscn")
+	print("Probe: Wrapper-Szene %s angelegt %s" % [path, FileAccess.file_exists(path)])
+	for line in FileAccess.get_file_as_string(path).split("\n"):
+		if line != "":
+			print("Probe: Wrapper – %s" % line)
+	var place := mode.get_active_tool() as BuildPlaceTool
+	var thumbs := mode.get_thumbnails()
+	for i in 60:
+		if thumbs.get_thumbnail(path) != null:
+			break
+		await _wait(0.25)
+	if place != null:
+		place.get_panel().select_category(&"puppen")
+		place.update_mouse(mode.get_camera().unproject_position(at.call(-38, 30)))
+	await _wait(0.6)
+	if place != null:
+		place.update_mouse(mode.get_camera().unproject_position(at.call(-38, 30)))
+	await _wait(0.3)
+	print("Probe: Katalog – Eintrag %s" % mode.get_catalog().find(path))
+	_asset_manager_log("Tour angelegt", mode, panel)
+	await _shot(_asset_manager_name("03_katalog_neues_asset"))
+	# 4. Zweimal setzen (Klick in die Welt), das zweite ist ausgewählt.
+	var placed: Array[Node3D] = []
+	if place != null:
+		var camera := mode.get_camera()
+		for p: Vector2 in [Vector2(-38, 30), Vector2(-34, 31)]:
+			var node := place.click(camera.unproject_position(at.call(p.x, p.y)))
+			if node != null:
+				placed.append(node)
+		place.update_mouse(camera.unproject_position(at.call(-31, 34)))
+	# Näher heran: die Übungspuppe ist etwa 1 m groß.
+	var middle: Vector3 = at.call(-35, 31.5)
+	_build_look(mode, middle + Vector3(0, 0.5, 0), Vector3(-1.5, 3, 6))
+	if place != null:
+		place.update_mouse(mode.get_camera().unproject_position(at.call(-32.5, 33)))
+	await _wait(0.8)
+	for node in placed:
+		print("Probe: gesetzt %s (%s) bei %s, Kollision %s" % [node.name, node.scene_file_path,
+				node.global_position, AssetCatalog.has_world_collision(node)])
+	print("Probe: Verlauf %d „%s“" % [mode.history.undo_count(), mode.history.get_undo_name()])
+	_asset_manager_log("Tour gesetzt", mode, panel)
+	await _shot(_asset_manager_name("04_in_der_welt"))
+	var after := {}
+	for scene in AssetWrapper.scenes_in(real_root):
+		after[scene] = FileAccess.get_md5(scene)
+	print("Probe: assets/welt unverändert %s, echte Gebiets-Szenen unverändert %s" % [after == real_hashes,
+			_build_zone_hashes() == zone_hashes])
 	mode.stop()
 	mode.changes.clear()
 	get_tree().quit()

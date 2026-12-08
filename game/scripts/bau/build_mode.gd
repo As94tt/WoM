@@ -104,6 +104,13 @@ extends Node
 ## apply_group_add), nach dem die Gruppe wieder gewählt ist. Zahlenfeld und
 ## Spawner-Panel sind bei Gruppen aus; Drehen, Größe und Kopieren folgen in
 ## W2b-4 (#159).
+##
+## Seit #162 (W7a) legt das Werkzeug „Assets“ (BuildAssetTool) aus einer .glb
+## im Eingangsordner eine Wrapper-Szene unter assets/welt/<kategorie>/ an
+## (AssetWrapper); reload_catalog() liest den Katalog danach neu ein
+## (Signal catalog_reloaded), damit das neue Asset ohne Neustart im Werkzeug
+## „Objekte“ erscheint. catalog_data ist der Datensatz des Katalogs (Tour:
+## umgeleiteter Zielordner unter user://).
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -128,6 +135,8 @@ signal check_changed
 signal route_applied(zone_path: String, node_path: String)
 ## Raster ein- oder ausgeschaltet (#155).
 signal grid_changed(on: bool)
+## Katalog neu eingelesen (#162, z. B. nach „Anlegen“ im Asset-Manager).
+signal catalog_reloaded
 
 const TOGGLE_ACTION := &"toggle_build_mode"
 ## Esc beendet den Bau-Modus (das Spielmenü öffnet dort nicht).
@@ -210,6 +219,8 @@ var _active_tool: BuildTool = null
 
 ## Schrittweiten, Farben der Markierungen (Daten).
 var settings: BuildEditSettings = EDIT_SETTINGS
+## Datensatz des Asset-Katalogs (#162: Tests und Tour leiten ihn um).
+var catalog_data: AssetCatalogData = CATALOG_DATA
 ## Verlauf (Rückgängig/Wiederholen), bleibt bis zum Verlassen der Welt.
 var history := BuildHistory.new()
 ## Ungespeicherte Änderungen je Gebiet (für W1c/#132).
@@ -312,8 +323,8 @@ func _ready() -> void:
 	add_child(_spawner_editor)
 	_spawner_editor.setup(self)
 	_thumbnails = AssetThumbnails.new()
-	_thumbnails.cache_dir = CATALOG_DATA.preview_cache_dir
-	_thumbnails.size = CATALOG_DATA.thumbnail_size
+	_thumbnails.cache_dir = catalog_data.preview_cache_dir
+	_thumbnails.size = catalog_data.thumbnail_size
 	add_child(_thumbnails)
 	Network.players_changed.connect(_on_players_changed)
 
@@ -1294,7 +1305,14 @@ func get_input_errors() -> int:
 ## Asset-Katalog (beim ersten Aufruf eingelesen).
 func get_catalog() -> AssetCatalog:
 	if _catalog == null:
-		_catalog = AssetCatalog.scan(CATALOG_DATA)
+		_catalog = AssetCatalog.scan(catalog_data)
+	return _catalog
+
+
+## Katalog neu einlesen (#162: neue Wrapper-Szene ohne Neustart).
+func reload_catalog() -> AssetCatalog:
+	_catalog = AssetCatalog.scan(catalog_data)
+	catalog_reloaded.emit()
 	return _catalog
 
 

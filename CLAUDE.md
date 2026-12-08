@@ -45,6 +45,8 @@ WoM/
 ├── tools/blender/     ← Blender-Skripte für die Art-Pipeline (z. B. humanoid_rig.py: Skelett nach Godot-Profil)
 └── game/              ← Godot-Projekt (project.godot)
     ├── assets/        ← exportierte Modelle (.glb), Texturen, Audio
+    │   ├── modelle/   ← Eingangsordner für neue .glb; der Asset-Manager im Bau-Modus macht daraus Vorlagen
+    │   ├── welt/      ← platzierbare Vorlagen (Wrapper-.tscn) je Kategorie; erscheinen automatisch im Bau-Katalog
     │   └── ui/        ← theme.tres (zentrales UI-Theme), fonts/ (Schriften + Lizenzen), icons/<kategorie>/<id>.png
     ├── lokal/         ← nur auf dem eigenen PC (über .git/info/exclude ignoriert), z. B. Testmodelle mit fremder Lizenz – nie committen!
     │   └── modelle/   ← lokale Volksmodelle <volk>.tres, gehen data/modelle/ vor

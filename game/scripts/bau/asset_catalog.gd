@@ -13,6 +13,11 @@ extends RefCounted
 ## "name": Anzeigename, "node_name": Knotenname beim Setzen (Dateiname in
 ## PascalCase), "collision": Kollision auf der Ebene „Welt“ (sonst Hinweis
 ## „ohne Kollision“)}.
+##
+## Seit #162 tragen Wrapper-Szenen aus dem Asset-Manager ihren Anzeigenamen
+## (und bei einer neuen Kategorie deren Namen) als Metadaten an der Wurzel
+## (AssetWrapper.META_DISPLAY_NAME, META_CATEGORY_NAME). Der Katalog zeigt
+## sie an; Namen aus den Daten (entries, category_names) gehen vor.
 
 ## Physik-Ebene „Welt“ (Ebene 1): blockiert Figuren und das NavMesh.
 const WORLD_LAYER := 1
@@ -21,6 +26,8 @@ const NO_COLLISION_HINT := "ohne Kollision"
 var data: AssetCatalogData = null
 var _items: Array[Dictionary] = []
 var _categories: Array[Dictionary] = []
+## Ordner → Kategoriename aus den Metadaten einer Wrapper-Szene (#162).
+var _category_labels: Dictionary = {}
 
 
 ## Katalog aus den Daten einlesen.
@@ -41,6 +48,21 @@ static func node_name_for(scene_path: String) -> String:
 static func display_name_for(scene_path: String) -> String:
 	var text := scene_path.get_file().get_basename().replace("_", " ").strip_edges()
 	return text.substr(0, 1).to_upper() + text.substr(1) if text != "" else text
+
+
+## Metadatum key an der Wurzel der Szene (ohne Instanziieren) oder "".
+static func scene_root_meta(scene_path: String, key: String) -> String:
+	var scene := load(scene_path) as PackedScene
+	if scene == null:
+		return ""
+	var state := scene.get_state()
+	if state.get_node_count() == 0:
+		return ""
+	var property := "metadata/" + key
+	for i in state.get_node_property_count(0):
+		if state.get_node_property_name(0, i) == property:
+			return String(state.get_node_property_value(0, i))
+	return ""
 
 
 ## Hat die Szene eine Kollision auf der Ebene „Welt“ (Körper mit Form oder
@@ -109,11 +131,14 @@ func category_name(category: StringName) -> String:
 		return data.category_names[category]
 	if data != null and data.category_names.has(String(category)):
 		return data.category_names[String(category)]
+	if _category_labels.has(category):
+		return _category_labels[category]
 	return String(category)
 
 
 func _scan() -> void:
 	_items.clear()
+	_category_labels.clear()
 	var seen: Dictionary = {}
 	if data == null:
 		return
@@ -135,6 +160,11 @@ func _scan() -> void:
 
 
 func _make_item(path: String, category: StringName, display_name: String) -> Dictionary:
+	if display_name == "":
+		display_name = scene_root_meta(path, AssetWrapper.META_DISPLAY_NAME)
+	var label := scene_root_meta(path, AssetWrapper.META_CATEGORY_NAME)
+	if label != "" and not _category_labels.has(category):
+		_category_labels[category] = label
 	return {"path": path, "category": category,
 			"name": display_name if display_name != "" else display_name_for(path),
 			"node_name": node_name_for(path), "collision": scene_has_world_collision(path)}

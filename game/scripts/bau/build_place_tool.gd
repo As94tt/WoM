@@ -61,6 +61,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if build_mode != null:
 		build_mode.grid_changed.connect(func(_on: bool) -> void: _update_preview())
+		# Seit #162: neues Asset aus dem Asset-Manager gleich in der Leiste.
+		build_mode.catalog_reloaded.connect(_on_catalog_reloaded)
 
 
 func activate() -> void:
@@ -89,6 +91,11 @@ func get_panel() -> BuildCatalogPanel:
 		_panel.random_yaw_toggled.connect(set_random_yaw)
 		_panel.random_scale_toggled.connect(set_random_scale)
 	return _panel
+
+
+func _on_catalog_reloaded() -> void:
+	if _panel != null:
+		_panel.setup(build_mode.get_catalog(), build_mode.get_thumbnails())
 
 
 ## Bedienzeile unter dem Katalog.

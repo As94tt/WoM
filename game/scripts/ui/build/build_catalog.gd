@@ -144,6 +144,9 @@ func _build_categories() -> void:
 	_add_category_button(ALL, "Alle (%d)" % total)
 	for category in _catalog.get_categories():
 		_add_category_button(category["id"], "%s (%d)" % [category["name"], category["count"]])
+	# Neu eingelesen (#162): fehlt die gewählte Kategorie, gilt „Alle“.
+	if not _category_buttons.has(_category):
+		_category = ALL
 	_category_buttons[_category].set_pressed_no_signal(true)
 
 

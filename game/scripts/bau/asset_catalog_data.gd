@@ -12,6 +12,9 @@ extends Resource
 
 ## Ordner des Katalogs.
 @export_dir var root_dir: String = "res://assets/welt"
+## Eingangsordner für eigene Modelle (.glb), aus denen der Asset-Manager
+## (#162) Wrapper-Szenen unter root_dir anlegt; die .glb bleiben dort liegen.
+@export_dir var inbox_dir: String = "res://assets/modelle"
 ## Ordnername → Anzeigename, in dieser Reihenfolge („baeume“ → „Bäume“).
 @export var category_names: Dictionary = {}
 ## Zusätzliche Szenen außerhalb von root_dir.

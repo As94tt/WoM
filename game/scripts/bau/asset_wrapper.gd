@@ -1,0 +1,391 @@
+class_name AssetWrapper
+extends RefCounted
+## Wrapper-Szenen für eigene Modelle (Ticket #162, W7a, Asset-Manager im
+## Bau-Modus). Aus einer importierten .glb im Eingangsordner
+## (AssetCatalogData.inbox_dir, Standard res://assets/modelle/) entsteht
+## <root_dir>/<kategorie>/<id>.tscn:
+##
+##     [node name="GrosserZaun" type="Node3D"]      ← Wurzel, bei „auf den
+##     script = ExtResource(ground_snap.gd)            Boden setzen“ mit GroundSnap
+##     metadata/anzeigename = "Großer Zaun"         ← eingetippter Name (Katalog)
+##     metadata/kategoriename = "Zäune"             ← nur bei neuer Kategorie
+##     [node name="Modell" instance=<die .glb>]     ← um position.y angehoben:
+##                                                     Unterkante auf y = 0
+##     [node name="Kollision" type="StaticBody3D"]  ← nur bei „Kiste“: Ebene 1
+##     [node name="Form" type="CollisionShape3D"]      (Welt), Maske 0 wie die
+##                                                     Props, BoxShape3D aus den
+##                                                     Mesh-Grenzen
+##
+## Die .glb bleibt im Eingangsordner liegen; die Wrapper-Szene verweist per
+## Pfad (und uid aus der .glb.import, sofern lesbar) darauf. Gesetzte Objekte
+## bleiben reine Verweise auf die Wrapper-Szene, deshalb gelten spätere
+## Änderungen an ihr für alle gesetzten Exemplare. Geschrieben wird nur die
+## Wrapper-Szene (atomar über <id>.tscn.tmp wie BuildSaver), nie eine
+## Gebiets-Szene, und nie eine vorhandene Datei überschrieben.
+##
+## Ein Modell gilt als „eingebunden“, sobald eine .tscn unter root_dir seinen
+## Pfad enthält (Textsuche); es erscheint dann nicht mehr in der Liste.
+## Ohne <datei>.glb.import (der Editor hat es noch nicht eingelesen) bleibt
+## „Anlegen“ gesperrt: Ein laufendes Spiel importiert keine Modelle.
+
+const GROUND_SNAP_SCRIPT := "res://scripts/world/ground_snap.gd"
+## Kollision aus den Mesh-Grenzen bzw. keine.
+const COLLISION_BOX := &"kiste"
+const COLLISION_NONE := &"keine"
+const MODEL_NODE := "Modell"
+## Metadaten an der Wurzel der Wrapper-Szene: eingetippter Name (mit
+## Umlauten) und, bei einer neuen Kategorie, ihr eingetippter Name. Der
+## Katalog zeigt sie an (AssetCatalog).
+const META_DISPLAY_NAME := "anzeigename"
+const META_CATEGORY_NAME := "kategoriename"
+const COLLISION_NODE := "Kollision"
+const SHAPE_NODE := "Form"
+## Physik-Ebene „Welt“ wie AssetCatalog.WORLD_LAYER.
+const WORLD_LAYER := 1
+## Kleinste Kantenlänge der Kiste (flache Modelle, z. B. eine Platte).
+const MIN_BOX_SIZE := 0.05
+
+const NOT_IMPORTED := "Noch nicht importiert – Editor-Fenster kurz anklicken, damit Godot das Modell einliest."
+const NO_MODEL := "Erst ein Modell wählen."
+const NO_NAME := "Name fehlt."
+const BAD_NAME := "Name ergibt keine ID (nur Buchstaben und Ziffern zählen)."
+const NO_CATEGORY := "Kategorie fehlt."
+const ID_TAKEN := "ID „%s“ gibt es schon (%s): nichts angelegt."
+const MODEL_USED := "Modell ist bereits eingebunden (%s)."
+const NO_MESH := "Modell hat keine sichtbaren Meshes: keine Kiste möglich, Kollision „keine“ wählen."
+const NOT_LOADABLE := "Modell lässt sich nicht laden: %s"
+
+
+## ID aus einem Namen: klein, ä→ae, ö→oe, ü→ue, ß→ss, alles außer a–z und
+## 0–9 → „_“, mehrfache „_“ zusammengefasst, Ränder ohne „_“ („Großer Zaun“
+## → „grosser_zaun“). "" = kein gültiger Name.
+static func id_from_name(text: String) -> String:
+	var lower := text.strip_edges().to_lower()
+	for pair: Array in [["ä", "ae"], ["ö", "oe"], ["ü", "ue"], ["ß", "ss"]]:
+		lower = lower.replace(pair[0], pair[1])
+	var result := ""
+	for i in lower.length():
+		var c := lower[i]
+		var code := c.unicode_at(0)
+		var ok := (code >= 97 and code <= 122) or (code >= 48 and code <= 57)
+		if ok:
+			result += c
+		elif not result.ends_with("_"):
+			result += "_"
+	return result.trim_prefix("_").trim_suffix("_")
+
+
+## Knotenname der Wurzel (wie AssetCatalog.node_name_for: „grosser_zaun“ →
+## „GrosserZaun“).
+static func node_name_for_id(id: String) -> String:
+	return id.to_pascal_case()
+
+
+## Datei der Wrapper-Szene.
+static func scene_path_for(root_dir: String, category: String, id: String) -> String:
+	return root_dir.path_join(category).path_join(id + ".tscn")
+
+
+## Vom Editor eingelesen: <datei>.glb.import existiert und der Loader kennt
+## das Modell.
+static func is_imported(glb_path: String) -> bool:
+	return FileAccess.file_exists(glb_path + ".import") and ResourceLoader.exists(glb_path, "PackedScene")
+
+
+## uid aus der .glb.import („uid://…“) oder "".
+static func import_uid(glb_path: String) -> String:
+	var config := ConfigFile.new()
+	if config.load(glb_path + ".import") != OK:
+		return ""
+	var uid := String(config.get_value("remap", "uid", ""))
+	return uid if uid.begins_with("uid://") else ""
+
+
+## Alle .glb im Eingangsordner (auch in Unterordnern), sortiert.
+static func models_in(inbox_dir: String) -> PackedStringArray:
+	var result := PackedStringArray()
+	if not DirAccess.dir_exists_absolute(inbox_dir):
+		return result
+	for f in DirAccess.get_files_at(inbox_dir):
+		if f.get_extension().to_lower() == "glb":
+			result.append(inbox_dir.path_join(f))
+	for sub in DirAccess.get_directories_at(inbox_dir):
+		result.append_array(models_in(inbox_dir.path_join(sub)))
+	result.sort()
+	return result
+
+
+## Alle .tscn unter root_dir (rekursiv, wie der Katalog).
+static func scenes_in(root_dir: String) -> PackedStringArray:
+	return AssetCatalog._scenes_in(root_dir) if DirAccess.dir_exists_absolute(root_dir) else PackedStringArray()
+
+
+## Szene unter root_dir, die das Modell verwendet (Textsuche nach dem
+## Pfad), oder "".
+static func user_of(glb_path: String, root_dir: String) -> String:
+	var needle := "path=\"%s\"" % glb_path
+	for scene in scenes_in(root_dir):
+		if FileAccess.get_file_as_string(scene).contains(needle):
+			return scene
+	return ""
+
+
+## Noch nicht eingebundene Modelle: [{"path", "file", "name" (Vorschlag für
+## das Namensfeld), "imported": bool}, …].
+static func list_models(inbox_dir: String, root_dir: String) -> Array[Dictionary]:
+	var texts := PackedStringArray()
+	for scene in scenes_in(root_dir):
+		texts.append(FileAccess.get_file_as_string(scene))
+	var result: Array[Dictionary] = []
+	for path in models_in(inbox_dir):
+		var needle := "path=\"%s\"" % path
+		var taken := false
+		for text in texts:
+			if text.contains(needle):
+				taken = true
+				break
+		if taken:
+			continue
+		result.append({"path": path, "file": path.get_file(), "name": AssetCatalog.display_name_for(path),
+				"imported": is_imported(path)})
+	return result
+
+
+## Kategorien = Ordner unter root_dir, sortiert.
+static func categories_in(root_dir: String) -> PackedStringArray:
+	if not DirAccess.dir_exists_absolute(root_dir):
+		return PackedStringArray()
+	var result := DirAccess.get_directories_at(root_dir)
+	result.sort()
+	return result
+
+
+## Belegte IDs: Dateinamen aller Szenen unter root_dir (jede Kategorie) und
+## aller Katalog-Einträge → Pfad der Szene.
+static func taken_ids(root_dir: String, catalog: AssetCatalog = null) -> Dictionary:
+	var result := {}
+	for scene in scenes_in(root_dir):
+		result[scene.get_file().get_basename()] = scene
+	if catalog != null:
+		for item in catalog.get_items():
+			var id := String(item["path"]).get_file().get_basename()
+			if not result.has(id):
+				result[id] = item["path"]
+	return result
+
+
+## Szene mit dieser ID (oder demselben Knotennamen) oder "".
+static func id_user(id: String, taken: Dictionary) -> String:
+	if taken.has(id):
+		return taken[id]
+	var node_name := node_name_for_id(id)
+	for other: String in taken:
+		if node_name_for_id(other) == node_name:
+			return taken[other]
+	return ""
+
+
+## Hüllbox aller sichtbaren Meshes des Modells in seinen eigenen
+## Koordinaten (das Modell steht in der Wrapper-Szene an der Wurzel ohne
+## Versatz). Größe null, wenn es keine Meshes gibt oder es nicht lädt.
+static func measure(glb_path: String) -> AABB:
+	var scene := ResourceLoader.load(glb_path, "PackedScene") as PackedScene
+	if scene == null:
+		return AABB()
+	var root := scene.instantiate()
+	var box := local_mesh_aabb(root)
+	root.free()
+	return box
+
+
+## Hüllbox der sichtbaren Meshes unter root in dessen Koordinaten, ohne
+## Szenenbaum (Transforms von root abwärts aufmultipliziert).
+static func local_mesh_aabb(root: Node) -> AABB:
+	var result := AABB()
+	var found := false
+	var stack: Array = [[root, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var entry: Array = stack.pop_back()
+		var node: Node = entry[0]
+		var xform: Transform3D = entry[1]
+		if node != root and node is Node3D:
+			if not (node as Node3D).visible:
+				continue
+			xform = xform * (node as Node3D).transform
+		if node is MeshInstance3D or node is MultiMeshInstance3D:
+			var box := (node as VisualInstance3D).get_aabb()
+			if box.size != Vector3.ZERO:
+				var placed := xform * box
+				result = placed if not found else result.merge(placed)
+				found = true
+		for child in node.get_children():
+			stack.append([child, xform])
+	return result
+
+
+## Versatz nach oben, der die Unterkante der Hüllbox auf y = 0 bringt (auf
+## Millimeter; ohne Meshes 0).
+static func ground_offset(box: AABB) -> float:
+	if box.size == Vector3.ZERO:
+		return 0.0
+	var offset := snappedf(-box.position.y, 0.001)
+	return 0.0 if is_zero_approx(offset) else offset
+
+
+## Kiste aus einer Hüllbox: Mitte und Größe auf Millimeter gerundet, jede
+## Kante mindestens MIN_BOX_SIZE.
+static func collision_box(box: AABB) -> AABB:
+	var size := box.size.snappedf(0.001).max(Vector3.ONE * MIN_BOX_SIZE)
+	var center := (box.position + box.size * 0.5).snappedf(0.001)
+	return AABB(center - size * 0.5, size)
+
+
+## Vector3 wie in .tscn, auf Millimeter („Vector3(0.64, 1, 0.189)“).
+static func vector_text(v: Vector3) -> String:
+	var parts := PackedStringArray()
+	for value: float in [v.x, v.y, v.z]:
+		parts.append(String.num(0.0 if is_zero_approx(value) else value, 3).trim_suffix(".0"))
+	return "Vector3(%s)" % ", ".join(parts)
+
+
+## Text der Wrapper-Szene. box nur bei collision == COLLISION_BOX.
+## model_offset hebt das Modell an (Unterkante der Mesh-Grenzen auf y = 0),
+## box ist dann schon mit angehoben. display_name und category_name stehen
+## als Metadaten an der Wurzel (META_DISPLAY_NAME, META_CATEGORY_NAME), wenn
+## nicht leer.
+static func scene_text(model_path: String, uid: String, node_name: String, collision: StringName,
+		box: AABB, ground_snap: bool, model_offset := 0.0, display_name := "", category_name := "") -> String:
+	var lines := PackedStringArray(["[gd_scene format=3]", ""])
+	var uid_part := " uid=\"%s\"" % uid if uid != "" else ""
+	lines.append("[ext_resource type=\"PackedScene\"%s path=\"%s\" id=\"1_modell\"]" % [uid_part, model_path])
+	if ground_snap:
+		lines.append("[ext_resource type=\"Script\" path=\"%s\" id=\"2_snap\"]" % GROUND_SNAP_SCRIPT)
+	lines.append("")
+	var with_box := collision == COLLISION_BOX
+	if with_box:
+		lines.append("[sub_resource type=\"BoxShape3D\" id=\"BoxShape3D_kiste\"]")
+		lines.append("size = %s" % vector_text(box.size))
+		lines.append("")
+	lines.append("[node name=\"%s\" type=\"Node3D\"]" % node_name)
+	if ground_snap:
+		lines.append("script = ExtResource(\"2_snap\")")
+	if display_name != "":
+		lines.append("metadata/%s = %s" % [META_DISPLAY_NAME, var_to_str(display_name)])
+	if category_name != "":
+		lines.append("metadata/%s = %s" % [META_CATEGORY_NAME, var_to_str(category_name)])
+	lines.append("")
+	lines.append("[node name=\"%s\" parent=\".\" instance=ExtResource(\"1_modell\")]" % MODEL_NODE)
+	if not is_zero_approx(model_offset):
+		lines.append("position = %s" % vector_text(Vector3(0, model_offset, 0)))
+	if with_box:
+		lines.append("")
+		lines.append("[node name=\"%s\" type=\"StaticBody3D\" parent=\".\"]" % COLLISION_NODE)
+		lines.append("collision_layer = %d" % WORLD_LAYER)
+		lines.append("collision_mask = 0")
+		lines.append("")
+		lines.append("[node name=\"%s\" type=\"CollisionShape3D\" parent=\"%s\"]" % [SHAPE_NODE, COLLISION_NODE])
+		lines.append("position = %s" % vector_text(box.get_center()))
+		lines.append("shape = SubResource(\"BoxShape3D_kiste\")")
+	lines.append("")
+	return "\n".join(lines)
+
+
+## Formular prüfen. form = {"model": .glb-Pfad, "name": Anzeigename,
+## "category": Ordnername (schon als ID), optional "category_name":
+## eingetippter Name einer neuen Kategorie, "collision": COLLISION_BOX oder
+## COLLISION_NONE, "ground_snap": bool}. Ergebnis: Grund oder "".
+static func validate(form: Dictionary, root_dir: String, catalog: AssetCatalog = null) -> String:
+	var model := String(form.get("model", ""))
+	if model == "":
+		return NO_MODEL
+	if not is_imported(model):
+		return NOT_IMPORTED
+	var used := user_of(model, root_dir)
+	if used != "":
+		return MODEL_USED % BuildSaver.display_path(used)
+	if String(form.get("name", "")).strip_edges() == "":
+		return NO_NAME
+	var id := id_from_name(String(form.get("name", "")))
+	if id == "":
+		return BAD_NAME
+	if id_from_name(String(form.get("category", ""))) == "":
+		return NO_CATEGORY
+	var other := id_user(id, taken_ids(root_dir, catalog))
+	if other != "":
+		return ID_TAKEN % [id, BuildSaver.display_path(other)]
+	return ""
+
+
+## Wrapper-Szene anlegen. Ergebnis {"ok": bool, "path": Szene oder "",
+## "error": Grund oder ""}. Nichts wird überschrieben; schlägt das Probeladen
+## fehl, wird die neue Datei wieder entfernt.
+static func create(form: Dictionary, root_dir: String, catalog: AssetCatalog = null) -> Dictionary:
+	var error := validate(form, root_dir, catalog)
+	if error != "":
+		return {"ok": false, "path": "", "error": error}
+	var model := String(form["model"])
+	var id := id_from_name(String(form["name"]))
+	var category := id_from_name(String(form["category"]))
+	var collision: StringName = form.get("collision", COLLISION_BOX)
+	var box := AABB()
+	# Unterkante der Mesh-Grenzen auf y = 0: das Modell steht auf dem Boden.
+	var measured := measure(model)
+	var offset := ground_offset(measured)
+	if collision == COLLISION_BOX:
+		if measured.size == Vector3.ZERO:
+			return {"ok": false, "path": "", "error": NO_MESH}
+		box = collision_box(AABB(measured.position + Vector3(0, offset, 0), measured.size))
+	var uid := import_uid(model)
+	_register_uid(uid, model)
+	var category_name := String(form.get("category_name", "")).strip_edges()
+	var text := scene_text(model, uid, node_name_for_id(id), collision, box, bool(form.get("ground_snap", true)),
+			offset, String(form["name"]).strip_edges(), category_name)
+	var path := scene_path_for(root_dir, category, id)
+	if FileAccess.file_exists(path):
+		return {"ok": false, "path": "", "error": ID_TAKEN % [id, BuildSaver.display_path(path)]}
+	var dir := path.get_base_dir()
+	var made_dir := not DirAccess.dir_exists_absolute(dir)
+	if made_dir:
+		DirAccess.make_dir_recursive_absolute(dir)
+	var write_error := _write_new(path, text)
+	if write_error == "":
+		var scene := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
+		if scene == null or not scene.can_instantiate():
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+			write_error = NOT_LOADABLE % BuildSaver.display_path(path)
+	if write_error != "":
+		if made_dir and DirAccess.get_files_at(dir).is_empty():
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(dir))
+		return {"ok": false, "path": "", "error": write_error}
+	return {"ok": true, "path": path, "error": ""}
+
+
+## uid der .glb im laufenden Spiel bekannt machen (ein im Spiel neu
+## importiertes Modell kennt die UID-Tabelle des Prozesses noch nicht).
+static func _register_uid(uid: String, path: String) -> void:
+	if uid == "":
+		return
+	var id := ResourceUID.text_to_id(uid)
+	if id == ResourceUID.INVALID_ID:
+		return
+	if not ResourceUID.has_id(id):
+		ResourceUID.add_id(id, path)
+
+
+## text in <path>.tmp schreiben und auf path umbenennen (path existiert noch
+## nicht). "" oder Grund.
+static func _write_new(path: String, text: String) -> String:
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return "Datei %s nicht schreibbar." % BuildSaver.display_path(tmp)
+	f.store_buffer(text.to_utf8_buffer())
+	f.close()
+	if FileAccess.get_file_as_bytes(tmp) != text.to_utf8_buffer():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		return "Datei %s fehlerhaft geschrieben." % BuildSaver.display_path(tmp)
+	var err := DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path))
+	if err != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		return "Umbenennen fehlgeschlagen (%s)." % error_string(err)
+	return ""
