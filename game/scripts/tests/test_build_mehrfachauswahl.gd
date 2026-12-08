@@ -5,7 +5,10 @@ extends TestSuite
 ## Werkzeugwechsel, Infofeld, Zahlenfeld und Spawner-Panel aus, Umrisse je
 ## Objekt, Gruppe ziehen (mit Raster und Gebietsgrenze), Pfeiltasten (ein
 ## Schritt), Löschen mit „n von m nicht gelöscht“ (Spawner bleiben), Rückgängig
-## und Wiederholen wählen die Gruppe, Speichern und neu Laden. Alles auf
+## und Wiederholen wählen die Gruppe, Speichern und neu Laden. Seit #159
+## (W2b-4) auch Gruppe drehen, skalieren und kopieren (Mittelpunkt, abgelehnte
+## Schritte, nicht skalierbare Objekte, Spawner bleiben, Kopien gewählt,
+## eigene merge_key-Präfixe). Alles auf
 ## Kopien der Vorlage vorlagen/wolfswiese.tscn und von spawngruppen.csv unter
 ## user://; die echten Dateien werden nur gelesen (Prüfsumme vorher/nachher).
 
@@ -167,6 +170,37 @@ func test_hilfen() -> void:
 	check_equal(BuildMultiSelection.step_name(1, "löschen", "Zaun"), "Zaun löschen", "Name ein Objekt")
 
 
+func test_hilfen_gruppe_transform() -> void:
+	var points: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0), Vector2(2, 6)]
+	check_equal(BuildGroupTransform.center(points), Vector2(2, 2), "Mittelpunkt = Mittelwert")
+	check_equal(BuildGroupTransform.center([] as Array[Vector2]), Vector2.ZERO, "leer: Ursprung")
+	var pair: Array[Vector2] = [Vector2(1, 0), Vector2(-1, 0)]
+	var turned := BuildGroupTransform.rotate_points(pair, Vector2.ZERO, PI / 2.0)
+	check(turned[0].distance_to(Vector2(0, -1)) < EPS and turned[1].distance_to(Vector2(0, 1)) < EPS,
+			"90° wie Basis(UP, 90°): +X wird −Z: %s" % [turned])
+	var by_basis := Basis(Vector3.UP, 0.3) * Vector3(3, 0, 1)
+	var by_helper := BuildGroupTransform.rotate_points([Vector2(3, 1)] as Array[Vector2], Vector2.ZERO, 0.3)[0]
+	check(by_helper.distance_to(Vector2(by_basis.x, by_basis.z)) < EPS, "gleiche Drehrichtung wie yaw")
+	var stretched := BuildGroupTransform.scale_points(points, Vector2(2, 2), 2.0)
+	check_equal(stretched[0], Vector2(-2, -2), "vom Mittelpunkt aus gestreckt")
+	check_near(BuildGroupTransform.scale_factor(1, 0.1), 1.1, EPS, "+ = 1 + Schritt")
+	check_near(BuildGroupTransform.scale_factor(-1, 0.1), 1.0 / 1.1, EPS, "− = Kehrwert")
+	check_near(BuildGroupTransform.scaled(BuildGroupTransform.scaled(1.0, 1.1), 1.0 / 1.1), 1.0, EPS,
+			"+ dann − ergibt wieder 1")
+	check(BuildGroupTransform.scales_in_range([1.0, 3.6] as Array[float], 1.1, 0.25, 4.0), "3,96 erlaubt")
+	check(not BuildGroupTransform.scales_in_range([1.0, 3.7] as Array[float], 1.1, 0.25, 4.0), "4,07 zu groß")
+	check(not BuildGroupTransform.scales_in_range([0.26] as Array[float], 1.0 / 1.1, 0.25, 4.0), "0,236 zu klein")
+	var rects: Array[Rect2] = [Rect2(0, 0, 10, 10), Rect2()]
+	check(BuildGroupTransform.all_inside([Vector2(10, 0), Vector2(99, 99)] as Array[Vector2], rects),
+			"Rand inklusive; ohne Gebiet keine Grenze")
+	check(not BuildGroupTransform.all_inside([Vector2(10.1, 0), Vector2(0, 0)] as Array[Vector2], rects), "draußen")
+	check_equal(BuildMultiSelection.keep_size_text(1), "1 Objekt behält seine Größe.", "Hinweis ein Objekt")
+	check_equal(BuildMultiSelection.keep_size_text(2), "2 Objekte behalten ihre Größe.", "Hinweis mehrere")
+	var keys := BuildMultiSelection.keys_text(false, false, false)
+	check(keys.contains("drehen um die Mitte") and not keys.contains("Größe") and not keys.contains("kopiert")
+			and not keys.contains("löscht"), "nur, was für die Auswahl gilt: %s" % keys)
+
+
 # --- Auswahlmenge -------------------------------------------------------------------
 
 func test_auswahlmenge_anker_und_anzeige() -> void:
@@ -183,8 +217,10 @@ func test_auswahlmenge_anker_und_anzeige() -> void:
 	var info := _mode.info_text()
 	check(info.contains("Auswahl: 3 Objekte · Zaun, Zaun2, BaumKlein · Wolfswiese"), "Auswahlzeile: %s" % info)
 	check(not info.contains("X "), "keine Wertzeile")
-	check(info.contains("Entf löscht") and not info.contains("kopiert") and not info.contains("Größe"),
-			"Tastenzeile nur Gruppenbefehle")
+	check(info.contains(BuildMultiSelection.keys_text(true, true, true)),
+			"Tastenzeile mit Gruppenbefehlen (#159): %s" % info)
+	check(info.contains("drehen um die Mitte") and info.contains("Größe") and info.contains("kopiert")
+			and info.contains("Entf löscht"), "R, +/−, Strg+D und Entf genannt")
 	check(not _mode.get_toolbar().get_info().contains("Drehung"), "Zahlenfeld aus: %s" % _mode.get_toolbar().get_info())
 	# Toggle: herausnehmen und wieder aufnehmen.
 	_mode.toggle_selected(nodes[0])
@@ -204,14 +240,8 @@ func test_auswahlmenge_anker_und_anzeige() -> void:
 	_mode.select_nodes(nodes)
 	check(not _mode.is_multi_selected(), "im Werkzeug „Objekte“ keine Mehrfachauswahl")
 	_mode.select_tool(&"auswahl")
-	# Drehen, Größe, Kopieren bei Gruppen (W2b-4): nur Hinweis.
+	# Zahlenfeld bei Gruppen aus (Drehen, Größe, Kopieren: test_gruppe_*, #159).
 	_mode.select_nodes(nodes)
-	var steps := _mode.history.undo_count()
-	check(not _mode.rotate_selected(1), "R dreht keine Gruppe")
-	check(not _mode.scale_selected(1), "+ skaliert keine Gruppe")
-	check(_mode.duplicate_selected() == null, "Strg+D kopiert keine Gruppe")
-	check_equal(_mode.history.undo_count(), steps, "kein Verlaufsschritt")
-	check(_mode.info_text().contains(BuildMultiSelection.GROUP_SINGLE_ONLY), "Hinweis im Infofeld")
 	check_equal(_mode.set_field_value(&"x", "3"), "", "Zahlenfeld wirkt bei Gruppen nicht")
 	# Esc hebt die ganze Auswahl auf.
 	_mode._unhandled_input(_action(BuildMode.CANCEL_ACTION))
@@ -450,4 +480,207 @@ func test_speichern_und_neu_laden() -> void:
 		check(Vector2(zaun.position.x, zaun.position.z).distance_to(expected["Props/Zaun"]) < EPS,
 				"verschobener Zaun gespeichert")
 	reloaded.free()
+	_teardown()
+
+
+# --- Gruppe drehen, skalieren, kopieren (#159) ----------------------------------------
+
+func _positions(nodes: Array[Node3D]) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	for node in nodes:
+		result.append(_xz(node))
+	return result
+
+
+func test_gruppe_drehen() -> void:
+	_setup("drehen")
+	var nodes := _three()
+	_camera_above(nodes[1].global_position)
+	_mode.select_nodes(nodes, nodes[1])
+	var start := _positions(nodes)
+	var yaws: Array[float] = []
+	for node in nodes:
+		yaws.append(BuildSelection.yaw_of(node.transform.basis))
+	var center := BuildGroupTransform.center(start)
+	var steps := _mode.history.undo_count()
+	var angle := -deg_to_rad(_mode.settings.rotate_step_deg)
+	check(_mode.rotate_selected(1), "R dreht die Gruppe")
+	var expected := BuildGroupTransform.rotate_points(start, center, angle)
+	for i in 3:
+		check(_xz(nodes[i]).distance_to(expected[i]) < EPS, "%s um den Mittelpunkt gedreht" % nodes[i].name)
+		check_near(angle_difference(yaws[i], BuildSelection.yaw_of(nodes[i].transform.basis)), angle, EPS,
+				"%s um denselben Winkel gedreht" % nodes[i].name)
+	check(BuildGroupTransform.center(_positions(nodes)).distance_to(center) < EPS, "Mittelpunkt bleibt")
+	check_equal(_mode.history.undo_count(), steps + 1, "ein Schritt")
+	check_equal(_mode.history.get_undo_name(), "3 Objekte drehen", "Name des Schritts")
+	check(_mode.is_multi_selected() and _mode.get_selected() == nodes[1], "Gruppe bleibt gewählt")
+	# Kein Nachrasten bei Raster.
+	_mode.set_grid(true)
+	check(_mode.rotate_selected(1), "zweites R (Raster an)")
+	expected = BuildGroupTransform.rotate_points(start, center, angle * 2.0)
+	for i in 3:
+		check(_xz(nodes[i]).distance_to(expected[i]) < EPS, "%s nicht aufs Raster gerastet" % nodes[i].name)
+	_mode.set_grid(false)
+	check_equal(_mode.history.undo_count(), steps + 1, "R-Folge = ein Schritt (merge_key)")
+	# Pfeiltaste danach: eigener Schritt (anderer Präfix).
+	check(_mode.nudge_selected(Vector2(1, 0)), "Pfeil rechts")
+	check_equal(_mode.history.undo_count(), steps + 2, "Bewegen verschmilzt nicht mit Drehen")
+	_mode.undo()
+	_mode.select_node(null)
+	_mode.undo()
+	for i in 3:
+		check(_xz(nodes[i]).distance_to(start[i]) < EPS, "Rückgängig: %s zurück" % nodes[i].name)
+		check_near(BuildSelection.yaw_of(nodes[i].transform.basis), yaws[i], EPS, "Drehung zurück")
+	check_equal(_mode.get_selection().size(), 3, "Rückgängig wählt die Gruppe")
+	_mode.redo()
+	check(_xz(nodes[0]).distance_to(expected[0]) < EPS, "Wiederholen dreht wieder")
+	# Würde ein Objekt das Gebiet verlassen: ganzer Schritt abgelehnt.
+	var rect := _zone.get_rect()
+	var a := _mode.place_scene(ZAUN, Vector2(rect.position.x + 0.2, 10), 0.0)
+	var b := _mode.place_scene(ZAUN, Vector2(rect.position.x + 0.2, 20), 0.0)
+	_mode.select_nodes([a, b] as Array[Node3D])
+	var edge := _positions([a, b] as Array[Node3D])
+	steps = _mode.history.undo_count()
+	check(not _mode.rotate_selected(1), "über die Grenze: abgelehnt")
+	check(_xz(a).distance_to(edge[0]) < EPS and _xz(b).distance_to(edge[1]) < EPS, "nichts verändert")
+	check_equal(_mode.history.undo_count(), steps, "kein Schritt")
+	check(_mode.info_text().contains(BuildMultiSelection.LEAVES_ZONE), "Meldung im Infofeld")
+	_teardown()
+
+
+func test_gruppe_skalieren() -> void:
+	_setup("skalieren")
+	var nodes := _three()
+	var teleport := _zone.get_node(^"Points/Teleport") as Node3D
+	var group: Array[Node3D] = [nodes[0], nodes[1], nodes[2], teleport]
+	_mode.select_nodes(group, nodes[0])
+	var start := _positions(group)
+	var center := BuildGroupTransform.center(start)
+	var factor := 1.0 + _mode.settings.scale_step
+	var steps := _mode.history.undo_count()
+	check(_mode.scale_selected(1), "+ skaliert die Gruppe")
+	var expected := BuildGroupTransform.scale_points(start, center, factor)
+	for i in 4:
+		check(_xz(group[i]).distance_to(expected[i]) < EPS, "%s vom Mittelpunkt aus gestreckt" % group[i].name)
+	for i in 3:
+		check_near(BuildSelection.scale_of(nodes[i].transform.basis), factor, EPS, "%s größer" % nodes[i].name)
+	check_near(BuildSelection.scale_of(teleport.transform.basis), 1.0, EPS, "Punkt behält seine Größe")
+	check_equal(_mode.history.get_undo_name(), "4 Objekte skalieren", "Name des Schritts")
+	check(_mode.info_text().contains("1 Objekt behält seine Größe."), "Hinweis: %s" % _mode.info_text())
+	check(_mode.scale_selected(-1), "− skaliert zurück")
+	for i in 4:
+		check(_xz(group[i]).distance_to(start[i]) < EPS, "%s wieder am Ausgang" % group[i].name)
+	check_near(BuildSelection.scale_of(nodes[0].transform.basis), 1.0, EPS, "+ dann − = Ausgangsgröße")
+	check_equal(_mode.history.undo_count(), steps + 1, "Tastenfolge = ein Schritt (merge_key)")
+	_mode.scale_selected(1)
+	_mode.select_node(null)
+	_mode.undo()
+	check(_xz(teleport).distance_to(start[3]) < EPS, "Rückgängig: Punkt zurück")
+	check_equal(_mode.get_selection().size(), 4, "Rückgängig wählt die Gruppe")
+	# Grenze scale_max: ein Objekt bei 3,9 → ganzer Schritt abgelehnt.
+	var near_max := BuildSelection.get_value(nodes[0])
+	near_max["scale"] = 3.9
+	_mode.commit_value(nodes[0], BuildSelection.get_value(nodes[0]), near_max)
+	_mode.select_nodes(group, nodes[0])
+	start = _positions(group)
+	steps = _mode.history.undo_count()
+	check(not _mode.scale_selected(1), "über scale_max: abgelehnt")
+	check_near(BuildSelection.scale_of(nodes[1].transform.basis), 1.0, EPS, "auch die anderen unverändert")
+	check(_xz(nodes[1]).distance_to(start[1]) < EPS, "Positionen unverändert")
+	check_equal(_mode.history.undo_count(), steps, "kein Schritt")
+	check(_mode.info_text().contains(_mode.scale_limit_text()), "Grenzen-Hinweis")
+	# Nur nicht skalierbare: nur Hinweis, Tastenzeile ohne +/−.
+	var spawner := _mode.place_spawner("wolf_jung", Vector2(-30, 20))
+	_mode.select_nodes([teleport, spawner] as Array[Node3D])
+	check(not _mode.scale_selected(1), "nichts skalierbar")
+	check(_mode.info_text().contains(BuildMode.NOT_SCALABLE), "Hinweis NOT_SCALABLE")
+	check(_mode.info_text().contains(BuildMultiSelection.keys_text(false, false, false)), "Tastenzeile ohne +/−")
+	# Gebietsgrenze: Strecken würde ein Objekt hinausschieben.
+	var rect := _zone.get_rect()
+	var a := _mode.place_scene(ZAUN, Vector2(rect.position.x + 0.2, 10), 0.0)
+	var b := _mode.place_scene(ZAUN, Vector2(rect.position.x + 10.2, 10), 0.0)
+	_mode.select_nodes([a, b] as Array[Node3D])
+	check(not _mode.scale_selected(1), "Gruppe würde das Gebiet verlassen")
+	check(_mode.info_text().contains(BuildMultiSelection.LEAVES_ZONE), "Meldung")
+	check(_mode.scale_selected(-1), "zusammenziehen geht")
+	_teardown()
+
+
+func test_gruppe_kopieren() -> void:
+	_setup("kopieren")
+	var nodes := _three()
+	var teleport := _zone.get_node(^"Points/Teleport") as Node3D
+	var spawner := _mode.place_spawner("wolf_jung", Vector2(-30, 20))
+	var enemies := _zone.get_node(^"Enemies").get_child_count()
+	_camera_above(nodes[1].global_position)
+	check(_mode.copy_direction().distance_to(Vector2(1, 0)) < EPS, "Kamera-rechts = +X")
+	var group: Array[Node3D] = [nodes[0], nodes[1], nodes[2], teleport, spawner]
+	_mode.select_nodes(group, nodes[1])
+	var start := _positions(group)
+	var steps := _mode.history.undo_count()
+	var copy := _mode.duplicate_selected()
+	check(copy != null, "Strg+D kopiert die Gruppe")
+	check_equal(_mode.history.undo_count(), steps + 1, "ein Schritt")
+	check_equal(_mode.history.get_undo_name(), "3 Objekte kopieren", "Name des Schritts")
+	var copies: Array[Node3D] = [_zone.get_node_or_null(^"Props/Zaun3"), _zone.get_node_or_null(^"Props/Zaun4"),
+			_zone.get_node_or_null(^"Props/BaumKlein2")]
+	check(not copies.has(null), "Kopien mit eindeutigen Namen: Zaun3, Zaun4, BaumKlein2")
+	if copies.has(null):
+		_teardown()
+		return
+	check(copy == copies[1], "Rückgabe = Kopie des Ankers")
+	var offset := Vector2(_mode.settings.copy_offset, 0)
+	for i in 3:
+		check((_xz(copies[i]) - start[i]).distance_to(offset) < EPS, "%s starr um copy_offset versetzt" % copies[i].name)
+		check_near(BuildSelection.yaw_of(copies[i].transform.basis), BuildSelection.yaw_of(nodes[i].transform.basis),
+				EPS, "Drehung übernommen")
+		check(_xz(nodes[i]).distance_to(start[i]) < EPS, "Original %s bleibt" % nodes[i].name)
+	check_equal(_mode.get_selection(), copies, "nur die Kopien gewählt")
+	check(_mode.get_selected() == copies[1], "Anker = Kopie des Ankers")
+	check_equal(_zone.get_node(^"Enemies").get_child_count(), enemies, "Spawner nicht kopiert")
+	var info := _mode.info_text()
+	check(info.contains("2 von 5 nicht kopiert: nur Objekte unter Buildings und Props; Spawner einzeln kopieren."),
+			"Meldung: %s" % info)
+	# Rückgängig: Kopien weg, Originale gewählt; Wiederholen: Kopien gewählt.
+	_mode.undo()
+	check(_zone.get_node_or_null(^"Props/Zaun3") == null and _zone.get_node_or_null(^"Props/BaumKlein2") == null,
+			"Rückgängig entfernt die Kopien")
+	check_equal(_mode.get_selection(), group, "Rückgängig wählt die Originale")
+	check(_mode.get_selected() == nodes[1], "mit dem alten Anker")
+	_mode.redo()
+	check_equal(_mode.get_selection().size(), 3, "Wiederholen wählt die Kopien")
+	check(_mode.get_selected() != null and _mode.get_selected().name == &"Zaun4", "Anker = Kopie des Ankers")
+	# Speichern und neu laden.
+	var report := _mode.save()
+	check(report["ok"], "Kopien gespeichert: %s" % [report["lines"]])
+	var scene := ResourceLoader.load(_copy, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	var reloaded := scene.instantiate() as Node3D
+	for path: NodePath in [^"Props/Zaun3", ^"Props/Zaun4", ^"Props/BaumKlein2"]:
+		check(reloaded.get_node_or_null(path) != null, "%s nach dem Laden da" % path)
+	reloaded.free()
+	# Nur Nicht-Kopierbares: nichts.
+	_mode.select_nodes([teleport, spawner] as Array[Node3D])
+	steps = _mode.history.undo_count()
+	check(_mode.duplicate_selected() == null, "nichts kopierbar")
+	check_equal(_mode.history.undo_count(), steps, "kein Schritt")
+	check(_mode.info_text().contains("Nichts kopiert"), "Hinweis „Nichts kopiert“")
+	# Kein Platz: ein Objekt steht am rechten Rand.
+	var rect := _zone.get_rect()
+	var a := _mode.place_scene(ZAUN, Vector2(rect.end.x, 10), 0.0)
+	var b := _mode.place_scene(ZAUN, Vector2(rect.end.x - 3.0, 10), 0.0)
+	_mode.select_nodes([a, b] as Array[Node3D])
+	_camera_above(b.global_position)
+	steps = _mode.history.undo_count()
+	check(_mode.duplicate_selected() == null, "ohne Platz keine Kopie")
+	check_equal(_mode.history.undo_count(), steps, "kein Schritt")
+	check(_mode.info_text().contains(BuildMultiSelection.NO_ROOM), "Hinweis „Kein Platz“")
+	# Teilweise Platz: Versatz begrenzt, Gruppe bleibt starr.
+	var c := _mode.place_scene(ZAUN, Vector2(rect.end.x - 1.0, 30), 0.0)
+	var d := _mode.place_scene(ZAUN, Vector2(rect.end.x - 4.0, 30), 0.0)
+	_mode.select_nodes([c, d] as Array[Node3D], c)
+	var copy_c := _mode.duplicate_selected()
+	check(copy_c != null and absf(_xz(copy_c).x - rect.end.x) < EPS, "Versatz an der Grenze begrenzt")
+	var copied := _mode.get_selection()
+	check(copied.size() == 2 and absf((_xz(copied[1]) - _xz(copied[0])).x - (_xz(d) - _xz(c)).x) < EPS,
+			"Abstände bleiben")
 	_teardown()

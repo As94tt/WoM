@@ -502,6 +502,14 @@ extends Node
 ##                                        Löschen, Speichern (in eine Kopie
 ##                                        unter user://bau_tour/). Dateien
 ##                                        bau156_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-gruppe-transform
+##                                        Gruppe drehen, skalieren, kopieren
+##                                        (#159) auf der Wolfswiese (offline,
+##                                        Bau-Modus): Gruppe vor und nach R,
+##                                        mit + vergrößert, mit Strg+D kopiert
+##                                        (Kopien gewählt), abgelehntes Drehen
+##                                        am Gebietsrand (Meldung). Dateien
+##                                        bau159_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -569,6 +577,7 @@ const ARG_SPAWNER_PREVIEW := "--ui-screenshots-spawner-vorschau"
 const ARG_SCALE := "--ui-screenshots-skalieren"
 const ARG_GRID_RANDOM := "--ui-screenshots-raster-zufall"
 const ARG_MULTI_SELECT := "--ui-screenshots-mehrfachauswahl"
+const ARG_GROUP_TRANSFORM := "--ui-screenshots-gruppe-transform"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -644,6 +653,7 @@ var _spawner_preview_tour := false
 var _scale_tour := false
 var _grid_random_tour := false
 var _multi_select_tour := false
+var _group_transform_tour := false
 var _is_client := false
 
 
@@ -717,6 +727,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var scaling := false
 	var grid_random := false
 	var multi_select := false
+	var group_transform := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -843,6 +854,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			grid_random = true
 		elif arg == ARG_MULTI_SELECT:
 			multi_select = true
+		elif arg == ARG_GROUP_TRANSFORM:
+			group_transform = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -915,6 +928,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._scale_tour = scaling and hud
 	node._grid_random_tour = grid_random and hud
 	node._multi_select_tour = multi_select and hud
+	node._group_transform_tour = group_transform and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -922,7 +936,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _multi_select_tour:
+	if _group_transform_tour:
+		_run_group_transform_tour()
+	elif _multi_select_tour:
 		_run_multi_select_tour()
 	elif _grid_random_tour:
 		_run_grid_random_tour()
@@ -10181,6 +10197,103 @@ func _run_multi_select_tour() -> void:
 	await _wait(0.6)
 	_multi_select_log("Tour gespeichert", mode)
 	await _shot(_multi_select_name("05_rueckgaengig_gespeichert"))
+	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- Gruppe drehen, skalieren, kopieren (#159) ---------------------------------------
+
+func _group_transform_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau159_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Bildschirmfoto-Tour (#159) auf der Wolfswiese: drei Zäune und ein Baum
+## als Gruppe vor und nach zweimal R (um den Mittelpunkt), danach mit +
+## vergrößert, mit Strg+D kopiert (nur die Kopien gewählt) und eine Gruppe am
+## Gebietsrand, deren Drehung abgelehnt wird (Meldung). Speichern nur in eine
+## Kopie unter user://bau_tour/.
+func _run_group_transform_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var meadow: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Wolfswiese":
+			meadow = zone
+	if mode == null or meadow == null:
+		push_error("UiScreenshots: Bau-Modus oder Wolfswiese fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	_build_redirect_saves(mode)
+	mode.select_tool(&"auswahl")
+	var at := func(x: float, z: float) -> Vector3:
+		var p := meadow.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	var zaun := "res://assets/welt/zaeune/zaun.tscn"
+	var baum := "res://assets/welt/baeume/baum_klein.tscn"
+	var placed: Array[Node3D] = []
+	# x, z (lokal in der Wolfswiese), Drehung.
+	for p: Vector3 in [Vector3(-47, 50, 0.0), Vector3(-42, 50, 0.0), Vector3(-37, 50, 0.0), Vector3(-42, 45, 0.6)]:
+		var point: Vector3 = at.call(p.x, p.y)
+		var node := mode.place_scene(zaun if placed.size() < 3 else baum, Vector2(point.x, point.z), p.z)
+		if node != null:
+			placed.append(node)
+	mode.select_nodes(placed, placed[1])
+	var center: Vector3 = at.call(-42, 50)
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(0, 22, 18))
+	await _wait(0.6)
+	# 1. Gruppe vor dem Drehen.
+	_multi_select_log("Tour Gruppe vor dem Drehen", mode)
+	await _shot(_group_transform_name("01_vor_dem_drehen"))
+	# 2. Zweimal R: 30° um den Mittelpunkt.
+	mode.rotate_selected(1)
+	mode.rotate_selected(1)
+	await _wait(0.6)
+	_multi_select_log("Tour Gruppe gedreht", mode)
+	await _shot(_group_transform_name("02_gedreht"))
+	# 3. Dreimal +: Abstände und Größe wachsen.
+	for i in 3:
+		mode.scale_selected(1)
+	await _wait(0.6)
+	_multi_select_log("Tour Gruppe skaliert", mode)
+	await _shot(_group_transform_name("03_skaliert"))
+	# 4. Strg+D: Kopie nach Kamera-rechts, nur die Kopien gewählt.
+	mode.duplicate_selected()
+	await _wait(0.6)
+	_multi_select_log("Tour Gruppe kopiert", mode)
+	await _shot(_group_transform_name("04_kopiert"))
+	# 5. Zwei Zäune am Westrand untereinander: R würde einen hinausdrehen.
+	var rect := meadow.get_rect()
+	var edge: Array[Node3D] = []
+	for z: float in [40.0, 48.0]:
+		var world_z := (at.call(-42, z) as Vector3).z
+		var node := mode.place_scene(zaun, Vector2(rect.position.x + 0.3, world_z), PI / 2.0)
+		if node != null:
+			edge.append(node)
+	mode.select_nodes(edge)
+	var edge_center := Vector3(rect.position.x + 0.3, 0, 0)
+	edge_center.z = (edge[0].global_position.z + edge[edge.size() - 1].global_position.z) * 0.5
+	edge_center.y = mode.ground_height(edge_center.x, edge_center.z)
+	_build_look(mode, edge_center + Vector3(0, 1, 0), Vector3(14, 16, 12))
+	print("Probe: Drehen am Rand – %s" % mode.rotate_selected(1))
+	await _wait(0.6)
+	_multi_select_log("Tour Drehen abgelehnt", mode)
+	await _shot(_group_transform_name("05_drehen_abgelehnt"))
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
 	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
 	mode.stop()
 	mode.changes.clear()
