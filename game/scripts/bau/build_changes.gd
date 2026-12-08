@@ -552,6 +552,21 @@ func get_removed(zone_path: String) -> Array[Dictionary]:
 	return result
 
 
+## Ungespeichert gesetzte und gelöschte Exemplare einer Szene (#163, „Wo
+## benutzt?“): {Gebiets-Szene → {"added": n, "removed": m}}, nur Gebiete mit
+## mindestens einem.
+func unsaved_scene_counts(scene_path: String) -> Dictionary:
+	var result := {}
+	for part: Array in [[_added, "added"], [_removed, "removed"]]:
+		var by_zone: Dictionary = part[0]
+		for zone_path: String in by_zone:
+			for node_path: String in by_zone[zone_path]:
+				if String(by_zone[zone_path][node_path].get("scene", "")) == scene_path:
+					var counts: Dictionary = result.get_or_add(zone_path, {"added": 0, "removed": 0})
+					counts[part[1]] += 1
+	return result
+
+
 ## Namen, die in parent noch in der Datei stehen, aber gelöscht werden
 ## (dürfen für neue Objekte nicht vergeben werden).
 func removed_names(zone_path: String, parent: String) -> PackedStringArray:

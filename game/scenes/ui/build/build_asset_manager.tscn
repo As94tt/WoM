@@ -23,76 +23,107 @@ layout_mode = 2
 theme_type_variation = &"Subtitle"
 text = "Assets"
 
-[node name="InboxLabel" type="Label" parent="Rows"]
+[node name="ViewChoices" type="GridContainer" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChoiceGrid"
+columns = 2
+
+[node name="NewViewButton" type="Button" parent="Rows/ViewChoices"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_type_variation = &"ChoiceButton"
+toggle_mode = true
+button_pressed = true
+text = "Neues Asset"
+
+[node name="ListViewButton" type="Button" parent="Rows/ViewChoices"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_type_variation = &"ChoiceButton"
+toggle_mode = true
+text = "Vorhandene"
+
+[node name="NewBox" type="VBoxContainer" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_type_variation = &"ButtonList"
+
+[node name="InboxLabel" type="Label" parent="Rows/NewBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"SmallLabel"
 autowrap_mode = 3
 
-[node name="Scroll" type="ScrollContainer" parent="Rows"]
+[node name="Scroll" type="ScrollContainer" parent="Rows/NewBox"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
 
-[node name="Models" type="VBoxContainer" parent="Rows/Scroll"]
+[node name="Models" type="VBoxContainer" parent="Rows/NewBox/Scroll"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"ButtonList"
 
-[node name="EmptyLabel" type="Label" parent="Rows"]
+[node name="EmptyLabel" type="Label" parent="Rows/NewBox"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_type_variation = &"HintText"
 autowrap_mode = 3
 
-[node name="FormBox" type="VBoxContainer" parent="Rows"]
+[node name="FormBox" type="VBoxContainer" parent="Rows/NewBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"ButtonList"
 
-[node name="NameLabel" type="Label" parent="Rows/FormBox"]
+[node name="NameLabel" type="Label" parent="Rows/NewBox/FormBox"]
 layout_mode = 2
 theme_type_variation = &"SmallLabel"
 text = "Name"
 
-[node name="NameEdit" type="LineEdit" parent="Rows/FormBox"]
+[node name="NameEdit" type="LineEdit" parent="Rows/NewBox/FormBox"]
 unique_name_in_owner = true
 layout_mode = 2
 placeholder_text = "z. B. Großer Zaun"
 select_all_on_focus = true
 
-[node name="CategoryLabel" type="Label" parent="Rows/FormBox"]
+[node name="CategoryLabel" type="Label" parent="Rows/NewBox/FormBox"]
 layout_mode = 2
 theme_type_variation = &"SmallLabel"
 text = "Kategorie"
 
-[node name="CategoryOption" type="OptionButton" parent="Rows/FormBox"]
+[node name="CategoryOption" type="OptionButton" parent="Rows/NewBox/FormBox"]
 unique_name_in_owner = true
 layout_mode = 2
 focus_mode = 0
 
-[node name="NewCategoryEdit" type="LineEdit" parent="Rows/FormBox"]
+[node name="NewCategoryEdit" type="LineEdit" parent="Rows/NewBox/FormBox"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 placeholder_text = "Name der neuen Kategorie"
 select_all_on_focus = true
 
-[node name="CollisionLabel" type="Label" parent="Rows/FormBox"]
+[node name="CollisionLabel" type="Label" parent="Rows/NewBox/FormBox"]
 layout_mode = 2
 theme_type_variation = &"SmallLabel"
 text = "Kollision"
 
-[node name="CollisionChoices" type="GridContainer" parent="Rows/FormBox"]
+[node name="CollisionChoices" type="GridContainer" parent="Rows/NewBox/FormBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"ChoiceGrid"
 columns = 2
 
-[node name="BoxButton" type="Button" parent="Rows/FormBox/CollisionChoices"]
+[node name="BoxButton" type="Button" parent="Rows/NewBox/FormBox/CollisionChoices"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -102,7 +133,7 @@ toggle_mode = true
 button_pressed = true
 text = "Kiste"
 
-[node name="NoneButton" type="Button" parent="Rows/FormBox/CollisionChoices"]
+[node name="NoneButton" type="Button" parent="Rows/NewBox/FormBox/CollisionChoices"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -111,7 +142,7 @@ theme_type_variation = &"ChoiceButton"
 toggle_mode = true
 text = "keine"
 
-[node name="GroundCheck" type="CheckButton" parent="Rows/FormBox"]
+[node name="GroundCheck" type="CheckButton" parent="Rows/NewBox/FormBox"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -119,25 +150,105 @@ focus_mode = 0
 button_pressed = true
 text = "Auf den Boden setzen"
 
-[node name="FileLabel" type="Label" parent="Rows/FormBox"]
+[node name="FileLabel" type="Label" parent="Rows/NewBox/FormBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"SmallHintText"
 autowrap_mode = 3
 
-[node name="ErrorLabel" type="Label" parent="Rows/FormBox"]
+[node name="ErrorLabel" type="Label" parent="Rows/NewBox/FormBox"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_type_variation = &"ErrorText"
 autowrap_mode = 3
 
-[node name="CreateButton" type="Button" parent="Rows/FormBox"]
+[node name="CreateButton" type="Button" parent="Rows/NewBox/FormBox"]
 unique_name_in_owner = true
 layout_mode = 2
 focus_mode = 0
 disabled = true
 text = "Anlegen"
+
+[node name="ListBox" type="VBoxContainer" parent="Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_type_variation = &"ButtonList"
+
+[node name="AssetCountLabel" type="Label" parent="Rows/ListBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+autowrap_mode = 3
+
+[node name="AssetScroll" type="ScrollContainer" parent="Rows/ListBox"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Assets" type="VBoxContainer" parent="Rows/ListBox/AssetScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"ButtonList"
+
+[node name="DetailBox" type="VBoxContainer" parent="Rows/ListBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ButtonList"
+
+[node name="DetailNameLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="DetailKindLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
+[node name="UsageTitleLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Wo benutzt?"
+
+[node name="UsageLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"BodyText"
+autowrap_mode = 3
+
+[node name="UsageSumLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
+[node name="UnsavedUsageLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
+[node name="DeleteErrorLabel" type="Label" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ErrorText"
+autowrap_mode = 3
+
+[node name="DeleteButton" type="Button" parent="Rows/ListBox/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+disabled = true
+text = "Löschen"
 
 [node name="HintLabel" type="Label" parent="Rows"]
 unique_name_in_owner = true
