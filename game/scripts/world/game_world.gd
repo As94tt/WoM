@@ -1040,6 +1040,8 @@ func _setup_build_mode() -> void:
 	_build_mode.register_tool(BuildPlaceTool.new())
 	# Seit #139: Spawner anlegen (Gegner wählen, Klick setzt).
 	_build_mode.register_tool(BuildSpawnTool.new())
+	# Seit #146: Wegpunkte einer Patrouille auf dem ausgewählten Spawner.
+	_build_mode.register_tool(BuildRouteTool.new())
 
 
 ## Abschnitt „Bau-Modus“ im Entwickler-Panel: Ein/Aus und warum gesperrt.

@@ -274,8 +274,73 @@ static func spawn_shape_text(area: EnemySpawnArea) -> String:
 	if area.has_route():
 		return "Route (%d Wegpunkte, %s)" % [area.get_route_points().size(), route_mode_text(area)]
 	if has_radius_handle(area):
-		return "Radius %s m" % StatFormat.number(area.radius, 1)
+		var text := "Radius %s m" % StatFormat.number(area.radius, 1)
+		# Ein einzelner Wegpunkt (#146): noch keine Route.
+		return text + " · Route unvollständig (1 Wegpunkt)" if route_markers(area).size() == 1 else text
 	return "feste Punkte (%d)" % maxi(1, area.get_fixed_points().size())
+
+
+## Hinweis bei genau einem Wegpunkt (#146): noch keine Route, der Radius
+## gilt, Speichern ist gesperrt.
+const ROUTE_INCOMPLETE := "Route unvollständig (1 Wegpunkt): mindestens 2, bis dahin gilt der Radius."
+## Werkzeug „Route“ auf einem Bereich mit festen Punkten (#146).
+const ROUTE_FIXED_POINTS := "Feste Punkte und Route schließen sich aus."
+
+
+# --- Wegpunkte (#146) ----------------------------------------------------------------
+
+## Darf der Spawnbereich eine Route bekommen? Nicht mit festen Punkten
+## (Marker3D-Kinder, z. B. Boss oder Hauptmann) und nicht als einzelner
+## Punkt (Radius 0 ohne Route).
+static func can_have_route(area: EnemySpawnArea) -> bool:
+	if area == null or not area.get_fixed_points().is_empty():
+		return false
+	return area.radius > 0.0 or area.get_route_node() != null
+
+
+## Alle Wegpunkte (Marker3D unter „Route“) in Reihenfolge, auch wenn es
+## weniger als zwei sind (EnemySpawnArea.get_route_points zählt erst ab zwei).
+static func route_markers(area: EnemySpawnArea) -> Array[Marker3D]:
+	var result: Array[Marker3D] = []
+	var route := area.get_route_node() if area != null else null
+	if route == null:
+		return result
+	for child in route.get_children():
+		if child is Marker3D:
+			result.append(child)
+	return result
+
+
+## Stand der Route für Verlauf, BuildChanges und Patcher: {"transform":
+## Lage von „Route“ (ohne Route die Einheitsmatrix), "points": [{"name",
+## "transform"}, …]}.
+static func route_state(area: EnemySpawnArea) -> Dictionary:
+	var route := area.get_route_node()
+	var points: Array = []
+	for marker in route_markers(area):
+		points.append({"name": String(marker.name), "transform": marker.transform})
+	return {"transform": route.transform if route != null else Transform3D.IDENTITY, "points": points}
+
+
+## Darf ein Wegpunkt an Stelle index (index = Anzahl: hinten anhängen) auf
+## xz liegen? Mindestabstand zu den Nachbarn in der Reihenfolge der Route.
+static func route_point_allowed(points: Array[Vector2], index: int, xz: Vector2, min_distance: float) -> bool:
+	for neighbour in [index - 1, index + 1]:
+		if neighbour < 0 or neighbour >= points.size() or neighbour == index:
+			continue
+		if points[neighbour].distance_to(xz) < min_distance - 0.0001:
+			return false
+	return true
+
+
+## Wo der Strahl den Ring eines Wegpunkts trifft (Scheibe mit
+## spawn_point_ring_radius auf Höhe der Markierung) oder null.
+static func route_point_hit(point: Node3D, from: Vector3, dir: Vector3, settings: BuildEditSettings) -> Variant:
+	var c := marker_position(point)
+	var hit: Variant = Plane(Vector3.UP, c.y + 0.1).intersects_ray(from, dir)
+	if hit == null or Vector2(hit.x - c.x, hit.z - c.z).length() > settings.spawn_point_ring_radius:
+		return null
+	return hit
 
 
 ## „hin und zurück“ bzw. „Rundlauf“ (#145).

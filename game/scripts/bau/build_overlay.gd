@@ -16,6 +16,10 @@ extends Node3D
 ##   kein Griff),
 ## - seit #139 der Kreis unter dem Mauszeiger beim Setzen eines Spawners
 ##   (Farben wie die Hüllbox-Vorschau beim Setzen).
+## - seit #146 am ausgewählten Spawnbereich die Nummern 1, 2, 3 … über den
+##   Wegpunkten (Label3D), bei nur einem Wegpunkt (noch keine Route) ein
+##   kleiner Kreis um ihn, und im Werkzeug „Route“ der aktive Wegpunkt hell
+##   (die übrigen Kreise der Route dann dunkel),
 ## folgt den Knoten jedes Bild (auch nach Verschieben, Drehen, Rückgängig)
 ## und hängt nie an den Knoten der Gebiets-Szene selbst. Farben und Größen aus
 ## BuildEditSettings (Daten), keine UI-Farben.
@@ -46,6 +50,12 @@ var _ring_selected_material: StandardMaterial3D = null
 var _handle: MeshInstance3D = null
 ## Kreis beim Setzen eines Spawners (#139).
 var _spawn_preview: MeshInstance3D = null
+## Nummern der Wegpunkte des ausgewählten Bereichs (#146).
+var _route_labels: Array[Label3D] = []
+## Kreis um einen einzelnen Wegpunkt (noch keine Route, #146).
+var _route_single_ring: MeshInstance3D = null
+## Aktiver Wegpunkt im Werkzeug „Route“ (-1 = keiner, #146).
+var _active_route_point := -1
 
 
 func _init() -> void:
@@ -102,6 +112,15 @@ func _ready() -> void:
 	_spawn_preview.material_override = _placement_material
 	_spawn_preview.visible = false
 	add_child(_spawn_preview)
+	# Einzelner Wegpunkt (#146): kleiner Kreis wie bei festen Punkten.
+	_route_single_ring = MeshInstance3D.new()
+	_route_single_ring.name = "RouteSingleRing"
+	_route_single_ring.mesh = _ring_mesh
+	_route_single_ring.layers = _dev_layer()
+	_route_single_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_route_single_ring.material_override = _ring_selected_material
+	_route_single_ring.visible = false
+	add_child(_route_single_ring)
 
 
 ## Kreis mit radius um center (Welt, am Boden) beim Setzen eines Spawners
@@ -200,6 +219,61 @@ func get_route_lines_for(area: Object) -> Array:
 	return _route_lines.get(area, [])
 
 
+## Aktiven Wegpunkt des ausgewählten Bereichs setzen (#146, -1 = keiner).
+func set_active_route_point(index: int) -> void:
+	_active_route_point = index
+	_update_rings()
+
+
+func get_active_route_point() -> int:
+	return _active_route_point
+
+
+## Sichtbare Nummern der Wegpunkte (#146), z. B. ["1", "2", "3"].
+func get_route_label_texts() -> PackedStringArray:
+	var result := PackedStringArray()
+	for label in _route_labels:
+		if label.visible:
+			result.append(label.text)
+	return result
+
+
+## Kreis um einen einzelnen Wegpunkt sichtbar (#146)?
+func is_route_single_ring_visible() -> bool:
+	return _route_single_ring != null and _route_single_ring.visible
+
+
+## Nummern und Einzelkreis am ausgewählten Bereich nachführen (#146).
+func _update_route_edit() -> void:
+	var area: EnemySpawnArea = null
+	if is_instance_valid(_selected) and _selected is EnemySpawnArea and _selected.is_inside_tree() \
+			and _selected.is_visible_in_tree():
+		area = _selected as EnemySpawnArea
+	var markers: Array[Marker3D] = BuildSelection.route_markers(area)
+	while _route_labels.size() < markers.size():
+		var label := Label3D.new()
+		label.name = "RouteNumber%d" % (_route_labels.size() + 1)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.pixel_size = LABEL_PIXEL_SIZE
+		label.font_size = LABEL_FONT_SIZE
+		label.no_depth_test = true
+		label.layers = _dev_layer()
+		add_child(label)
+		_route_labels.append(label)
+	for i in _route_labels.size():
+		var label := _route_labels[i]
+		label.visible = i < markers.size()
+		if label.visible:
+			label.text = str(i + 1)
+			label.global_position = BuildSelection.marker_position(markers[i]) + Vector3.UP * settings.marker_label_height
+	if _route_single_ring != null:
+		_route_single_ring.visible = markers.size() == 1
+		if _route_single_ring.visible:
+			var r := settings.spawn_point_ring_radius
+			_route_single_ring.global_transform = Transform3D(Basis.from_scale(Vector3(r, 1.0, r)),
+					BuildSelection.marker_position(markers[0]) + Vector3.UP * 0.1)
+
+
 func is_radius_handle_visible() -> bool:
 	return _handle != null and _handle.visible
 
@@ -222,7 +296,10 @@ func _update_rings() -> void:
 			ring.visible = alive and area.is_visible_in_tree()
 			if not ring.visible:
 				continue
-			ring.material_override = _ring_selected_material if selected else _ring_material
+			var bright := selected
+			if selected and _active_route_point >= 0 and area.has_route():
+				bright = i == _active_route_point
+			ring.material_override = _ring_selected_material if bright else _ring_material
 			var center := BuildSelection.marker_position(area)
 			var r := settings.spawn_point_ring_radius
 			var route := area.get_route_points()
@@ -239,6 +316,7 @@ func _update_rings() -> void:
 		if selected and BuildSelection.has_radius_handle(area):
 			handle_area = area
 		_update_route_lines(node, alive and area.is_visible_in_tree(), selected)
+	_update_route_edit()
 	_handle.visible = handle_area != null
 	if handle_area != null:
 		_handle.global_position = BuildSelection.radius_handle_position(handle_area) \

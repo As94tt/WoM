@@ -42,6 +42,18 @@ func handle_cancel() -> bool:
 	return false
 
 
+## Entf im Bau-Modus (#146): zuerst darf das Werkzeug löschen (z. B. einen
+## Wegpunkt). true = verbraucht, sonst löscht BuildMode das ausgewählte Objekt.
+func handle_delete() -> bool:
+	return false
+
+
+## Laufendes Ziehen abbrechen (vor Rückgängig/Wiederholen, #146 für alle
+## Werkzeuge).
+func cancel_drag() -> void:
+	pass
+
+
 ## Zusätzliche Zeile fürs Infofeld (z. B. die Auswahl); "" = keine.
 func get_info_text() -> String:
 	return ""

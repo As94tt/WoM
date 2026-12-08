@@ -97,6 +97,8 @@ signal property_applied(zone_path: String, node_path: String, property: String)
 signal row_applied(table: String, key: String)
 ## Ergebnis der Datenprüfung (Trockenlauf) hat sich geändert (#107).
 signal check_changed
+## Verlaufsschritt hat die Wegpunkte eines Spawnbereichs gesetzt (#146).
+signal route_applied(zone_path: String, node_path: String)
 
 const TOGGLE_ACTION := &"toggle_build_mode"
 ## Esc beendet den Bau-Modus (das Spielmenü öffnet dort nicht).
@@ -144,6 +146,11 @@ const RESTORED_LINE := "Zurückgespielt: %s (aus der Sicherung)"
 const NOTHING_WRITTEN := "Nichts gespeichert: erst die Fehler beheben."
 const TABLES_RELOADED := "Tabellen neu geladen: neue Werte gelten ab dem nächsten Erscheinen, Anzahl und Bereiche nach Neustart."
 const INPUT_ERRORS_LINE := "Ungültige Eingabe im Spawner-Panel: Speichern gesperrt."
+## Werkzeug „Route“ (#146).
+const ROUTE_INCOMPLETE_LINE := "Route unvollständig: %s hat 1 Wegpunkt (mindestens 2): Speichern gesperrt."
+const ROUTE_MAX_POINTS := "Höchstens %d Wegpunkte je Route."
+const ROUTE_TOO_CLOSE := "Wegpunkte brauchen mindestens %s m Abstand zum Nachbarn."
+const WAYPOINT_PREFIX := "Wegpunkt"
 ## Startpose der Flugkamera, falls keine Kamera aktiv ist: 30 m hoch, Blick
 ## schräg nach unten.
 const FALLBACK_POSITION := Vector3(0, 30, 30)
@@ -476,7 +483,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed(DELETE_ACTION, false, true):
-		delete_selected()
+		# Seit #146 darf das Werkzeug zuerst (Wegpunkt löschen).
+		if _active_tool == null or not _active_tool.handle_delete():
+			delete_selected()
 		get_viewport().set_input_as_handled()
 		return
 	# Klick in die Welt: Suchfeld des Katalogs verliert den Fokus.
@@ -774,6 +783,9 @@ func apply_property_value(zone_path: String, node_path: String, property: String
 	changes.set_property(zone_path, node_path, property, value)
 	if _active:
 		select_node(node)
+		# Laufweise (#146): Rundlauf hat eine Strecke mehr.
+		if node is EnemySpawnArea:
+			_refresh_spawn_overlay()
 	property_applied.emit(zone_path, node_path, property)
 	_update_info()
 
@@ -896,12 +908,16 @@ func get_check_lines() -> PackedStringArray:
 			lines.append("Warnung: %s" % warning)
 	if _input_errors > 0:
 		lines.append(INPUT_ERRORS_LINE)
+	for entry: Dictionary in changes.get_incomplete_routes():
+		lines.append(ROUTE_INCOMPLETE_LINE % entry["node_path"])
 	return lines
 
 
 ## Prüfung ohne Fehler und keine ungültige Eingabe.
 func is_check_ok() -> bool:
 	if _input_errors > 0:
+		return false
+	if not changes.get_incomplete_routes().is_empty():
 		return false
 	for name: String in _table_checks:
 		if not _table_checks[name]["ok"]:
@@ -1429,6 +1445,177 @@ static func _strip_suffix(text: String, separator: String) -> String:
 	return stripped if stripped != "" else text
 
 
+# --- Wegpunkte (#146) -----------------------------------------------------------------
+
+## Lage des Knotens „Route“ eines Bereichs: vorhanden, sonst die Lage aus
+## der Datei (Basis in changes, falls die Route zwischendurch ganz gelöscht
+## wurde), sonst die Einheitsmatrix.
+func route_frame(area: EnemySpawnArea) -> Transform3D:
+	var route := area.get_route_node()
+	if route != null:
+		return route.transform
+	var base := changes.get_route_base(BuildSelection.zone_path_of(area), BuildSelection.node_path_of(area))
+	if not (base.get("points", []) as Array).is_empty():
+		return base.get("transform", Transform3D.IDENTITY)
+	return Transform3D.IDENTITY
+
+
+## Welt-X/Z → X/Z in den Koordinaten von „Route“ (an der Gebietsgrenze
+## geklemmt; die Höhe gehört nicht dazu).
+func route_local_xz(area: EnemySpawnArea, world_xz: Vector2) -> Vector2:
+	var zone := BuildSelection.zone_of(area)
+	if zone != null:
+		world_xz = BuildSelection.clamp_to_rect(zone.get_rect(), world_xz)
+	var frame := area.global_transform * route_frame(area)
+	var local := frame.affine_inverse() * Vector3(world_xz.x, frame.origin.y, world_xz.y)
+	return Vector2(local.x, local.z)
+
+
+## X/Z der Wegpunkte eines Stands (Koordinaten von „Route“).
+static func route_xz_list(state: Dictionary) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	for point: Dictionary in state.get("points", []):
+		var t: Transform3D = point.get("transform", Transform3D.IDENTITY)
+		result.append(Vector2(t.origin.x, t.origin.z))
+	return result
+
+
+## Name für einen neuen Wegpunkt: Wegpunkt1, Wegpunkt2 … (vorhandene und
+## noch in der Datei stehende, gelöschte Namen werden übersprungen).
+func new_waypoint_name(area: EnemySpawnArea) -> String:
+	var taken: Dictionary = {}
+	for marker in BuildSelection.route_markers(area):
+		taken[String(marker.name)] = true
+	var base := changes.get_route_base(BuildSelection.zone_path_of(area), BuildSelection.node_path_of(area))
+	for point: Dictionary in base.get("points", []):
+		taken[String(point.get("name", ""))] = true
+	var n := 1
+	while taken.has("%s%d" % [WAYPOINT_PREFIX, n]):
+		n += 1
+	return "%s%d" % [WAYPOINT_PREFIX, n]
+
+
+## Wegpunkt an Welt-X/Z hinten anhängen (an der Gebietsgrenze geklemmt,
+## Höhe 0 in „Route“). Ein Schritt im Verlauf. false (mit Hinweis) bei
+## festen Punkten, zu vielen Wegpunkten oder zu kleinem Abstand.
+func add_route_point(area: EnemySpawnArea, world_xz: Vector2) -> bool:
+	if not BuildSelection.can_have_route(area):
+		show_notice(BuildSelection.ROUTE_FIXED_POINTS)
+		return false
+	var before := BuildSelection.route_state(area)
+	var points: Array = before["points"]
+	if points.size() >= settings.route_max_points:
+		show_notice(ROUTE_MAX_POINTS % settings.route_max_points)
+		return false
+	var xz := route_local_xz(area, world_xz)
+	if not BuildSelection.route_point_allowed(route_xz_list(before), points.size(), xz, settings.route_min_distance):
+		show_notice(ROUTE_TOO_CLOSE % StatFormat.number(settings.route_min_distance, 1))
+		return false
+	var after := before.duplicate(true)
+	after["transform"] = route_frame(area)
+	var point_name := new_waypoint_name(area)
+	(after["points"] as Array).append({"name": point_name, "transform": Transform3D(Basis.IDENTITY, Vector3(xz.x, 0.0, xz.y))})
+	commit_route(area, before, after, "%s: %s setzen" % [area.name, point_name])
+	return true
+
+
+## Wegpunkt index löschen (ein Schritt im Verlauf). Der letzte nimmt
+## „Route“ mit.
+func remove_route_point(area: EnemySpawnArea, index: int) -> bool:
+	var before := BuildSelection.route_state(area)
+	var points: Array = before["points"]
+	if index < 0 or index >= points.size():
+		return false
+	var after := before.duplicate(true)
+	var point_name := String((after["points"] as Array)[index]["name"])
+	(after["points"] as Array).remove_at(index)
+	commit_route(area, before, after, "%s: %s löschen" % [area.name, point_name])
+	return true
+
+
+## Wegpunkt index sofort verschieben, ohne Verlaufseintrag (Vorschau beim
+## Ziehen). local_xz in den Koordinaten von „Route“.
+func preview_route_point(area: EnemySpawnArea, index: int, local_xz: Vector2) -> void:
+	var markers := BuildSelection.route_markers(area)
+	if index < 0 or index >= markers.size():
+		return
+	markers[index].position.x = local_xz.x
+	markers[index].position.z = local_xz.y
+	_update_info()
+
+
+## Wegpunkte von before nach after als Schritt im Verlauf (setzt after).
+func commit_route(area: EnemySpawnArea, before: Dictionary, after: Dictionary, step_name: String) -> void:
+	if not BuildSelection.is_spawn_area(area):
+		return
+	if BuildChanges.routes_equal(before, after):
+		_set_route_nodes(area, before)
+		return
+	var zone_path := BuildSelection.zone_path_of(area)
+	var node_path := BuildSelection.node_path_of(area)
+	changes.note_route_base(zone_path, node_path, before)
+	history.add_step(step_name, apply_route.bind(zone_path, node_path, after),
+			apply_route.bind(zone_path, node_path, before))
+
+
+## Verlaufsschritt: Wegpunkte setzen, als ungespeichert merken, Bereich
+## auswählen, Anzeige auffrischen.
+func apply_route(zone_path: String, node_path: String, state: Dictionary) -> void:
+	var area := find_zone_node(zone_path, node_path) as EnemySpawnArea
+	if area == null:
+		push_warning("BuildMode: Spawnbereich %s in %s nicht gefunden." % [node_path, zone_path])
+		return
+	changes.note_route_base(zone_path, node_path, BuildSelection.route_state(area))
+	_set_route_nodes(area, state)
+	changes.set_route(zone_path, node_path, state)
+	if _active:
+		select_node(area)
+		_refresh_spawn_overlay()
+	route_applied.emit(zone_path, node_path)
+	check_changed.emit()
+	_update_info()
+
+
+## Knoten „Route“ und Wegpunkte (Marker3D) auf den Stand bringen: fehlende
+## anlegen, überzählige entfernen, Reihenfolge und Lage setzen; ohne
+## Wegpunkte fällt „Route“ weg.
+func _set_route_nodes(area: EnemySpawnArea, state: Dictionary) -> void:
+	var zone := BuildSelection.zone_of(area)
+	var points: Array = state.get("points", [])
+	var route := area.get_route_node()
+	if points.is_empty():
+		if route != null:
+			area.remove_child(route)
+			route.queue_free()
+		return
+	if route == null:
+		route = Node3D.new()
+		route.name = EnemySpawnArea.ROUTE_NODE
+		route.transform = state.get("transform", Transform3D.IDENTITY)
+		area.add_child(route)
+		route.owner = zone
+	var existing: Dictionary = {}
+	for marker in BuildSelection.route_markers(area):
+		existing[String(marker.name)] = marker
+	var keep: Dictionary = {}
+	for point: Dictionary in points:
+		keep[String(point["name"])] = true
+	for point_name: String in existing:
+		if not keep.has(point_name):
+			route.remove_child(existing[point_name])
+			(existing[point_name] as Node).queue_free()
+	for i in points.size():
+		var point: Dictionary = points[i]
+		var marker: Marker3D = existing.get(String(point["name"]))
+		if marker == null:
+			marker = Marker3D.new()
+			marker.name = String(point["name"])
+			route.add_child(marker)
+			marker.owner = zone
+		marker.transform = point.get("transform", Transform3D.IDENTITY)
+		route.move_child(marker, i)
+
+
 # --- Verlauf (#131) ----------------------------------------------------------------
 
 ## Rückgängig (nur im Bau-Modus).
@@ -1520,8 +1707,8 @@ func _on_changes_changed() -> void:
 
 
 func _cancel_tool_drag() -> void:
-	if _active_tool is BuildSelectTool:
-		(_active_tool as BuildSelectTool).cancel_drag()
+	if _active_tool != null:
+		_active_tool.cancel_drag()
 
 
 ## Beschriftung mit Tastenkürzel, z. B. „Rückgängig (Strg+Z)“.
@@ -1567,6 +1754,10 @@ func save() -> Dictionary:
 	elif _input_errors > 0:
 		report["ok"] = false
 		lines.append("Nicht gespeichert: %s" % INPUT_ERRORS_LINE)
+	elif not changes.get_incomplete_routes().is_empty():
+		report["ok"] = false
+		var first: Dictionary = changes.get_incomplete_routes()[0]
+		lines.append("Nicht gespeichert: %s" % (ROUTE_INCOMPLETE_LINE % first["node_path"]))
 	else:
 		_save_all(report, lines)
 	report["lines"] = lines
@@ -1598,7 +1789,7 @@ func _save_all(report: Dictionary, lines: PackedStringArray) -> void:
 			lines.append("Nicht gespeichert: %s: %s" % [BuildSaver.display_path(check["file"]), check["error"]])
 	for zone_path in zones:
 		var check := saver.save_zone(zone_path, changes.get_changes(zone_path), changes.get_added(zone_path),
-				changes.get_removed(zone_path), changes.get_property_changes(zone_path), true)
+				changes.get_removed(zone_path), changes.get_property_changes(zone_path), true, changes.get_route_changes(zone_path))
 		if not check["ok"]:
 			failed = true
 			lines.append("Nicht gespeichert: %s: %s" % [BuildSaver.display_path(check["file"]), check["error"]])
@@ -1626,7 +1817,8 @@ func _save_all(report: Dictionary, lines: PackedStringArray) -> void:
 	var zones_saved := 0
 	for zone_path in zones:
 		var result := saver.save_zone(zone_path, changes.get_changes(zone_path), changes.get_added(zone_path),
-				changes.get_removed(zone_path), changes.get_property_changes(zone_path))
+				changes.get_removed(zone_path), changes.get_property_changes(zone_path), false,
+				changes.get_route_changes(zone_path))
 		report["results"].append(result)
 		var shown := BuildSaver.display_path(result["file"])
 		if not result["ok"]:
