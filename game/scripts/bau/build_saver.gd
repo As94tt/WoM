@@ -41,15 +41,16 @@ var refresh_cache := true
 ## geänderte Eigenschaften (properties, BuildChanges.get_property_changes,
 ## z. B. der Radius eines Spawnbereichs). dry_run (#107): nur patchen und
 ## prüfen (Stufen 1–3), nichts schreiben (Trockenlauf vor dem gemeinsamen
-## Speichern von Tabellen und Szenen).
+## Speichern von Tabellen und Szenen). Seit #146 routes: Wegpunkte schon
+## gespeicherter Spawnbereiche (BuildChanges.get_route_changes).
 ## Ergebnis: {"ok": bool, "zone_path", "file": geschriebene Datei, "count":
 ## Anzahl Objekte, "error": Grund oder "", "stale": bool, "editor_open": bool,
 ## "backup": Pfad der Sicherung oder ""}.
 func save_zone(zone_path: String, changes: Array, added: Array = [], removed: Array = [],
-		properties: Array = [], dry_run := false) -> Dictionary:
+		properties: Array = [], dry_run := false, routes: Array = []) -> Dictionary:
 	var file: String = path_resolver.call(zone_path)
 	var nodes: Dictionary = {}
-	for entry: Dictionary in changes + added + removed + properties:
+	for entry: Dictionary in changes + added + removed + properties + routes:
 		nodes[entry.get("node_path", "")] = true
 	var result := {"ok": false, "zone_path": zone_path, "file": file,
 			"count": nodes.size(), "error": "",
@@ -66,7 +67,7 @@ func save_zone(zone_path: String, changes: Array, added: Array = [], removed: Ar
 		result["error"] = "Datei ist kein reiner UTF-8-Text"
 		return result
 	# 1. Patchen.
-	var patched := SceneTextPatcher.patch(old_text, changes, added, removed, properties)
+	var patched := SceneTextPatcher.patch(old_text, changes, added, removed, properties, routes)
 	if not patched["ok"]:
 		result["error"] = patched["error"]
 		result["stale"] = patched["stale"]
