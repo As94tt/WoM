@@ -223,6 +223,14 @@ static func collision_box(box: AABB) -> AABB:
 	return AABB(center - size * 0.5, size)
 
 
+## Vector3 wie in .tscn, auf Millimeter („Vector3(0.64, 1, 0.189)“).
+static func vector_text(v: Vector3) -> String:
+	var parts := PackedStringArray()
+	for value: float in [v.x, v.y, v.z]:
+		parts.append(String.num(0.0 if is_zero_approx(value) else value, 3).trim_suffix(".0"))
+	return "Vector3(%s)" % ", ".join(parts)
+
+
 ## Text der Wrapper-Szene. box nur bei collision == COLLISION_BOX.
 static func scene_text(model_path: String, uid: String, node_name: String, collision: StringName,
 		box: AABB, ground_snap: bool) -> String:
@@ -235,7 +243,7 @@ static func scene_text(model_path: String, uid: String, node_name: String, colli
 	var with_box := collision == COLLISION_BOX
 	if with_box:
 		lines.append("[sub_resource type=\"BoxShape3D\" id=\"BoxShape3D_kiste\"]")
-		lines.append("size = %s" % var_to_str(box.size))
+		lines.append("size = %s" % vector_text(box.size))
 		lines.append("")
 	lines.append("[node name=\"%s\" type=\"Node3D\"]" % node_name)
 	if ground_snap:
@@ -249,7 +257,7 @@ static func scene_text(model_path: String, uid: String, node_name: String, colli
 		lines.append("collision_mask = 0")
 		lines.append("")
 		lines.append("[node name=\"%s\" type=\"CollisionShape3D\" parent=\"%s\"]" % [SHAPE_NODE, COLLISION_NODE])
-		lines.append("position = %s" % var_to_str(box.get_center()))
+		lines.append("position = %s" % vector_text(box.get_center()))
 		lines.append("shape = SubResource(\"BoxShape3D_kiste\")")
 	lines.append("")
 	return "\n".join(lines)
