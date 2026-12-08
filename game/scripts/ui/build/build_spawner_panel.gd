@@ -27,6 +27,11 @@ extends PanelContainer
 ## „Früher“ und „Später“ (verschieben den aktiven Wegpunkt des Werkzeugs
 ## „Route“ um eine Stelle; ohne aktiven Wegpunkt bzw. am Rand ausgegraut)
 ## und „Route entfernen“ (ohne Rückfrage, Strg+Z nimmt zurück).
+##
+## Seit #142 folgt der Button „Vorschau“ (würfelt bei jedem Klick neu; bei
+## Eingabe- oder Prüffehlern der Zeile deaktiviert, set_preview_enabled),
+## darunter bei sichtbarer Vorschau die Zeile des Seltenen nach Zeit
+## („Selten nach 20–40 min: …“) und ein Hinweis (set_preview_info).
 
 ## Gültiger, geänderter Zellwert.
 signal cell_committed(column_name: String, text: String)
@@ -42,6 +47,8 @@ signal route_mode_committed(mode: int)
 signal route_order_requested(delta: int)
 ## „Route entfernen“ gedrückt (#151).
 signal route_remove_requested
+## „Vorschau“ gedrückt (#142).
+signal preview_requested
 
 const RADIUS_COLUMN := "radius"
 const CHECK_OK := "Prüfung: in Ordnung."
@@ -57,6 +64,10 @@ const ROUTE_MODE_COLUMN := "Laufweise"
 const EARLIER_TIP := "Aktiven Wegpunkt eine Stelle früher (Werkzeug „Route“, Wegpunkt anklicken)"
 const LATER_TIP := "Aktiven Wegpunkt eine Stelle später (Werkzeug „Route“, Wegpunkt anklicken)"
 const REMOVE_ROUTE_TIP := "Alle Wegpunkte entfernen; der Bereich ist wieder ein Kreis (Strg+Z nimmt zurück)"
+## Spawner-Vorschau (#142).
+const PREVIEW_TIP := "Würfelt Gegner und Stufen wie im Spiel; nichts wird gespeichert."
+const PREVIEW_DISABLED_TIP := "Erst die Eingabefehler beheben."
+const PREVIEW_HINT := "Vorschau zeigt den ungespeicherten Stand · Änderung, Abwahl, Speichern oder Rückgängig blenden sie aus · Höhe nur vom Gelände, im Spiel bis %d m Abweichung möglich"
 
 var _schema: TableSchema = null
 var _fields: Dictionary[String, TableField] = {}
@@ -119,6 +130,10 @@ func _ready() -> void:
 	%EarlierButton.pressed.connect(func() -> void: route_order_requested.emit(-1))
 	%LaterButton.pressed.connect(func() -> void: route_order_requested.emit(1))
 	%RemoveRouteButton.pressed.connect(func() -> void: route_remove_requested.emit())
+	# Vorschau (#142).
+	%PreviewButton.tooltip_text = PREVIEW_TIP
+	%PreviewButton.pressed.connect(func() -> void: preview_requested.emit())
+	%PreviewHint.text = PREVIEW_HINT % roundi(EnemySpawnManager.NAV_SNAP_MAX)
 
 
 ## Spawner anzeigen. info: {"area": Text Bereich, "group": Schlüssel,
@@ -225,6 +240,33 @@ func get_later_button() -> Button:
 
 func get_remove_route_button() -> Button:
 	return %RemoveRouteButton
+
+
+## Button „Vorschau“ (#142) bedienbar bzw. ausgegraut (Eingabe- oder
+## Prüffehler); der Tooltip sagt, warum.
+func set_preview_enabled(enabled: bool) -> void:
+	%PreviewButton.disabled = not enabled
+	%PreviewButton.tooltip_text = PREVIEW_TIP if enabled else PREVIEW_DISABLED_TIP
+
+
+## Zustand der Vorschau (#142): shown = Hinweiszeile zeigen, rare_line =
+## Zeile des Seltenen nach Zeit ("" = keine).
+func set_preview_info(shown: bool, rare_line := "") -> void:
+	%PreviewHint.visible = shown
+	%PreviewRareLabel.visible = shown and rare_line != ""
+	%PreviewRareLabel.text = rare_line if shown else ""
+
+
+func get_preview_button() -> Button:
+	return %PreviewButton
+
+
+func get_preview_hint() -> String:
+	return %PreviewHint.text if %PreviewHint.visible else ""
+
+
+func get_preview_rare_text() -> String:
+	return %PreviewRareLabel.text if %PreviewRareLabel.visible else ""
 
 
 ## Auswahlliste „Laufweise“ (#146).

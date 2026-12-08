@@ -102,6 +102,26 @@ layout_mode = 2
 focus_mode = 0
 text = "Route entfernen"
 
+[node name="PreviewButton" type="Button" parent="Rows/SpawnerBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Vorschau"
+
+[node name="PreviewRareLabel" type="Label" parent="Rows/SpawnerBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+autowrap_mode = 3
+
+[node name="PreviewHint" type="Label" parent="Rows/SpawnerBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
 [node name="ValuesTitle" type="Label" parent="Rows/SpawnerBox"]
 unique_name_in_owner = true
 layout_mode = 2
