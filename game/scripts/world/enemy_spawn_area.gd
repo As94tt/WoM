@@ -18,6 +18,10 @@ extends Marker3D
 ##   (auch beim Respawn) und blickt zum nächsten. route_modus: hin und zurück
 ##   oder Rundlauf. Die Wegpunkte sind Enkel des Bereichs und zählen nicht als
 ##   feste Punkte.
+## - Kolonne (#148): Hat die Spawngruppe außerdem gemeinsamer_angriff = ja
+##   (is_column), laufen die Gegner als Kolonne (EnemyPatrol). Dann
+##   erscheinen alle Plätze am ersten Wegpunkt (auch beim Respawn), seitlich
+##   zufällig bis COLUMN_SPAWN_SPREAD Meter quer zur Laufrichtung versetzt.
 ##
 ## Die Gegner erzeugt und verwaltet der Host (EnemySpawnManager). Für das
 ## Entwickler-Panel kann der Bereich seinen Umriss am Boden zeigen
@@ -34,6 +38,8 @@ const DEBUG_ALPHA := 0.3
 const DEBUG_POINT_RADIUS := 0.8
 const DEBUG_LABEL_HEIGHT := 3.5
 const DEBUG_LABEL_PIXEL := 0.016
+## Kolonne (#148): größter seitlicher Versatz beim Erscheinen in Metern.
+const COLUMN_SPAWN_SPREAD := 1.0
 ## Dicke der Linie zwischen den Wegpunkten im Umriss (#145).
 const DEBUG_ROUTE_WIDTH := 0.3
 
@@ -112,10 +118,22 @@ func get_route_positions() -> PackedVector3Array:
 	return result
 
 
-## Wegpunkt, an dem Platz index beginnt (#145): index mod Anzahl.
+## Läuft die Patrouille als Kolonne (#148)? Route und Spawngruppe mit
+## gemeinsamer_angriff = ja.
+func is_column() -> bool:
+	if not has_route():
+		return false
+	var row := get_group_row()
+	return row != null and bool(row.get_value("gemeinsamer_angriff", false))
+
+
+## Wegpunkt, an dem Platz index beginnt (#145): index mod Anzahl; bei einer
+## Kolonne (#148) immer der erste.
 func route_start_index(index: int) -> int:
 	var count := get_route_points().size()
-	return posmod(index, count) if count > 0 else 0
+	if count == 0 or is_column():
+		return 0
+	return posmod(index, count)
 
 
 ## Anzahl gleichzeitiger Gegner (ohne zusätzlichen seltenen Gegner): je
@@ -136,6 +154,7 @@ func get_slot_count() -> int:
 ## Stelle für Platz index (feste Punkte) bzw. ein zufälliger Punkt im Kreis
 ## (waagerecht, Höhe dieses Knotens; der Manager setzt ihn auf den Boden).
 ## Mit Route (#145): Wegpunkt index mod Anzahl, Blick zum nächsten Wegpunkt.
+## Kolonne (#148): erster Wegpunkt, seitlich bis COLUMN_SPAWN_SPREAD versetzt.
 func get_spawn_point(index: int, rng: RandomNumberGenerator) -> Transform3D:
 	var route := get_route_positions()
 	if route.size() >= 2:
@@ -145,7 +164,11 @@ func get_spawn_point(index: int, rng: RandomNumberGenerator) -> Transform3D:
 			next = 0 if route_modus == RouteMode.RUNDLAUF else start - 1
 		var from := route[start]
 		var dir := route[next] - from
-		var yaw := atan2(-dir.x, -dir.z) if Vector2(dir.x, dir.z).length() > 0.001 else 0.0
+		var flat := Vector2(dir.x, dir.z)
+		var yaw := atan2(-dir.x, -dir.z) if flat.length() > 0.001 else 0.0
+		if is_column() and flat.length() > 0.001:
+			var side := Vector2(-flat.y, flat.x).normalized() * rng.randf_range(-COLUMN_SPAWN_SPREAD, COLUMN_SPAWN_SPREAD)
+			from += Vector3(side.x, 0.0, side.y)
 		return Transform3D(Basis(Vector3.UP, yaw), from)
 	var points := get_fixed_points()
 	if not points.is_empty():
