@@ -534,6 +534,16 @@ extends Node
 ##                                        Wrappers. Alles unter
 ##                                        user://bau_tour/. Dateien
 ##                                        bau163_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-asset-austauschen
+##                                        Asset austauschen (#170) auf der
+##                                        Wolfswiese (offline, Bau-Modus):
+##                                        Zäune in Kopien der Gebiets-Szenen
+##                                        gespeichert, Vorschau „Alle Gebiete“
+##                                        und „Ein Gebiet“, Abbruch mit
+##                                        Fundstellen, Zäune durch
+##                                        Übungspuppen ersetzt, Rückgängig.
+##                                        Alles unter user://bau_tour/.
+##                                        Dateien bau170_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -604,6 +614,7 @@ const ARG_MULTI_SELECT := "--ui-screenshots-mehrfachauswahl"
 const ARG_GROUP_TRANSFORM := "--ui-screenshots-gruppe-transform"
 const ARG_ASSET_MANAGER := "--ui-screenshots-asset-manager"
 const ARG_ASSET_USAGE := "--ui-screenshots-asset-verwendung"
+const ARG_ASSET_REPLACE := "--ui-screenshots-asset-austauschen"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -682,6 +693,7 @@ var _multi_select_tour := false
 var _group_transform_tour := false
 var _asset_manager_tour := false
 var _asset_usage_tour := false
+var _asset_replace_tour := false
 var _is_client := false
 
 
@@ -758,6 +770,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var group_transform := false
 	var asset_manager := false
 	var asset_usage := false
+	var asset_replace := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -890,6 +903,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			asset_manager = true
 		elif arg == ARG_ASSET_USAGE:
 			asset_usage = true
+		elif arg == ARG_ASSET_REPLACE:
+			asset_replace = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -965,6 +980,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._group_transform_tour = group_transform and hud
 	node._asset_manager_tour = asset_manager and hud
 	node._asset_usage_tour = asset_usage and hud
+	node._asset_replace_tour = asset_replace and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -972,7 +988,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _asset_usage_tour:
+	if _asset_replace_tour:
+		_run_asset_replace_tour()
+	elif _asset_usage_tour:
 		_run_asset_usage_tour()
 	elif _asset_manager_tour:
 		_run_asset_manager_tour()
@@ -10655,3 +10673,166 @@ func _run_asset_usage_tour() -> void:
 	mode.stop()
 	mode.changes.clear()
 	get_tree().quit()
+
+
+# --- Asset austauschen (#170) ---------------------------------------------------------
+
+func _asset_replace_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau170_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand im Log („Probe:“): Quelle, Ziel, Bereich, Vorschau, Gründe, Button,
+## Infofeld.
+func _asset_replace_log(label: String, mode: BuildMode, panel: BuildAssetPanel) -> void:
+	print("Probe: %s – Quelle %s, Ziel %s, Bereich %s, Vorschau „%s“, Gründe „%s“, Austauschen %s, Wo benutzt „%s“ %s, Infofeld „%s“" % [
+			label, panel.get_chosen_asset(), panel.get_replace_target(),
+			"alle" if panel.is_replace_all() else panel.get_replace_zone(), panel.get_replace_preview_text(),
+			panel.get_replace_error_text().replace("\n", " | "),
+			"frei" if not panel.get_replace_button().disabled else "gesperrt",
+			panel.get_usage_text().replace("\n", " | "), panel.get_unsaved_usage_text(),
+			mode.get_toolbar().get_info().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#170) auf der Wolfswiese: wie die Tour zu #163 mit
+## umgeleitetem Ziel- und Eingangsordner unter user://bau_tour/; der Wrapper
+## „Übungspuppe“ wird angelegt, Zäune (4× Wolfswiese, 3× Startdorf) gesetzt
+## und in Kopien der Gebiets-Szenen gespeichert. Dann im Werkzeug „Assets“
+## beim Zaun: Vorschau für alle Gebiete und für ein Gebiet, Abbruch mit
+## Fundstellen (zwei Zäune der Kopie bekommen kurz eine Gruppe bzw. eine
+## Eigenschaft), Austauschen gegen die Übungspuppe und Rückgängig.
+## assets/welt/ und die echten Gebiets-Szenen bleiben unverändert.
+func _run_asset_replace_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var meadow: WorldZone = null
+	var village: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Wolfswiese":
+			meadow = zone
+		elif zone.name == "Startdorf":
+			village = zone
+	if mode == null or meadow == null or village == null:
+		push_error("UiScreenshots: Bau-Modus, Wolfswiese oder Startdorf fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var zone_hashes := _build_zone_hashes()
+	var real_root := mode.catalog_data.root_dir
+	var real_hashes := {}
+	for scene in AssetWrapper.scenes_in(real_root):
+		real_hashes[scene] = FileAccess.get_md5(scene)
+	_build_redirect_saves(mode)
+	mode.saver.backup_dir = BUILD_TOUR_DIR.path_join("sicherung")
+	var root := BUILD_TOUR_DIR.path_join("welt")
+	var inbox := BUILD_TOUR_DIR.path_join("modelle")
+	for scene in AssetWrapper.scenes_in(real_root):
+		_asset_manager_copy(scene, root.path_join(scene.trim_prefix(real_root + "/")))
+	var dummy := "res://assets/models/training_dummy/training_dummy.glb"
+	_asset_manager_copy(dummy, inbox.path_join("uebungspuppe.glb"))
+	_asset_manager_copy(dummy + ".import", inbox.path_join("uebungspuppe.glb.import"), "uid=")
+	var data := mode.catalog_data.duplicate() as AssetCatalogData
+	data.root_dir = root
+	data.inbox_dir = inbox
+	mode.catalog_data = data
+	mode.reload_catalog()
+	mode.select_tool(&"assets")
+	var tool := mode.get_active_tool() as BuildAssetTool
+	var panel := tool.get_panel()
+	var created := tool.create({"model": inbox.path_join("uebungspuppe.glb"), "name": "Übungspuppe", "category": "puppen",
+			"category_name": "Puppen", "collision": AssetWrapper.COLLISION_BOX, "ground_snap": true})
+	print("Probe: angelegt %s – %s" % [created["path"], created["error"]])
+	var zaun := root.path_join("zaeune/zaun.tscn")
+	var puppe := root.path_join("puppen/uebungspuppe.tscn")
+	# Zäune setzen und speichern (in Kopien der Gebiets-Szenen).
+	var at := func(zone: WorldZone, x: float, z: float) -> Vector2:
+		var p := zone.global_transform * Vector3(x, 0, z)
+		return Vector2(p.x, p.z)
+	for i in 4:
+		mode.place_scene(zaun, at.call(meadow, -40 + i * 2.2, 30 + i * 0.6), i * 0.25)
+	for i in 3:
+		mode.place_scene(zaun, at.call(village, 20 + i * 2.2, 30), 0.0)
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], " | ".join(report["lines"])])
+	var meadow_copy := String(mode.saver.path_resolver.call(meadow.scene_file_path))
+	print("Probe: Kopie %s" % meadow_copy)
+	var center := meadow.global_transform * Vector3(-36.5, 0, 26.5)
+	center.y = mode.ground_height(center.x, center.z)
+	_build_look(mode, center + Vector3(0, 0.6, 0), Vector3(-2, 10, 9))
+	mode.clear_selection()
+	# 1. Zaun gewählt, Ziel Übungspuppe, alle Gebiete: Vorschau.
+	mode.select_tool(&"objekte")
+	mode.select_tool(&"assets")
+	panel.set_view(BuildAssetPanel.VIEW_LIST)
+	panel.choose_asset(zaun)
+	panel.set_replace_all(true)
+	panel.set_replace_target(puppe)
+	await _wait(0.6)
+	_asset_replace_log("Tour Vorschau", mode, panel)
+	await _shot(_asset_replace_name("01_vorschau"))
+	# 2. Ein Gebiet: Wolfswiese.
+	panel.set_replace_zone(meadow.scene_file_path)
+	await _wait(0.4)
+	_asset_replace_log("Tour ein Gebiet", mode, panel)
+	await _shot(_asset_replace_name("02_ein_gebiet"))
+	panel.set_replace_all(true)
+	# 3. Abbruch mit Gründen: in der Kopie bekommt ein Zaun eine Gruppe, ein
+	# anderer eine Eigenschaft (nur kurz, danach zurück).
+	var saved_text := FileAccess.get_file_as_string(meadow_copy)
+	var lines := saved_text.split("\n")
+	for i in lines.size():
+		if lines[i].begins_with("[node name=\"Zaun2\" parent=\"Props\""):
+			lines[i] = lines[i].replace("parent=\"Props\"", "parent=\"Props\" groups=[\"wache\"]")
+		elif lines[i].begins_with("[node name=\"Zaun3\" parent=\"Props\""):
+			lines[i] += "\nvisible = false"
+	_asset_manager_copy_text(meadow_copy, "\n".join(lines))
+	mode.rebuild_asset_usage()
+	panel.set_replace_all(true)
+	await _wait(0.6)
+	_asset_replace_log("Tour Abbruch", mode, panel)
+	await _shot(_asset_replace_name("03_abbruch_gruende"))
+	var refused := tool.replace(zaun, puppe)
+	print("Probe: Austauschen trotz Gründen – ok %s, ungespeichert %s" % [refused["ok"], mode.has_unsaved()])
+	_asset_manager_copy_text(meadow_copy, saved_text)
+	mode.rebuild_asset_usage()
+	panel.update_detail()
+	# 4. Austauschen: Zäune durch Übungspuppen ersetzt.
+	panel.get_replace_button().pressed.emit()
+	panel.set_replace_all(true)
+	await _wait(1.0)
+	_asset_replace_log("Tour getauscht", mode, panel)
+	var names := PackedStringArray()
+	for child in meadow.get_node(^"Props").get_children():
+		if child.scene_file_path == puppe or child.scene_file_path == zaun:
+			names.append("%s (%s, y %.2f)" % [child.name, child.scene_file_path.get_file(), (child as Node3D).position.y])
+	print("Probe: Wolfswiese/Props – %s" % ", ".join(names))
+	await _shot(_asset_replace_name("04_getauscht"))
+	# 5. Rückgängig: wieder Zäune.
+	mode.undo()
+	panel.set_replace_all(true)
+	await _wait(1.0)
+	_asset_replace_log("Tour Rückgängig", mode, panel)
+	await _shot(_asset_replace_name("05_rueckgaengig"))
+	var after := {}
+	for scene in AssetWrapper.scenes_in(real_root):
+		after[scene] = FileAccess.get_md5(scene)
+	print("Probe: assets/welt unverändert %s, echte Gebiets-Szenen unverändert %s" % [after == real_hashes,
+			_build_zone_hashes() == zone_hashes])
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+func _asset_manager_copy_text(to: String, text: String) -> void:
+	var f := FileAccess.open(to, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
