@@ -959,12 +959,13 @@ func rotate_selected(steps: int) -> bool:
 ## Mittelwert ± Schritt vereinheitlicht. Tastenfolgen auf dasselbe Objekt
 ## werden ein Schritt im Verlauf (wie Pfeiltasten und R). false (mit
 ## Hinweis) bei Objekten, die nicht skaliert werden dürfen, und an der Grenze.
+## Seit #159 skaliert es eine Gruppe um ihren Mittelpunkt (BuildMultiSelection.scale).
 func scale_selected(steps: int) -> bool:
 	var node := get_selected()
 	if node == null or steps == 0:
 		return false
-	if _group_single_only():
-		return false
+	if is_multi_selected():
+		return _multi.scale(steps)
 	if not BuildSelection.can_scale(node):
 		show_notice(NOT_SCALABLE)
 		return false

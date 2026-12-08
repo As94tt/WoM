@@ -20,10 +20,18 @@ extends RefCounted
 ##   jedes Objekt um denselben Winkel; kein Nachrasten. Verließe ein Objekt
 ##   sein Gebiet, wird der ganze Schritt abgelehnt (Hinweis). Tastenfolgen
 ##   werden über merge_key („gruppe-drehen|…“) ein Schritt.
+## - Gruppe skalieren (#159): + = Faktor 1 + scale_step, − = Kehrwert. Die
+##   Positionen werden vom Mittelpunkt aus gestreckt, die Größe jedes
+##   skalierbaren Objekts mit dem Faktor multipliziert. Nicht skalierbare
+##   (Spawner, Punkte, NPCs …) behalten ihre Größe, rücken aber mit (Hinweis).
+##   Verletzte ein Objekt scale_min/scale_max oder verließe es sein Gebiet,
+##   wird der ganze Schritt abgelehnt. merge_key „gruppe-groesse|…“.
 ## Rein lokal, kein RPC (der Bau-Modus gibt es nur offline).
 
 const GROUP_SINGLE_ONLY := "Drehen, Größe und Kopieren nur bei einem Objekt."
 const LEAVES_ZONE := "Gruppe würde das Gebiet verlassen: nichts geändert."
+const KEEP_SIZE_ONE := "1 Objekt behält seine Größe."
+const KEEP_SIZE_MANY := "%d Objekte behalten ihre Größe."
 const NOT_DELETED := "%d von %d nicht gelöscht: %s."
 const SPAWNER_SINGLE := "Spawner einzeln löschen"
 const ONLY_BUILDINGS_PROPS := "nur Objekte unter Buildings und Props"
@@ -218,6 +226,53 @@ func rotate(steps: int) -> bool:
 		BuildSelection.apply_value(node, value)
 		i += 1
 	return commit_values(start, "drehen", "gruppe-drehen|")
+
+
+# --- Skalieren (#159) ----------------------------------------------------------------
+
+## Gruppe um steps Größenschritte größer (positiv) bzw. kleiner machen
+## (BuildGroupTransform.scale_factor). Ein Schritt im Verlauf; false (mit
+## Hinweis), wenn nichts skalierbar ist, eine Größe die Grenzen verletzte
+## oder ein Objekt sein Gebiet verließe.
+func scale(steps: int) -> bool:
+	if steps == 0 or get_nodes().is_empty():
+		return false
+	var start := capture()
+	var sizes: Array[float] = []
+	for node: Node3D in start:
+		if BuildSelection.can_scale(node):
+			sizes.append(float(start[node]["value"]["scale"]))
+	if sizes.is_empty():
+		mode.show_notice(BuildMode.NOT_SCALABLE)
+		return false
+	var settings := mode.settings
+	var factor := BuildGroupTransform.scale_factor(steps, settings.scale_step)
+	if not BuildGroupTransform.scales_in_range(sizes, factor, settings.scale_min, settings.scale_max):
+		mode.show_notice(mode.scale_limit_text())
+		return false
+	var targets := BuildGroupTransform.scale_points(_points(start), BuildGroupTransform.center(_points(start)), factor)
+	if not BuildGroupTransform.all_inside(targets, _rects(start)):
+		mode.show_notice(LEAVES_ZONE)
+		return false
+	var i := 0
+	for node: Node3D in start:
+		var old_value: Dictionary = start[node]["value"]
+		var value := BuildSelection.value_at_world(node, targets[i])
+		value["yaw"] = old_value["yaw"]
+		value["scale"] = BuildGroupTransform.scaled(float(old_value["scale"]), factor) 				if BuildSelection.can_scale(node) else old_value["scale"]
+		BuildSelection.apply_value(node, value)
+		i += 1
+	if not commit_values(start, "skalieren", "gruppe-groesse|"):
+		return false
+	var kept := start.size() - sizes.size()
+	if kept > 0:
+		mode.show_notice(keep_size_text(kept))
+	return true
+
+
+## „1 Objekt behält seine Größe.“ bzw. „3 Objekte behalten ihre Größe.“
+static func keep_size_text(count: int) -> String:
+	return KEEP_SIZE_ONE if count == 1 else KEEP_SIZE_MANY % count
 
 
 ## Welt-XZ aller Knoten aus start (Reihenfolge wie start).
