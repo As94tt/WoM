@@ -1636,7 +1636,7 @@ func replace_asset(source: String, target: String, zone_path := "") -> Dictionar
 			"Objekt" if count == 1 else "Objekte", zones, "Gebiet" if zones == 1 else "Gebieten"]]
 	history.add_step(step, apply_asset_replace.bind(old_removes, new_adds),
 			apply_asset_replace.bind(new_removes, old_adds))
-	show_notice(REPLACED % [step, InputLabels.for_action(SAVE_ACTION)])
+	show_notice(REPLACED % [step, InputLabels.shortcut_for_action(SAVE_ACTION)])
 	plan["step"] = step
 	return plan
 

@@ -399,7 +399,7 @@ func get_usage() -> AssetUsage:
 ## Exemplare, Sperrgrund und „Löschen“.
 func update_detail() -> void:
 	var item := get_chosen_item()
-	%DetailBox.visible = not item.is_empty()
+	%DetailScroll.visible = not item.is_empty()
 	if item.is_empty():
 		%DeleteButton.disabled = true
 		%ReplaceButton.disabled = true
@@ -451,6 +451,7 @@ func get_delete_button() -> Button:
 func set_replace_target(scene_path: String) -> void:
 	_replace_target = scene_path if scene_path != _chosen_asset else ""
 	update_detail()
+	_show_replace()
 
 
 func get_replace_target() -> String:
@@ -461,6 +462,7 @@ func get_replace_target() -> String:
 func set_replace_all(all: bool) -> void:
 	_replace_all = all
 	update_detail()
+	_show_replace()
 
 
 func is_replace_all() -> bool:
@@ -472,6 +474,7 @@ func set_replace_zone(zone_path: String) -> void:
 	_replace_zone = zone_path
 	_replace_all = false
 	update_detail()
+	_show_replace()
 
 
 ## Gebiet, auf das sich der Tausch bezieht; "" = alle Gebiete.
@@ -517,6 +520,18 @@ func get_replace_button() -> Button:
 ## Letzte Vorschau (wie AssetReplace.plan) oder {}.
 func get_replace_plan() -> Dictionary:
 	return _replace_plan
+
+
+## Nach einer Eingabe im Bereich „Austauschen“ Vorschau und Button sichtbar
+## scrollen, sobald die Angaben neu angeordnet sind.
+func _show_replace() -> void:
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_scroll_to_replace):
+		get_tree().process_frame.connect(_scroll_to_replace, CONNECT_ONE_SHOT)
+
+
+func _scroll_to_replace() -> void:
+	if %DetailScroll.visible:
+		(%DetailScroll as ScrollContainer).ensure_control_visible(%ReplaceButton)
 
 
 ## Bereich „Austauschen“ für die Quelle source nachführen: Zielauswahl,
