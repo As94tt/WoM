@@ -120,6 +120,9 @@ static func describe(enemy: Enemy, local_target: Unit) -> String:
 	var lines: PackedStringArray = ["%s (Stufe %d)" % [enemy.get_unit_name(), enemy.get_level()]]
 	lines.append_array(describe_abilities(enemy))
 	lines.append("Zustand: %s" % ai.get_state_name())
+	# Kolonne (#148): Rolle kennt nur der Host (nicht übertragen).
+	if Network.is_host() and ai.column_role >= 0:
+		lines.append("Kolonne: %s" % ("Anführer" if ai.column_role == 0 else "Folger %d" % ai.column_role))
 	lines.append_array(describe_boss(enemy))
 	var target := combat.get_threat_target() if combat != null else null
 	lines.append("Ziel: %s" % (target.get_unit_name() if target != null else "–"))

@@ -30,6 +30,10 @@ extends Node
 ## Patrouille (#145): Hat der Bereich eine Route, erscheint Platz i an
 ## Wegpunkt i mod Anzahl (auch beim Respawn, die Nähe-Prüfung bleibt) und
 ## bekommt die Route mit diesem Startpunkt (EnemyAi.set_route).
+## Kolonne (#148): Hat der Bereich eine Route und gemeinsamer_angriff = ja
+## (EnemySpawnArea.is_column), erscheinen alle Plätze am ersten Wegpunkt und
+## eine EnemyPatrol je Bereich führt sie als Kolonne; jeder erscheinende
+## Gegner (auch Respawn) wird dort angemeldet. step läuft im Physikbild.
 ##
 ## Die Leiche bleibt liegen, bis UnitCombat sie nach leiche_dauer entfernt
 ## (unabhängig vom Respawn). Die Zeit zählt der Manager selbst (advance),
@@ -80,6 +84,8 @@ var _counter := 0
 var _rng := RandomNumberGenerator.new()
 var _debug_visible := false
 var _debug_elapsed := 0.0
+## Kolonnen (#148): Spawnbereich → EnemyPatrol.
+var _patrols: Dictionary = {}
 
 
 func _init() -> void:
@@ -122,6 +128,24 @@ func get_time() -> float:
 
 func get_slots() -> Array[Slot]:
 	return _slots
+
+
+## Kolonne (#148) des Bereichs oder null.
+func get_patrol(area: EnemySpawnArea) -> EnemyPatrol:
+	return _patrols.get(area, null)
+
+
+## Host (#148): Kolonnen einen Schritt weiter (Folger setzen).
+func _physics_process(delta: float) -> void:
+	if not _started or not Network.is_host():
+		return
+	step_patrols(delta)
+
+
+## Host (#148): alle Kolonnen einen Schritt weiter (auch für Tests).
+func step_patrols(delta: float) -> void:
+	for patrol: EnemyPatrol in _patrols.values():
+		patrol.step(delta)
 
 
 func _process(delta: float) -> void:
@@ -259,6 +283,8 @@ func reset_all() -> void:
 		slot.rare = false
 		slot.respawn_at = -1.0
 		slot.delays = 0
+	for patrol: EnemyPatrol in _patrols.values():
+		patrol.clear()
 	if not _started:
 		start()
 		return
@@ -398,12 +424,15 @@ func _areas() -> Array[EnemySpawnArea]:
 
 func _build_slots() -> void:
 	_slots.clear()
+	_patrols.clear()
 	for area in _areas():
 		var row := area.get_group_row()
 		if row == null:
 			push_warning("Spawnbereich %s: Spawngruppe „%s“ fehlt in spawngruppen.csv." % [
 					area.get_path(), area.spawn_group])
 			continue
+		if area.is_column():
+			_patrols[area] = EnemyPatrol.new()
 		for i in area.get_slot_count():
 			var slot := Slot.new()
 			slot.area = area
@@ -473,6 +502,7 @@ func _create(enemy_id: StringName, enemy_level: int, at: Transform3D) -> Enemy:
 ## KI (#37): Ausgangspunkt = Erscheinungsort; Gruppe für gemeinsames
 ## Angreifen = Spawnbereich, wenn die Spawngruppe gemeinsamer_angriff hat.
 ## Route (#145): Wegpunkte (Welt) und Startpunkt des Platzes index.
+## Kolonne (#148): Anmeldung bei der EnemyPatrol des Bereichs.
 func _setup_ai(enemy: Enemy, at: Transform3D, area: EnemySpawnArea, index: int) -> void:
 	var ai := enemy.get_ai()
 	if ai == null:
@@ -485,6 +515,8 @@ func _setup_ai(enemy: Enemy, at: Transform3D, area: EnemySpawnArea, index: int) 
 		ai.set_route(route, area.route_modus == EnemySpawnArea.RouteMode.RUNDLAUF, area.route_start_index(index))
 	var row := area.get_group_row() if area != null else null
 	ai.group_id = area.get_instance_id() if row != null and bool(row.get_value("gemeinsamer_angriff", false)) else 0
+	if area != null and _patrols.has(area):
+		(_patrols[area] as EnemyPatrol).add_member(enemy)
 
 
 func _on_slot_enemy_died(_killer: Unit, slot: Slot) -> void:

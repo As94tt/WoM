@@ -14,8 +14,12 @@ extends TestSuite
 const PLAYER_SCENE := preload("res://scenes/player/player.tscn")
 const ENEMY_SCENE := preload("res://scenes/units/enemy.tscn")
 const DT := 1.0 / 30.0
-## Spawngruppe mit anzahl 2 (Banditenlager).
+## Spawngruppe mit Route (Banditenlager; seit #148 eine Kolonne, siehe
+## test_enemy_patrol_column.gd).
 const PATROL_GROUP := &"banditenlager_patrouille"
+## Spawngruppe mit gemeinsamer_angriff = nein (anzahl 1): Patrouille ohne
+## Kolonne wie in 80b.
+const SINGLE_GROUP := &"banditenstrasse_bandit"
 
 var _root: Node3D = null
 var _counter := 0
@@ -77,10 +81,11 @@ func _patrol(points: Array, loop := false, start := 0, id := &"bandit") -> Enemy
 
 
 ## Spawnbereich mit Route (Node3D „Route“, Marker3D-Kinder) an at.
-func _area(at: Vector3, points: Array, mode := EnemySpawnArea.RouteMode.HIN_UND_ZURUECK) -> EnemySpawnArea:
+func _area(at: Vector3, points: Array, mode := EnemySpawnArea.RouteMode.HIN_UND_ZURUECK,
+		group := PATROL_GROUP) -> EnemySpawnArea:
 	var area := EnemySpawnArea.new()
 	area.name = "Patrouille%d" % _counter
-	area.spawn_group = PATROL_GROUP
+	area.spawn_group = group
 	area.radius = 4.0
 	area.route_modus = mode
 	area.position = at
@@ -155,16 +160,21 @@ func test_route_lesen() -> void:
 	_clear()
 
 
+## Ohne Kolonne (gemeinsamer_angriff = nein): Platz i an Wegpunkt i mod
+## Anzahl. Kolonnen beginnen alle am ersten Wegpunkt (#148,
+## test_enemy_patrol_column.gd).
 func test_startplaetze_und_respawn() -> void:
 	var rng := RandomNumberGenerator.new()
-	var area := _area(Vector3.ZERO, [Vector3(0, 0, 10), Vector3(0, 0, -10), Vector3(6, 0, -10)])
+	var area := _area(Vector3.ZERO, [Vector3(0, 0, 10), Vector3(0, 0, -10), Vector3(6, 0, -10)],
+			EnemySpawnArea.RouteMode.HIN_UND_ZURUECK, SINGLE_GROUP)
+	check(not area.is_column(), "keine Kolonne")
 	for i in 5:
 		var at := area.get_spawn_point(i, rng)
 		check(at.origin.is_equal_approx(area.get_route_positions()[i % 3]), "Platz %d an Wegpunkt %d" % [i, i % 3])
 	# Blick zum nächsten Wegpunkt (von 0 nach 1 = −Z).
 	var forward := -area.get_spawn_point(0, rng).basis.z
 	check(forward.is_equal_approx(Vector3(0, 0, -1)), "Platz 0 blickt zu Wegpunkt 1 (%s)" % forward)
-	# Spawn-Manager: zwei Plätze an Wegpunkt 0 und 1, KI mit Route.
+	# Spawn-Manager: ein Platz an Wegpunkt 0, KI mit Route.
 	var units := Node3D.new()
 	units.name = "Units"
 	_root.add_child(units)
@@ -175,7 +185,7 @@ func test_startplaetze_und_respawn() -> void:
 	manager.start()
 	var slots := manager.get_slots().filter(func(s: EnemySpawnManager.Slot) -> bool:
 		return s.area == area and not s.rare_timer)
-	check_equal(slots.size(), 2, "zwei Plätze")
+	check_equal(slots.size(), 1, "ein Platz (anzahl 1)")
 	for slot: EnemySpawnManager.Slot in slots:
 		var enemy := slot.get_enemy()
 		check(enemy != null, "Platz %d besetzt" % slot.index)
@@ -186,17 +196,18 @@ func test_startplaetze_und_respawn() -> void:
 		check_equal(ai.route_index, slot.index % 3, "Platz %d startet an Wegpunkt %d" % [slot.index, slot.index % 3])
 		check(_flat(enemy.global_position, area.get_route_positions()[slot.index % 3]) < 0.01,
 				"Platz %d steht am Wegpunkt" % slot.index)
+	check(manager.get_patrol(area) == null, "keine Kolonne")
 	# Respawn am selben Wegpunkt.
-	var second: EnemySpawnManager.Slot = slots[1]
-	var old := second.get_enemy()
+	var first: EnemySpawnManager.Slot = slots[0]
+	var old := first.get_enemy()
 	old.get_stats().set_health(0.0)
 	old.get_combat().check_death()
 	manager.advance(float(area.get_group_row().get_value("respawn_s", 300.0)) + 1.0)
-	var again := second.get_enemy()
-	check(again != null and again != old, "Platz 1 wieder besetzt")
+	var again := first.get_enemy()
+	check(again != null and again != old, "Platz 0 wieder besetzt")
 	if again != null:
-		check(_flat(again.global_position, area.get_route_positions()[1]) < 0.01, "Respawn an Wegpunkt 1")
-		check_equal(again.get_ai().route_index, 1, "Respawn startet an Wegpunkt 1")
+		check(_flat(again.global_position, area.get_route_positions()[0]) < 0.01, "Respawn an Wegpunkt 0")
+		check_equal(again.get_ai().route_index, 0, "Respawn startet an Wegpunkt 0")
 	_clear()
 
 

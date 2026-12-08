@@ -127,6 +127,10 @@ ki_aktiv_radius;100;Die Gegner-KI arbeitet nur, wenn ein lebender Spieler näher
 ki_wahrnehmung_takt;0,25;Sekunden zwischen zwei Prüfungen der Wahrnehmung (Aggro) eines Gegners
 ki_ziel_takt;0,2;Sekunden zwischen zwei Zielwahlen und Wegsuchen eines Gegners
 zuruecklaufen_kein_weg_s;10;Kann ein Gegner sein Ziel so viele Sekunden weder erreichen noch angreifen, läuft er zurück
+# Patrouille in Formation (#148, Platzhalter)
+patrouille_abstand;1,5;Kolonne einer Patrouille: Folger Nr. k läuft k × so viele Meter hinter dem Anführer auf seiner Spur
+patrouille_versatz;1,0;Kolonne einer Patrouille: Folger laufen so viele Meter seitlich versetzt, abwechselnd links und rechts
+patrouille_aufholfaktor;1,2;Kolonne einer Patrouille: Ein Folger weiter als 1,5 m von seinem Platz läuft mit lauftempo_wandern × diesem Faktor
 # Bosskampf (#82, #95)
 boss_beim_start_wiederholung_s;5;Schlägt eine Fähigkeit aus beim_start beim Phasenwechsel fehl (z. B. Wurzeln, Furcht), versucht der Boss sie so viele Sekunden lang in jedem Takt erneut, danach wird sie verworfen (Platzhalter)
 # Beute (#38)

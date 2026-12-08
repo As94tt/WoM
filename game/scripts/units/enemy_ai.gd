@@ -77,6 +77,14 @@ extends Node
 ## bisherigen Richtung fort. Außerhalb von ki_aktiv_radius ruht auch die
 ## Patrouille.
 ##
+## Kolonne (#148): Hat die Spawngruppe gemeinsamer_angriff = ja, führt
+## EnemyPatrol (Host) die Gegner des Bereichs als Kolonne. Nur der Anführer
+## läuft die Route ab und pausiert; Folger bekommen von außen einen Platz
+## (set_follow_target) und laufen in Ruhe dorthin (_step_follow) statt
+## selbst die Route abzulaufen: mit lauftempo_wandern, weiter als
+## FOLLOW_CATCH_UP vom Platz mit lauftempo_wandern × patrouille_aufholfaktor.
+## Wahrnehmung, Hilferuf, Kampf, Leine und Rückkehr bleiben unverändert.
+##
 ## Gemeinsames Angreifen: Gegner desselben Spawnbereichs, dessen Spawngruppe
 ## gemeinsamer_angriff = ja hat, teilen eine group_id (Host, nicht
 ## übertragen). Gerät einer in den Kampf, setzen alle ruhenden Mitglieder im
@@ -149,6 +157,11 @@ const TURN_SPEED_DEG := 720.0
 ## RETURN_TIMEOUT_EXTRA Sekunden nicht angekommen, wird er zurückgesetzt.
 const RETURN_TIMEOUT_FACTOR := 2.0
 const RETURN_TIMEOUT_EXTRA := 5.0
+## Kolonne (#148): Weiter als so viele Meter vom Platz holt ein Folger mit
+## patrouille_aufholfaktor auf.
+const FOLLOW_CATCH_UP := 1.5
+## Kolonne (#148): Ziel-Änderung in Metern, ab der ein Folger neu losläuft.
+const FOLLOW_REPATH := 0.25
 
 ## Übertragen: Zustand (State).
 @export var state: int = State.IDLE:
@@ -185,6 +198,9 @@ var route_dir := 1
 ## Host (#145): Mitte der Leine = Ort bei Kampfbeginn (ohne Route der
 ## Ausgangspunkt).
 var leash_center := Vector3.ZERO
+## Host (#148): Rolle in der Kolonne (EnemyPatrol): −1 = keine, 0 = Anführer,
+## k = Folger Nr. k. Nur für Anzeigen (Overlay F8), nicht übertragen.
+var column_role := -1
 ## Nur für Tests: Erreichbarkeit des Ziels erzwingen (1 = ja, 0 = nein,
 ## −1 = NavigationAgent fragen).
 var reachable_override := -1
@@ -215,6 +231,8 @@ var _return_limit := 0.0
 ## Wegpunkts (−1 = Ausgangspunkt).
 var _return_target := Vector3.ZERO
 var _return_index := -1
+## Kolonne (#148): Platz des Folgers (Vector3) oder null (kein Folger).
+var _follow_target: Variant = null
 ## Patrouille (#145): läuft gerade zum Wegpunkt _patrol_target.
 var _patrol_walking := false
 var _patrol_target := 0
@@ -314,6 +332,50 @@ func advance_route() -> int:
 ## Host (#145): Läuft der Gegner gerade als Patrouille zu einem Wegpunkt?
 func is_patrolling() -> bool:
 	return state == State.IDLE and _patrol_walking and _moving
+
+
+## Host (#148): Platz in der Kolonne setzen (EnemyPatrol). point = Vector3:
+## Der Gegner folgt in Ruhe diesem Punkt statt die Route abzulaufen (steht
+## er schon dort, bleibt er stehen); null = kein Folger (Anführer bzw. allein,
+## läuft die eigene Route ab).
+func set_follow_target(point: Variant) -> void:
+	if point == null:
+		if _follow_target != null:
+			_follow_target = null
+			_patrol_walking = false
+			if state == State.IDLE:
+				_stop()
+		return
+	_follow_target = point as Vector3
+
+
+## Host (#148): Ist der Gegner Folger in einer Kolonne?
+func is_following() -> bool:
+	return _follow_target != null
+
+
+## Host (#148): Platz des Folgers oder null.
+func get_follow_target() -> Variant:
+	return _follow_target
+
+
+## Host (#148): Führung übernehmen: Wegpunkt index (zuletzt erreicht) und
+## Richtung dir des bisherigen Anführers, ohne Pause weiter zum nächsten.
+func take_lead(index: int, dir: int) -> void:
+	_follow_target = null
+	if route.is_empty():
+		return
+	route_index = clampi(index, 0, route.size() - 1)
+	route_dir = -1 if dir < 0 else 1
+	_patrol_walking = false
+	_wander_wait = 0.0
+	if state == State.IDLE:
+		_stop()
+
+
+## Host (#148): point auf das NavMesh setzen (ohne NavMesh unverändert).
+func snap_to_navigation(point: Vector3) -> Vector3:
+	return _snap_to_navigation(point)
 
 
 ## Host (#145): Mitte der Leine für Anzeigen: im Kampf, auf der Flucht und
@@ -550,6 +612,9 @@ func _step_idle(delta: float) -> void:
 			if not combat.get_threat().is_empty():
 				_enter_combat(true)
 				return
+	if _follow_target != null:
+		_step_follow(delta)
+		return
 	if has_route():
 		_step_patrol(delta)
 		return
@@ -620,6 +685,8 @@ func _enter_combat(alert_group: bool) -> void:
 	# Leine ab hier (#145); ohne Route bleibt sie am Ausgangspunkt.
 	leash_center = _enemy.global_position if has_route() else home
 	_patrol_walking = false
+	# Kolonne (#148): Wer kämpft, löst sich; EnemyPatrol reiht ihn später ein.
+	_follow_target = null
 	help_called = false
 	has_fled = false
 	_no_path_time = 0.0
@@ -1037,6 +1104,33 @@ func _step_patrol(delta: float) -> void:
 		_patrol_target = advance_route()
 		_patrol_walking = true
 		_set_move(_snap_to_navigation(route[_patrol_target]), _enemy.get_ai_profile().lauftempo_wandern, false)
+
+
+## Kolonne (#148): zum Platz _follow_target laufen. Tempo lauftempo_wandern,
+## weiter als FOLLOW_CATCH_UP mit patrouille_aufholfaktor; am Platz stehen
+## bleiben. Keine Pause, keine eigene Route.
+func _step_follow(_delta: float) -> void:
+	var target: Vector3 = _follow_target
+	var distance := _horizontal_distance(_enemy.global_position, target)
+	if distance <= ARRIVE_DISTANCE:
+		if _moving:
+			_stop()
+		return
+	var speed := _enemy.get_ai_profile().lauftempo_wandern
+	if distance > FOLLOW_CATCH_UP:
+		speed *= Data.konstante(&"patrouille_aufholfaktor", 1.2)
+	if not _moving or target.distance_to(_move_target) > FOLLOW_REPATH or not is_equal_approx(speed, _move_speed):
+		_set_move_now(target, speed)
+
+
+## Wie _set_move, aber das Ziel gilt sofort (auch bei kleiner Änderung).
+func _set_move_now(point: Vector3, speed: float) -> void:
+	_move_target = clamp_to_room(point)
+	if _nav_ready and _agent != null:
+		_agent.target_position = _move_target
+	_moving = true
+	_move_speed = speed
+	_ignore_slow = false
 
 
 func _start_wander() -> void:
