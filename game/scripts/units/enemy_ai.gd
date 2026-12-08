@@ -162,6 +162,13 @@ var has_fled := false
 var home_yaw := 0.0
 ## Host: KI arbeitet gerade (Spieler in der Nähe, Kampf oder Zurücklaufen).
 var active := false
+## Host (#145): Route der Patrouille (Wegpunkte in Weltkoordinaten; leer =
+## keine Patrouille), Laufweise und aktueller Wegpunkt (erreicht bzw. Start).
+var route := PackedVector3Array()
+var route_loop := false
+var route_index := 0
+## Host (#145): Laufrichtung auf der Route (+1 vorwärts, −1 rückwärts).
+var route_dir := 1
 ## Nur für Tests: Erreichbarkeit des Ziels erzwingen (1 = ja, 0 = nein,
 ## −1 = NavigationAgent fragen).
 var reachable_override := -1
@@ -222,6 +229,22 @@ func set_home(at: Transform3D) -> void:
 	var forward := -at.basis.z
 	home_yaw = atan2(-forward.x, -forward.z) if Vector2(forward.x, forward.z).length() > 0.001 else 0.0
 	_home_set = true
+
+
+## Host (#145): Route setzen (Spawn-Manager). points in Weltkoordinaten
+## (mindestens 2, sonst keine Patrouille), loop = Rundlauf, start = Wegpunkt,
+## an dem der Gegner steht. Richtung vorwärts; am letzten Punkt bei „hin und
+## zurück“ rückwärts.
+func set_route(points: PackedVector3Array, loop: bool, start: int) -> void:
+	route = points if points.size() >= 2 else PackedVector3Array()
+	route_loop = loop
+	route_index = posmod(start, route.size()) if not route.is_empty() else 0
+	route_dir = -1 if not loop and not route.is_empty() and route_index == route.size() - 1 else 1
+
+
+## Host (#145): Ist der Gegner eine Patrouille (Route mit Wegpunkten)?
+func has_route() -> bool:
+	return not route.is_empty()
 
 
 ## Für Tests: Zufall mit festem Startwert.

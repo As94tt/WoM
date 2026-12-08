@@ -11,6 +11,13 @@ extends Marker3D
 ##   Boss); die Anzahl der Gruppe gilt dann nicht. Er blickt in Richtung -Z
 ##   des Punkts.
 ## - Weder Radius noch Punkte: ein Gegner genau an diesem Knoten.
+## - Route (#145): Ein Node3D namens „Route“ mit mindestens zwei
+##   Marker3D-Kindern (Wegpunkte in Reihenfolge) macht die Gegner zur
+##   Patrouille. radius hat dann keine Wirkung; die Anzahl kommt aus der
+##   Spawngruppe, Platz i erscheint an Wegpunkt i mod Anzahl der Wegpunkte
+##   (auch beim Respawn) und blickt zum nächsten. route_modus: hin und zurück
+##   oder Rundlauf. Die Wegpunkte sind Enkel des Bereichs und zählen nicht als
+##   feste Punkte.
 ##
 ## Die Gegner erzeugt und verwaltet der Host (EnemySpawnManager). Für das
 ## Entwickler-Panel kann der Bereich seinen Umriss am Boden zeigen
@@ -18,6 +25,8 @@ extends Marker3D
 ## Manager mit den Respawnzeiten füllt.
 
 const GROUP := &"enemy_spawn_areas"
+## Name des Knotens mit den Wegpunkten (#145).
+const ROUTE_NODE := "Route"
 ## Graubox der Anzeige: Farbe der Platzhalter „Spawn“ bzw. „Boss“ (Daten).
 const SPAWN_KIND: PlaceholderKind = preload("res://data/world/placeholders/spawn.tres")
 const BOSS_KIND: PlaceholderKind = preload("res://data/world/placeholders/boss.tres")
@@ -25,11 +34,20 @@ const DEBUG_ALPHA := 0.3
 const DEBUG_POINT_RADIUS := 0.8
 const DEBUG_LABEL_HEIGHT := 3.5
 const DEBUG_LABEL_PIXEL := 0.016
+## Dicke der Linie zwischen den Wegpunkten im Umriss (#145).
+const DEBUG_ROUTE_WIDTH := 0.3
+
+## Laufweise einer Route (#145): bis zum letzten Wegpunkt und denselben Weg
+## zurück, oder vom letzten direkt wieder zum ersten.
+enum RouteMode { HIN_UND_ZURUECK, RUNDLAUF }
 
 ## ID in spawngruppen.csv.
 @export var spawn_group: StringName
 ## Radius in Metern; 0 = feste Punkte (Marker3D-Kinder) bzw. dieser Punkt.
+## Ohne Wirkung bei einer Route (#145).
 @export_range(0.0, 100.0, 0.5) var radius := 6.0
+## Laufweise der Route (#145); ohne Route ohne Wirkung.
+@export var route_modus: RouteMode = RouteMode.HIN_UND_ZURUECK
 
 var _debug: Node3D = null
 var _debug_label: Label3D = null
@@ -54,13 +72,58 @@ func get_fixed_points() -> Array[Marker3D]:
 
 
 ## true, wenn der Bereich feste Punkte nutzt (Kinder oder kein Radius).
+## Bei einer Route false (has_route).
 func uses_fixed_points() -> bool:
+	if has_route():
+		return false
 	return not get_fixed_points().is_empty() or radius <= 0.0
+
+
+## Knoten „Route“ (Node3D, #145) oder null.
+func get_route_node() -> Node3D:
+	return get_node_or_null(NodePath(ROUTE_NODE)) as Node3D
+
+
+## Wegpunkte der Route (Marker3D-Kinder von „Route“) in Reihenfolge; leer,
+## wenn es keine Route oder weniger als zwei Wegpunkte gibt (#145).
+func get_route_points() -> Array[Marker3D]:
+	var result: Array[Marker3D] = []
+	var route := get_route_node()
+	if route == null:
+		return result
+	for child in route.get_children():
+		if child is Marker3D:
+			result.append(child)
+	if result.size() < 2:
+		result.clear()
+	return result
+
+
+## Hat der Bereich eine Route (mindestens zwei Wegpunkte, #145)?
+func has_route() -> bool:
+	return not get_route_points().is_empty()
+
+
+## Wegpunkte der Route in Weltkoordinaten (#145).
+func get_route_positions() -> PackedVector3Array:
+	var result := PackedVector3Array()
+	for point in get_route_points():
+		result.append(point.global_position)
+	return result
+
+
+## Wegpunkt, an dem Platz index beginnt (#145): index mod Anzahl.
+func route_start_index(index: int) -> int:
+	var count := get_route_points().size()
+	return posmod(index, count) if count > 0 else 0
 
 
 ## Anzahl gleichzeitiger Gegner (ohne zusätzlichen seltenen Gegner): je
 ## festem Punkt einer, sonst „anzahl“ der Gruppe.
 func get_slot_count() -> int:
+	if has_route():
+		var group := get_group_row()
+		return maxi(1, int(group.get_value("anzahl", 1))) if group != null else 0
 	var points := get_fixed_points()
 	if not points.is_empty():
 		return points.size()
@@ -72,7 +135,18 @@ func get_slot_count() -> int:
 
 ## Stelle für Platz index (feste Punkte) bzw. ein zufälliger Punkt im Kreis
 ## (waagerecht, Höhe dieses Knotens; der Manager setzt ihn auf den Boden).
+## Mit Route (#145): Wegpunkt index mod Anzahl, Blick zum nächsten Wegpunkt.
 func get_spawn_point(index: int, rng: RandomNumberGenerator) -> Transform3D:
+	var route := get_route_positions()
+	if route.size() >= 2:
+		var start := route_start_index(index)
+		var next := start + 1
+		if next >= route.size():
+			next = 0 if route_modus == RouteMode.RUNDLAUF else start - 1
+		var from := route[start]
+		var dir := route[next] - from
+		var yaw := atan2(-dir.x, -dir.z) if Vector2(dir.x, dir.z).length() > 0.001 else 0.0
+		return Transform3D(Basis(Vector3.UP, yaw), from)
 	var points := get_fixed_points()
 	if not points.is_empty():
 		var marker := points[index % points.size()]
@@ -124,7 +198,20 @@ func _create_debug() -> Node3D:
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.albedo_color = color
 	var points := get_fixed_points()
-	if points.is_empty():
+	var route := get_route_points()
+	if not route.is_empty():
+		# Route (#145): Scheiben an den Wegpunkten und Linien dazwischen, kein
+		# Kreis (radius hat keine Wirkung).
+		var locals: Array[Vector3] = []
+		for point in route:
+			var local := to_local(point.global_position) if is_inside_tree() else get_route_node().transform * point.position
+			locals.append(local)
+			_add_disc(root, local, DEBUG_POINT_RADIUS, material)
+		for i in locals.size() - 1:
+			_add_line(root, locals[i], locals[i + 1], material)
+		if route_modus == RouteMode.RUNDLAUF:
+			_add_line(root, locals[locals.size() - 1], locals[0], material)
+	elif points.is_empty():
 		_add_disc(root, Vector3.ZERO, maxf(radius, DEBUG_POINT_RADIUS), material)
 	else:
 		for point in points:
@@ -154,6 +241,22 @@ func _add_disc(root: Node3D, at: Vector3, disc_radius: float, material: Material
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	disc.position = at + Vector3.UP * 0.12
 	root.add_child(disc)
+
+
+## Flacher Balken von a nach b (lokal, am Boden) für die Route (#145).
+func _add_line(root: Node3D, a: Vector3, b: Vector3, material: Material) -> void:
+	var flat := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	if flat.length() < 0.01:
+		return
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(DEBUG_ROUTE_WIDTH, 0.05, flat.length())
+	mesh.material = material
+	var line := MeshInstance3D.new()
+	line.mesh = mesh
+	line.layers = 1 << (WorldZone.DEV_RENDER_LAYER - 1)
+	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	line.transform = Transform3D(Basis(Vector3.UP, atan2(flat.x, flat.z)), (a + b) * 0.5 + Vector3.UP * 0.12)
+	root.add_child(line)
 
 
 static func _upright(t: Transform3D) -> Transform3D:
