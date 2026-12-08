@@ -17,6 +17,9 @@ extends Resource
 @export_dir var inbox_dir: String = "res://assets/modelle"
 ## Ordnername → Anzeigename, in dieser Reihenfolge („baeume“ → „Bäume“).
 @export var category_names: Dictionary = {}
+## Ordner der Gebiets-Szenen, über die der Asset-Manager „Wo benutzt?“
+## zählt (#163).
+@export_dir var zones_dir: String = "res://scenes/world/zones"
 ## Zusätzliche Szenen außerhalb von root_dir.
 @export var entries: Array[AssetCatalogEntry] = []
 ## Zwischenspeicher der zur Laufzeit gerenderten Vorschaubilder.

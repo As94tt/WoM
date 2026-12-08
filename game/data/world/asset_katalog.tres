@@ -37,6 +37,7 @@ display_name = "Großer Baum"
 script = ExtResource("1_data")
 root_dir = "res://assets/welt"
 inbox_dir = "res://assets/modelle"
+zones_dir = "res://scenes/world/zones"
 category_names = {
 "baeume": "Bäume",
 "steine": "Steine",
