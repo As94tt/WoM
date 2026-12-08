@@ -266,7 +266,9 @@ func test_getrennt_vom_gemeinsamen_angriff() -> void:
 
 ## Banditenlager: Kein Hilferuf vom Rand eines Spawnbereichs erreicht den Rand
 ## eines anderen (Abstand der Mitten − beide Radien > Hilferuf-Radius), damit
-## ein Ruf nicht alle Lagergruppen auf einmal zieht.
+## ein Ruf nicht alle Lagergruppen auf einmal zieht. Bereiche mit Route
+## (#145, Patrouille): kürzester Abstand der Route (Strecken zwischen den
+## Wegpunkten) zum Kreisrand des anderen Bereichs.
 func test_banditenlager_abstaende() -> void:
 	var camp := (load(CAMP_SCENE) as PackedScene).instantiate() as Node3D
 	var areas: Array[EnemySpawnArea] = []
@@ -277,10 +279,37 @@ func test_banditenlager_abstaende() -> void:
 	var radius := 0.0
 	for id: StringName in [&"humanoid_nahkampf", &"humanoid_fernkampf", &"zauberwirker"]:
 		radius = maxf(radius, AiProfileData.get_profile(id).hilferuf_radius)
+	var routes := 0
 	for i in areas.size():
 		for j in range(i + 1, areas.size()):
 			var a := areas[i]
 			var b := areas[j]
-			var gap := Vector2(a.position.x - b.position.x, a.position.z - b.position.z).length() - a.radius - b.radius
+			if b.has_route() and not a.has_route():
+				var swap := a
+				a = b
+				b = swap
+			var gap := 0.0
+			if a.has_route():
+				check(not b.has_route(), "höchstens eine Route je Paar")
+				routes += 1
+				gap = _route_distance(a, Vector2(b.position.x, b.position.z)) - b.radius
+			else:
+				gap = Vector2(a.position.x - b.position.x, a.position.z - b.position.z).length() - a.radius - b.radius
 			check(gap > radius, "%s – %s: %.1f m Abstand von Rand zu Rand > %.0f m" % [a.name, b.name, gap, radius])
+	check_equal(routes, 3, "Patrouille gegen alle drei Lagergruppen geprüft")
 	camp.free()
+
+
+## Kürzester waagerechter Abstand der Route von area (Strecken zwischen den
+## Wegpunkten, lokale Gebietskoordinaten) zu point.
+static func _route_distance(area: EnemySpawnArea, point: Vector2) -> float:
+	var points: Array[Vector2] = []
+	for marker in area.get_route_points():
+		var local := area.transform * (marker.get_parent() as Node3D).transform * marker.position
+		points.append(Vector2(local.x, local.z))
+	var segments := points.size() if area.route_modus == EnemySpawnArea.RouteMode.RUNDLAUF else points.size() - 1
+	var best := INF
+	for i in segments:
+		var closest := Geometry2D.get_closest_point_to_segment(point, points[i], points[(i + 1) % points.size()])
+		best = minf(best, closest.distance_to(point))
+	return best

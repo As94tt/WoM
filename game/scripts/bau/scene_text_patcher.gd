@@ -103,7 +103,11 @@ static var _ext_id_regex: RegEx = null
 ## zusätzlich "added_scripts": {node_path → Skriptpfad}; die Eigenschaften
 ## stehen in "expected_properties", "added_nodes" hat für solche Knoten "".
 ## Optional "children": [{"name", "transform"}] = feste Punkte (Marker3D)
-## unter dem neuen Knoten.
+## unter dem neuen Knoten. Seit #145 optional "route": {"name": "Route",
+## "transform": Transform3D, "points": [{"name", "transform"}]} = Knoten
+## [node name="Route" type="Node3D" parent="Enemies/…"] (transform nur, wenn
+## nicht die Einheitsmatrix) mit den Wegpunkten (Marker3D) darunter; alle
+## zählen in node_delta. route_modus steht in "properties".
 static func patch(text: String, changes: Array, added: Array = [], removed: Array = [],
 		properties: Array = []) -> Dictionary:
 	var result := {"ok": false, "text": text, "error": "", "stale": false,
@@ -316,6 +320,23 @@ static func patch(text: String, changes: Array, added: Array = [], removed: Arra
 						"[node name=\"%s\" type=\"Marker3D\" parent=\"%s\"]" % [child.get("name", ""), node_path],
 						transform_text(child.get("transform", Transform3D.IDENTITY))])
 				node_delta += 1
+			# Route (#145): Node3D „Route“ mit den Wegpunkten (Marker3D)
+			# darunter, z. B. eine wiederhergestellte Patrouille.
+			var route: Dictionary = entry.get("route", {})
+			if not route.is_empty():
+				var route_name := String(route.get("name", "Route"))
+				var route_lines: Array = ["[node name=\"%s\" type=\"Node3D\" parent=\"%s\"]" % [route_name, node_path]]
+				var route_transform: Transform3D = route.get("transform", Transform3D.IDENTITY)
+				if not route_transform.is_equal_approx(Transform3D.IDENTITY):
+					route_lines.append(transform_text(route_transform))
+				by_parent[parent].append(route_lines)
+				node_delta += 1
+				for point: Dictionary in route.get("points", []):
+					by_parent[parent].append([
+							"[node name=\"%s\" type=\"Marker3D\" parent=\"%s/%s\"]" % [point.get("name", ""),
+									node_path, route_name],
+							transform_text(point.get("transform", Transform3D.IDENTITY))])
+					node_delta += 1
 		expected[node_path] = parse_property_line(transform_line, "transform")["value"]
 		node_delta += 1
 	for parent: String in by_parent:

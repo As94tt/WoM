@@ -92,7 +92,9 @@ func refresh() -> void:
 			"group": key, "users": maxi(users, 1), "schema": schema,
 			"cells": build_mode.current_row_cells(BuildMode.SPAWN_TABLE, key),
 			"radius": _area.radius,
-			"fixed_points": 0 if BuildSelection.has_radius_handle(_area) else maxi(1, _area.get_fixed_points().size())})
+			"fixed_points": 0 if BuildSelection.has_radius_handle(_area) or _area.has_route() 					else maxi(1, _area.get_fixed_points().size()),
+			"route_points": _area.get_route_points().size(),
+			"route_mode": BuildSelection.route_mode_text(_area)})
 	_update_check()
 
 

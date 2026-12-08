@@ -420,6 +420,20 @@ extends Node
 ##                                        Hilferuf, Flucht und Sprechblasen und
 ##                                        fotografiert sie. Beide geben jeden
 ##                                        Spruch und Zustand aus („Probe:“)
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-patrouille
+##                                        Patrouille (#145) im Banditenlager:
+##                                        unterwegs mit Route (Umriss) und
+##                                        Overlay (F8), Pause am Wegpunkt, Kampf
+##                                        (Leine ab Kampfbeginn), Rückkehr zum
+##                                        nächsten Wegpunkt, Fortsetzen, Route im
+##                                        Bau-Modus. Dateien ki145_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-patrouille-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-patrouille-probe
+##                                        Zwei-Instanzen-Probe (#145): A und B
+##                                        beobachten die Patrouille und geben
+##                                        alle 2 s ihre Positionen aus
+##                                        („Probe:“); A lässt sich angreifen und
+##                                        verschwindet, B fotografiert
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -477,6 +491,8 @@ const ARG_BUILD_PROBE := "--ui-screenshots-bau-probe"
 const ARG_STARTZONE := "--ui-screenshots-startzone"
 const ARG_FLIGHT := "--ui-screenshots-flucht"
 const ARG_FLIGHT_PROBE := "--ui-screenshots-flucht-probe"
+const ARG_PATROL := "--ui-screenshots-patrouille"
+const ARG_PATROL_PROBE := "--ui-screenshots-patrouille-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -542,6 +558,8 @@ var _build_probe := false
 var _startzone := false
 var _flight_tour := false
 var _flight_probe := false
+var _patrol_tour := false
+var _patrol_probe := false
 var _is_client := false
 
 
@@ -605,6 +623,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var startzone := false
 	var flight := false
 	var flight_probe := false
+	var patrol := false
+	var patrol_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -713,6 +733,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			flight = true
 		elif arg == ARG_FLIGHT_PROBE:
 			flight_probe = true
+		elif arg == ARG_PATROL:
+			patrol = true
+		elif arg == ARG_PATROL_PROBE:
+			patrol_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -773,6 +797,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._startzone = startzone and (hud or join)
 	node._flight_tour = flight and hud
 	node._flight_probe = flight_probe and (hud or join)
+	node._patrol_tour = patrol and hud
+	node._patrol_probe = patrol_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -780,7 +806,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _flight_probe:
+	if _patrol_probe:
+		if _is_client:
+			_run_patrol_probe_client()
+		else:
+			_run_patrol_probe_host()
+	elif _patrol_tour:
+		_run_patrol_tour()
+	elif _flight_probe:
 		if _is_client:
 			_run_flight_probe_client()
 		else:
@@ -8770,6 +8803,334 @@ func _run_flight_probe_client() -> void:
 	_flight_log("Client nach den Bildern (Hilferuf %s, Flucht %s)" % [help_shot, flight_shot], enemies)
 	await _wait(8.0)
 	_flight_log("Client Ende", enemies)
+	Network.leave_session()
+	await _wait(0.5)
+	get_tree().quit()
+
+
+# --- Patrouille (#145) ---------------------------------------------------------
+
+## Spieler-Stufen der Tour: hoch = die Banditen (Stufe 4–6) sind grau und
+## bemerken ihn nicht; niedrig = die Patrouille bemerkt ihn unterwegs.
+const PATROL_HIGH_LEVEL := 15
+const PATROL_LOW_LEVEL := 5
+const PATROL_GROUP := &"banditenlager_patrouille"
+## Zuschauerplatz (lokal) am Südtor neben der Route.
+const PATROL_WATCH := Vector3(20, 0, 42)
+## Platz (lokal), an dem die Patrouille den Spieler bemerkt: so weit von den
+## Lagergruppen, dass sie ihn nicht auch bemerken (Abstand > Aggro-Radius +
+## Radius der Gruppe).
+const PATROL_AMBUSH := Vector3(14, 0, 33)
+## Mindestabstand des herankommenden Banditen, bevor die Stufe sinkt (größer
+## als der Aggro-Radius, damit er den Spieler erst unterwegs bemerkt).
+const PATROL_NOTICE_MIN := 24.0
+
+
+func _patrol_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "ki145_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Punkt im Banditenlager (lokale Gebietskoordinaten → Welt).
+func _patrol_point(local: Vector3) -> Vector3:
+	var zone := _zone(&"banditenlager")
+	return zone.to_global(local) if zone != null else local
+
+
+## Gegner der Patrouille: beim Host nach Spawngruppe, beim Client alle
+## lebenden Gegner nahe der Route (x = 9, z zwischen −37 und 37, lokal).
+func _patrol_enemies() -> Array:
+	var result: Array = []
+	var zone := _zone(&"banditenlager")
+	for unit in Unit.all_units(get_tree()):
+		var enemy := unit as Enemy
+		if enemy == null or enemy.is_dead():
+			continue
+		if Network.is_host():
+			if enemy.spawn_group_id == PATROL_GROUP:
+				result.append(enemy)
+		elif zone != null:
+			var local := zone.to_local(enemy.global_position)
+			if absf(local.x - 9.0) < 2.5 and absf(local.z) < 37.0:
+				result.append(enemy)
+	result.sort_custom(func(a: Enemy, b: Enemy) -> bool: return String(a.name) < String(b.name))
+	return result
+
+
+func _patrol_log(label: String, enemies: Array) -> void:
+	var zone := _zone(&"banditenlager")
+	var parts: PackedStringArray = []
+	for entry: Variant in enemies:
+		var enemy := entry as Enemy if is_instance_valid(entry) else null
+		if enemy == null:
+			continue
+		var ai := enemy.get_ai()
+		var local := zone.to_local(enemy.global_position) if zone != null else enemy.global_position
+		var text := "%s (%s) %s lokal=(%.1f, %.1f)" % [enemy.name, enemy.enemy_id, ai.get_state_name(), local.x, local.z]
+		if Network.is_host():
+			var leash := zone.to_local(ai.leash_center) if zone != null else ai.leash_center
+			text += " Wegpunkt=%d Richtung=%+d läuft=%s Leine-Mitte=(%.1f, %.1f)" % [ai.route_index, ai.route_dir,
+					ai.is_patrolling(), leash.x, leash.z]
+		parts.append(text)
+	print("Probe: %.2f s %s – %s" % [Network.host_time(), label, " | ".join(parts)])
+
+
+## Wartet (Spieler am Leben halten), bis ein Bandit der Patrouille nach
+## Süden zum Wegpunkt 0 läuft und zwischen PATROL_NOTICE_MIN und distance
+## Metern vom Hinterhalt entfernt ist (noch außerhalb des Aggro-Radius).
+## Gibt ihn zurück (oder null).
+func _patrol_wait_southbound(patrol: Array, players: Array, distance: float, limit: float) -> Enemy:
+	var ambush := _patrol_point(PATROL_AMBUSH)
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		for entry: Variant in patrol:
+			var enemy := entry as Enemy if is_instance_valid(entry) else null
+			if enemy == null:
+				continue
+			var ai := enemy.get_ai()
+			var away := _boss_flat(enemy.global_position, ambush)
+			if ai.is_patrolling() and ai.route_index == 1 and ai.route_dir == -1 \
+					and away >= PATROL_NOTICE_MIN and away <= distance:
+				return enemy
+		await _boss_wait_alive(players, 0.1)
+	return null
+
+
+## Bild aufnehmen, nachdem ein paar Bilder gelaufen sind.
+func _patrol_shot(label: String) -> void:
+	for i in 3:
+		await get_tree().process_frame
+	await _shot(_patrol_name(label))
+
+
+## Bildschirmfoto-Tour (#145) im Banditenlager: Patrouille unterwegs (Umriss
+## der Route und Overlay), Pause am Wegpunkt, Kampf mit Leine ab
+## Kampfbeginn, Rückkehr zum nächsten Wegpunkt und Fortsetzen, Route im
+## Bau-Modus. Speichert nichts.
+func _run_patrol_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+	if manager == null or overlays.is_empty() or _zone(&"banditenlager") == null:
+		push_error("UiScreenshots: Gegner, KI-Overlay oder Banditenlager fehlen")
+		get_tree().quit(1)
+		return
+	var overlay := overlays[0] as EnemyAiOverlay
+	var plates_before := _spell_enemy_plates(world, true)
+	player.get_experience().request_dev("set_level", PATROL_HIGH_LEVEL)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var players: Array = [player]
+	# Zuschauer am Südtor neben der Route, für die Banditen grau.
+	_ai_place(world, _patrol_point(PATROL_WATCH), _patrol_point(Vector3(9, 0, 0)))
+	await _boss_wait_alive(players, 4.0)
+	var patrol := _patrol_enemies()
+	if patrol.size() < 2:
+		push_error("UiScreenshots: Patrouille fehlt (%d Gegner)" % patrol.size())
+		get_tree().quit(1)
+		return
+	_patrol_log("Tour Start", patrol)
+	# 1. Unterwegs: Umriss der Spawnbereiche (Route), ohne KI-Overlay.
+	manager.set_debug_visible(true)
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 15000:
+		var walking := 0
+		for enemy: Enemy in patrol:
+			if enemy.get_ai().is_patrolling():
+				walking += 1
+		if walking == patrol.size():
+			break
+		await _boss_wait_alive(players, 0.2)
+	await _boss_wait_alive(players, 3.0)
+	_ai_overview(_patrol_point(Vector3(9, 0, 0)), 62.0, 38.0)
+	_patrol_log("Tour unterwegs", patrol)
+	await _patrol_shot("01_patrouille_unterwegs")
+	# 2. Nah dran mit Overlay: ein Bandit wartet an einem Wegpunkt.
+	overlay.set_overlay_visible(true)
+	var first := patrol[0] as Enemy
+	var paused := false
+	start = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 40000:
+		if not first.get_ai().is_moving():
+			paused = true
+			break
+		await _boss_wait_alive(players, 0.1)
+	_ai_overview(first.global_position, 9.0, 10.0)
+	overlay.refresh()
+	_patrol_log("Tour Wegpunkt (Pause %s)" % paused, patrol)
+	await _patrol_shot("02_pause_am_wegpunkt")
+	# 3. Kampf: Der Spieler wartet (grau) abseits am Südtor; kommt ein Bandit
+	# der Patrouille heran, sinkt seine Stufe und der Bandit bemerkt ihn.
+	_ai_place(world, _patrol_point(PATROL_AMBUSH), _patrol_point(Vector3(9, 0, 0)))
+	var coming: Enemy = await _patrol_wait_southbound(patrol, players, 34.0, 60.0)
+	if coming != null:
+		first = coming
+	player.get_experience().request_dev("set_level", PATROL_LOW_LEVEL)
+	await _wait(0.3)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var fighting: bool = await _boss_wait_state(first, players, EnemyAi.State.COMBAT, 8.0)
+	await _boss_wait_alive(players, 2.0)
+	_use_side(first, player, overlay, 1.0)
+	_patrol_log("Tour Kampf (%s)" % fighting, patrol)
+	await _patrol_shot("03_kampf_leine_ab_kampfbeginn")
+	# 4. Der Spieler verschwindet (weiter als ki_aktiv_radius): Rückkehr zum
+	# nächsten Wegpunkt, unverwundbar.
+	_ai_place(world, _patrol_point(Vector3(120, 0, 0)), _patrol_point(Vector3.ZERO))
+	var returning: bool = await _boss_wait_state(first, [], EnemyAi.State.RETURN, 6.0)
+	# Ohne HUD (der Gebietsname des Ziels der Teleportation stünde im Bild).
+	var hud_node := world.get_hud() as Node
+	hud_node.set(&"visible", false)
+	var waypoint := first.get_ai().return_point()
+	_ai_overview((first.global_position + waypoint) * 0.5, 16.0, 12.0)
+	overlay.refresh()
+	_patrol_log("Tour Rückkehr (%s, Ziel lokal %s)" % [returning,
+			_zone(&"banditenlager").to_local(waypoint)], patrol)
+	await _patrol_shot("04_rueckkehr_zum_wegpunkt")
+	hud_node.set(&"visible", true)
+	var idle: bool = await _boss_wait_state(first, [], EnemyAi.State.IDLE, 15.0)
+	_patrol_log("Tour am Wegpunkt (Ruhe %s)" % idle, patrol)
+	# 5. Zuschauer zurück (grau): die Patrouille setzt die Route fort.
+	player.get_experience().request_dev("set_level", PATROL_HIGH_LEVEL)
+	await _wait(0.5)
+	_ai_place(world, _patrol_point(PATROL_WATCH), _patrol_point(Vector3(9, 0, 0)))
+	await _boss_wait_alive(players, 5.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_ai_overview(_patrol_point(Vector3(9, 0, 0)), 62.0, 38.0)
+	overlay.refresh()
+	_patrol_log("Tour fortgesetzt", patrol)
+	await _patrol_shot("05_route_fortgesetzt")
+	overlay.set_overlay_visible(false)
+	manager.set_debug_visible(false)
+	_spell_enemy_plates(world, plates_before)
+	# 6. Bau-Modus (offline): Route mit Kreisen je Wegpunkt, ohne Radius-Griff.
+	var mode: BuildMode = world.get_build_mode() if world.has_method(&"get_build_mode") else null
+	if mode != null:
+		_ai_player_camera(player)
+		Network.leave_session()
+		await _wait(2.0)
+		if mode.start():
+			await _wait(0.5)
+			var area := _zone(&"banditenlager").get_node_or_null(^"Enemies/Patrouille") as EnemySpawnArea
+			if area != null:
+				mode.select_tool(&"auswahl")
+				mode.select_node(area)
+				_build_look(mode, area.global_position, Vector3(-30, 48, 40))
+				await _wait(0.8)
+				print("Probe: Bau-Modus – %s · Griff %s · Kreise %d · Strecken %d" % [
+						" / ".join(BuildSelection.describe(area)), mode.get_overlay().is_radius_handle_visible(),
+						mode.get_overlay().get_rings_for(area).size(), mode.get_overlay().get_route_lines_for(area).size()])
+				await _shot(_patrol_name("06_bau_modus_route"))
+			mode.stop()
+		else:
+			print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#145), Host (A): Sobald der Client da ist, stehen
+## beide am Rand des Banditenlagers (für die Banditen grau) und beobachten
+## die Patrouille; A gibt alle 2 s Stand und Wegpunkt aus. Danach senkt A
+## seine Stufe und stellt sich vor einen Banditen (Kampf), dann verschwindet
+## er (Rückkehr zum Wegpunkt).
+func _run_patrol_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	if world == null or manager == null:
+		push_error("UiScreenshots: Spielwelt oder Gegner fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", PATROL_HIGH_LEVEL)
+	_ai_place(world, _patrol_point(PATROL_WATCH), _patrol_point(Vector3(9, 0, 0)))
+	await _wait(4.0)
+	var patrol := _patrol_enemies()
+	for entry: Variant in patrol:
+		var enemy := entry as Enemy
+		enemy.get_ai().state_changed.connect(func(state: int) -> void:
+			print("Probe: Host %.2f s %s Zustand %s" % [Network.host_time(), enemy.name,
+					EnemyAi.STATE_NAMES.get(state, "?")]))
+	var players: Array = world.get_all_players()
+	for i in 10:
+		_patrol_log("Host beobachtet", patrol)
+		await _boss_wait_alive(players, 2.0)
+	var first := patrol[0] as Enemy
+	_ai_place(world, _patrol_point(PATROL_AMBUSH), _patrol_point(Vector3(9, 0, 0)))
+	var coming: Enemy = await _patrol_wait_southbound(patrol, players, 34.0, 60.0)
+	if coming != null:
+		first = coming
+	player.get_experience().request_dev("set_level", PATROL_LOW_LEVEL)
+	_patrol_log("Host Stufe %d am Südtor, %s kommt" % [PATROL_LOW_LEVEL, first.name], patrol)
+	await _boss_wait_state(first, players, EnemyAi.State.COMBAT, 8.0)
+	_patrol_log("Host Kampf", patrol)
+	await _boss_wait_alive(players, 3.0)
+	_ai_place(world, _patrol_point(Vector3(120, 0, 0)), _patrol_point(Vector3.ZERO))
+	await _boss_wait_state(first, [], EnemyAi.State.RETURN, 6.0)
+	_patrol_log("Host Rückkehr", patrol)
+	await _boss_wait_state(first, [], EnemyAi.State.IDLE, 15.0)
+	_patrol_log("Host wieder in Ruhe", patrol)
+	await _wait(6.0)
+	_patrol_log("Host Ende", patrol)
+	await _wait(2.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#145), Client (B): steht am Rand des Lagers, gibt
+## alle 2 s aus, wo er die Patrouille sieht (Host-Zeit wie beim Host), und
+## fotografiert sie unterwegs und im Kampf.
+func _run_patrol_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", PATROL_HIGH_LEVEL)
+	_spell_enemy_plates(world, true)
+	_ai_place(world, _patrol_point(PATROL_WATCH + Vector3(4, 0, 0)), _patrol_point(Vector3(9, 0, 0)))
+	await _wait(5.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var patrol := _patrol_enemies()
+	for entry: Variant in patrol:
+		var enemy := entry as Enemy
+		enemy.get_ai().state_changed.connect(func(state: int) -> void:
+			print("Probe: Client %.2f s %s Zustand %s" % [Network.host_time(), enemy.name,
+					EnemyAi.STATE_NAMES.get(state, "?")]))
+	_ai_overview(_patrol_point(Vector3(9, 0, 0)), 62.0, 38.0)
+	var combat_shot := false
+	var start := Time.get_ticks_msec()
+	var next_log := 0
+	while Time.get_ticks_msec() - start < 110000:
+		var elapsed := Time.get_ticks_msec() - start
+		# Host beendet: die Patrouille verschwindet, dann gibt es nichts mehr zu sehen.
+		if not patrol.any(func(e: Variant) -> bool: return is_instance_valid(e)):
+			print("Probe: Client – Patrouille nicht mehr da (Host beendet)")
+			break
+		if elapsed >= next_log:
+			_patrol_log("Client sieht", patrol)
+			if next_log == 4000:
+				await _patrol_shot("probe_client_unterwegs")
+			next_log += 2000
+		for entry: Variant in patrol:
+			var enemy := entry as Enemy if is_instance_valid(entry) else null
+			if enemy != null and not combat_shot and enemy.get_ai().state == EnemyAi.State.COMBAT:
+				combat_shot = true
+				await _wait(1.5)
+				_ai_overview(enemy.global_position, 16.0, 14.0)
+				_patrol_log("Client Kampf", patrol)
+				await _patrol_shot("probe_client_kampf")
+				_ai_overview(_patrol_point(Vector3(9, 0, 0)), 62.0, 38.0)
+		await get_tree().process_frame
+	_patrol_log("Client Ende", patrol)
 	Network.leave_session()
 	await _wait(0.5)
 	get_tree().quit()

@@ -8,7 +8,8 @@ extends Resource
 ## Die Folge-Tickets erweitern die Resource: Fähigkeiten nach
 ## Prioritätenliste und Zauberwirker (#79), Hilferuf und Flucht (#80:
 ## hilferuf*, flucht*; die Sprüche stehen in sprueche.csv), Phasen der Bosse
-## (#82: phasen, raum_radius). Patrouillen folgen mit #145.
+## (#82: phasen, raum_radius) und Patrouillen (#145: patrouille_pause_*;
+## die Route steht im Spawnbereich, nicht im Profil).
 
 ## Verhalten in Ruhe.
 enum Rest { STAND, WANDER }
@@ -29,9 +30,17 @@ const DEFAULT_ID := &"standard"
 @export var wander_pause_min := 3.0
 @export var wander_pause_max := 8.0
 
+@export_group("Patrouille")
+## Patrouille (#145): Hat der Spawnbereich eine Route, läuft der Gegner sie
+## in Ruhe mit lauftempo_wandern ab (ruhe gilt dann nicht) und wartet an
+## jedem Wegpunkt zufällig zwischen patrouille_pause_min und _max Sekunden.
+@export var patrouille_pause_min := 0.0
+@export var patrouille_pause_max := 2.0
+
 @export_group("Kampf")
 ## Leine: Entfernt sich der Gegner waagerecht weiter von seinem
-## Ausgangspunkt, läuft er zurück (Meter).
+## Ausgangspunkt (Patrouille, #145: vom Ort des Kampfbeginns), läuft er
+## zurück (Meter).
 @export var leine := 40.0
 ## Fernkämpfer und Zauberwirker (kampfart „fernkampf“, „zauberwirker“):
 ## Abstand, den sie halten und aus dem sie schießen bzw. zaubern (Reichweite
@@ -131,3 +140,9 @@ func flight_duration(rng: RandomNumberGenerator) -> float:
 ## Wartezeit bis zum nächsten Wanderweg.
 func wander_pause(rng: RandomNumberGenerator) -> float:
 	return rng.randf_range(minf(wander_pause_min, wander_pause_max), maxf(wander_pause_min, wander_pause_max))
+
+
+## Wartezeit an einem Wegpunkt der Patrouille (#145).
+func patrol_pause(rng: RandomNumberGenerator) -> float:
+	return rng.randf_range(minf(patrouille_pause_min, patrouille_pause_max),
+			maxf(patrouille_pause_min, patrouille_pause_max))

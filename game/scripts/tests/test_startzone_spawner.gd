@@ -42,7 +42,7 @@ const EXPECTED := {
 		"Enemies/Gruppe1": [&"banditenlager_gruppe_1", 3, [&"bandit", &"banditenschuetze", &"banditenhexer"], 4, 6],
 		"Enemies/Gruppe2": [&"banditenlager_gruppe_2", 3, [&"bandit", &"banditenschuetze", &"banditenhexer"], 4, 6],
 		"Enemies/Gruppe3": [&"banditenlager_gruppe_3", 3, [&"bandit", &"banditenschuetze", &"banditenhexer"], 4, 6],
-		# Vorerst stehend; der Laufweg folgt mit #80.
+		# Patrouille auf Route (#145, test_patrouille_im_banditenlager).
 		"Enemies/Patrouille": [&"banditenlager_patrouille", 2, [&"bandit", &"banditenschuetze"], 4, 6],
 	},
 	"boss_arena.tscn": {
@@ -151,6 +151,36 @@ func test_boss_auf_dem_thron() -> void:
 		var ai := boss.get_ai()
 		check(ai != null and ai.is_in_room(Vector3(-10, 0, 15)) and not ai.is_in_room(Vector3(-10, 0, 25)),
 				"Boss-Raum (30 m) um den Thron wie bisher")
+	_clear()
+
+
+## Banditenlager (#145): Die Patrouille läuft eine Route mit zwei Wegpunkten
+## (hin und zurück) innerhalb des Gebiets vom Süd- zum Nordtor; ihre zwei
+## Gegner beginnen an verschiedenen Wegpunkten und patrouillieren.
+func test_patrouille_im_banditenlager() -> void:
+	var parts := _start_zone("banditenlager.tscn")
+	var zone: WorldZone = parts[0]
+	var manager: EnemySpawnManager = parts[1]
+	var area := zone.get_node(^"Enemies/Patrouille") as EnemySpawnArea
+	check(area.has_route(), "Patrouille hat eine Route")
+	check_equal(area.get_route_points().size(), 2, "zwei Wegpunkte")
+	check_equal(area.route_modus, EnemySpawnArea.RouteMode.HIN_UND_ZURUECK, "hin und zurück")
+	check_equal(area.get_slot_count(), 2, "anzahl 2 aus der Spawngruppe")
+	check(area.position.is_equal_approx(Vector3(9, 0, 0)), "Bereich bei (9, 0, 0)")
+	var rect := zone.get_rect()
+	var positions := area.get_route_positions()
+	for i in positions.size():
+		check(rect.has_point(Vector2(positions[i].x, positions[i].z)), "Wegpunkt %d im Gebiet" % i)
+	check_near(absf(area.get_route_points()[0].position.z), 35.0, 0.001, "Südende innerhalb des Südtors")
+	check_near(absf(area.get_route_points()[1].position.z), 35.0, 0.001, "Nordende innerhalb des Nordtors")
+	var starts: Dictionary = {}
+	for slot in manager.get_slots():
+		if slot.area != area or slot.enemy == null:
+			continue
+		var ai := slot.enemy.get_ai()
+		check(ai.has_route(), "Gegner %d patrouilliert" % slot.index)
+		starts[ai.route_index] = true
+	check_equal(starts.size(), 2, "die zwei Gegner beginnen an verschiedenen Wegpunkten")
 	_clear()
 
 

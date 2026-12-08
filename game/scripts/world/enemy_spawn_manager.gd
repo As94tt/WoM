@@ -27,6 +27,9 @@ extends Node
 ## Gegner-KI (#37): Jeder Gegner bekommt seinen Erscheinungsort als
 ## Ausgangspunkt; hat die Spawngruppe gemeinsamer_angriff, teilen die Gegner
 ## eines Bereichs eine Gruppe (EnemyAi.group_id).
+## Patrouille (#145): Hat der Bereich eine Route, erscheint Platz i an
+## Wegpunkt i mod Anzahl (auch beim Respawn, die Nähe-Prüfung bleibt) und
+## bekommt die Route mit diesem Startpunkt (EnemyAi.set_route).
 ##
 ## Die Leiche bleibt liegen, bis UnitCombat sie nach leiche_dauer entfernt
 ## (unabhängig vom Respawn). Die Zeit zählt der Manager selbst (advance),
@@ -222,7 +225,7 @@ func spawn_free(enemy_id: StringName, enemy_level: int, at: Transform3D) -> Enem
 	var ground := _on_ground(at)
 	var enemy := _create(enemy_id, enemy_level, ground)
 	# Freie Gegner haben keine Gruppe (#37).
-	_setup_ai(enemy, ground, null)
+	_setup_ai(enemy, ground, null, 0)
 	enemy_spawned.emit(enemy, null)
 	return enemy
 
@@ -445,7 +448,7 @@ func _try_spawn(slot: Slot, check_players: bool) -> Enemy:
 	if group_row != null:
 		enemy.zone_id = StringName(str(group_row.get_value("gebiet", "")))
 		enemy.spawn_group_id = StringName(group_row.id())
-	_setup_ai(enemy, at, slot.area)
+	_setup_ai(enemy, at, slot.area, slot.index)
 	slot.enemy = enemy
 	slot.rare = bool(choice[2])
 	slot.respawn_at = -1.0
@@ -469,11 +472,17 @@ func _create(enemy_id: StringName, enemy_level: int, at: Transform3D) -> Enemy:
 
 ## KI (#37): Ausgangspunkt = Erscheinungsort; Gruppe für gemeinsames
 ## Angreifen = Spawnbereich, wenn die Spawngruppe gemeinsamer_angriff hat.
-func _setup_ai(enemy: Enemy, at: Transform3D, area: EnemySpawnArea) -> void:
+## Route (#145): Wegpunkte (Welt) und Startpunkt des Platzes index.
+func _setup_ai(enemy: Enemy, at: Transform3D, area: EnemySpawnArea, index: int) -> void:
 	var ai := enemy.get_ai()
 	if ai == null:
 		return
 	ai.set_home(at)
+	if area != null and area.has_route():
+		var route := area.get_route_positions()
+		for i in route.size():
+			route[i] = _on_ground(Transform3D(Basis.IDENTITY, route[i])).origin
+		ai.set_route(route, area.route_modus == EnemySpawnArea.RouteMode.RUNDLAUF, area.route_start_index(index))
 	var row := area.get_group_row() if area != null else null
 	ai.group_id = area.get_instance_id() if row != null and bool(row.get_value("gemeinsamer_angriff", false)) else 0
 

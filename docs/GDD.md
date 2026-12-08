@@ -48,8 +48,9 @@ Gegner stehen in ihrem Gebiet, bemerken Spieler in ihrer Wahrnehmungsweite, käm
 - **Hilferuf:** Fällt ein Gegner im Kampf unter einen Lebensanteil (Standard 70 %), ruft er einmal um Hilfe. Ruhende Gegner derselben Familie im Umkreis (Standard 12 m) greifen dann mit an, auch aus anderen Gruppen. Neutrale Gegner und Bosse folgen keinem Hilferuf. Das ist getrennt vom gemeinsamen Angriff einer Gruppe. Humanoide und Zauberwirker rufen um Hilfe, Tiere und Bosse nicht.
 - **Flucht:** Fällt ein Gegner unter einen Lebensanteil (humanoide Profile 15 %), flieht er einmal für einige Sekunden (4–6 s; gilt auch für Zauberwirker), weg von dem Spieler mit der meisten Bedrohung, aber nicht über seine Leine hinaus. Er bleibt dabei angreifbar und heilt sich nicht. Danach kämpft er weiter. Bosse fliehen nie, Tiere nur, wenn ihr Profil es vorsieht.
 - **Sprechblasen:** Bei Hilferuf, Flucht und Phasenwechseln von Bossen sagt der Gegner einen kurzen Spruch, der als Sprechblase über seinem Kopf erscheint. Die Sprüche stehen in `sprueche.csv`, der Host würfelt sie aus, und alle Spieler sehen denselben Text.
+- **Patrouille (#145):** Ein Spawnbereich kann eine **Route** haben: Wegpunkte in der Gebiets-Szene, die der Reihe nach abgelaufen werden, entweder hin und zurück oder im Rundlauf. Jeder Gegner des Bereichs beginnt an einem anderen Wegpunkt und läuft für sich, mit einer kurzen Pause an jedem Wegpunkt (Standard 0–2 s, aus dem KI-Profil). Unterwegs bemerkt er Spieler wie ein stehender Gegner und folgt Hilferufen. Die **Leine** zählt bei einer Patrouille ab dem Ort, an dem der Kampf beginnt; danach läuft der Gegner zum nächsten Wegpunkt zurück und setzt die Route in seiner bisherigen Richtung fort. Im Banditenlager läuft eine Patrouille aus zwei Banditen vom Süd- zum Nordtor.
 
-Alle Entscheidungen trifft der Host. Patrouillen (#145) und Wegpunkte im Bau-Modus (#146) folgen in eigenen Tickets.
+Alle Entscheidungen trifft der Host. Patrouillen als Gruppe in Formation (#148) und Wegpunkte setzen im Bau-Modus (#146) folgen in eigenen Tickets.
 
 ## Klassen
 
