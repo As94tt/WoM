@@ -186,6 +186,11 @@ func _verify_load(file: String, old_text: String, new_text: String, patched: Dic
 	for node_path: String in patched.get("removed_nodes", PackedStringArray()):
 		if not added.has(node_path) and _state_has_node(state, node_path):
 			return "Knoten %s ist noch da" % node_path
+	# Reihenfolge der Wegpunkte (#151).
+	var orders: Dictionary = patched.get("route_orders", {})
+	for route_path: String in orders:
+		if scene_state_children(state, route_path) != PackedStringArray(orders[route_path]):
+			return "Wegpunkte unter %s stehen nicht in der Soll-Reihenfolge" % route_path
 	# Eigenschaften (#107): Soll-Wert in der neuen Fassung. Fehlt die Zeile
 	# dort, bleibt der Standardwert (der Patcher lässt sie nur weg, wenn der
 	# Soll-Wert der Standardwert ist).
@@ -198,6 +203,17 @@ func _verify_load(file: String, old_text: String, new_text: String, patched: Dic
 			if actual != null and not SceneTextPatcher.property_values_near(actual, properties[node_path][property]):
 				return "Knoten %s: %s hat nicht den Soll-Wert" % [node_path, property]
 	return ""
+
+
+## Namen der direkten Kinder von node_path in einem SceneState, in
+## Reihenfolge (#151).
+static func scene_state_children(state: SceneState, node_path: String) -> PackedStringArray:
+	var result := PackedStringArray()
+	for idx in state.get_node_count():
+		var path := String(state.get_node_path(idx)).trim_prefix("./")
+		if path.get_base_dir() == node_path and path != node_path:
+			result.append(path.get_file())
+	return result
 
 
 ## Wert einer Eigenschaft eines Knotens aus einem SceneState oder null

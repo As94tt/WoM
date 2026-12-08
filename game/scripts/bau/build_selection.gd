@@ -343,6 +343,34 @@ static func route_point_hit(point: Node3D, from: Vector3, dir: Vector3, settings
 	return hit
 
 
+## Verbindungslinie der Route unter dem Strahl (#151): {"index": Stelle für
+## einen eingefügten Wegpunkt, "closing": Schlusslinie (letzter → erster,
+## nur bei Rundlauf), "distance": Abstand zur Kamera} oder {}. Getroffen ist
+## eine Strecke, wenn der Strahl ihr näher als route_segment_pick_width / 2
+## kommt (Strecken auf Höhe der Ringe, wie die Anzeige). Bei mehreren die
+## nächste zur Kamera, bei Gleichstand die frühere.
+static func route_segment_hit(area: EnemySpawnArea, from: Vector3, dir: Vector3,
+		settings: BuildEditSettings) -> Dictionary:
+	if area == null:
+		return {}
+	var points := area.get_route_points()
+	if points.size() < 2:
+		return {}
+	var segments := points.size() if area.route_modus == EnemySpawnArea.RouteMode.RUNDLAUF else points.size() - 1
+	var far := from + dir.normalized() * 10000.0
+	var best := {}
+	for i in segments:
+		var a := marker_position(points[i]) + Vector3.UP * 0.1
+		var b := marker_position(points[(i + 1) % points.size()]) + Vector3.UP * 0.1
+		var closest := Geometry3D.get_closest_points_between_segments(from, far, a, b)
+		if closest[0].distance_to(closest[1]) > settings.route_segment_pick_width * 0.5:
+			continue
+		var distance := from.distance_to(closest[0])
+		if best.is_empty() or distance < float(best["distance"]) - 0.001:
+			best = {"index": i + 1, "closing": i + 1 == points.size(), "distance": distance}
+	return best
+
+
 ## „hin und zurück“ bzw. „Rundlauf“ (#145).
 static func route_mode_text(area: EnemySpawnArea) -> String:
 	return "Rundlauf" if area.route_modus == EnemySpawnArea.RouteMode.RUNDLAUF else "hin und zurück"
