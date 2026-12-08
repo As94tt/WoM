@@ -151,6 +151,11 @@ func set_ground_snap(on: bool) -> void:
 	%GroundCheck.button_pressed = on
 
 
+func _is_new_category() -> bool:
+	var option: OptionButton = %CategoryOption
+	return option.selected >= 0 and option.selected == option.item_count - 1
+
+
 ## Ordnername der Kategorie: gewählter Ordner bzw. aus dem neuen Namen.
 func get_category() -> String:
 	var option: OptionButton = %CategoryOption
@@ -165,6 +170,7 @@ func get_category() -> String:
 ## Formular wie AssetWrapper.validate/create.
 func get_form() -> Dictionary:
 	return {"model": _chosen, "name": %NameEdit.text, "category": get_category(),
+			"category_name": %NewCategoryEdit.text.strip_edges() if _is_new_category() else "",
 			"collision": AssetWrapper.COLLISION_NONE if %NoneButton.button_pressed else AssetWrapper.COLLISION_BOX,
 			"ground_snap": %GroundCheck.button_pressed}
 

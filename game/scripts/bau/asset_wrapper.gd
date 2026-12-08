@@ -7,7 +7,10 @@ extends RefCounted
 ##
 ##     [node name="GrosserZaun" type="Node3D"]      ← Wurzel, bei „auf den
 ##     script = ExtResource(ground_snap.gd)            Boden setzen“ mit GroundSnap
-##     [node name="Modell" instance=<die .glb>]
+##     metadata/anzeigename = "Großer Zaun"         ← eingetippter Name (Katalog)
+##     metadata/kategoriename = "Zäune"             ← nur bei neuer Kategorie
+##     [node name="Modell" instance=<die .glb>]     ← um position.y angehoben:
+##                                                     Unterkante auf y = 0
 ##     [node name="Kollision" type="StaticBody3D"]  ← nur bei „Kiste“: Ebene 1
 ##     [node name="Form" type="CollisionShape3D"]      (Welt), Maske 0 wie die
 ##                                                     Props, BoxShape3D aus den
@@ -30,6 +33,11 @@ const GROUND_SNAP_SCRIPT := "res://scripts/world/ground_snap.gd"
 const COLLISION_BOX := &"kiste"
 const COLLISION_NONE := &"keine"
 const MODEL_NODE := "Modell"
+## Metadaten an der Wurzel der Wrapper-Szene: eingetippter Name (mit
+## Umlauten) und, bei einer neuen Kategorie, ihr eingetippter Name. Der
+## Katalog zeigt sie an (AssetCatalog).
+const META_DISPLAY_NAME := "anzeigename"
+const META_CATEGORY_NAME := "kategoriename"
 const COLLISION_NODE := "Kollision"
 const SHAPE_NODE := "Form"
 ## Physik-Ebene „Welt“ wie AssetCatalog.WORLD_LAYER.
@@ -215,6 +223,15 @@ static func local_mesh_aabb(root: Node) -> AABB:
 	return result
 
 
+## Versatz nach oben, der die Unterkante der Hüllbox auf y = 0 bringt (auf
+## Millimeter; ohne Meshes 0).
+static func ground_offset(box: AABB) -> float:
+	if box.size == Vector3.ZERO:
+		return 0.0
+	var offset := snappedf(-box.position.y, 0.001)
+	return 0.0 if is_zero_approx(offset) else offset
+
+
 ## Kiste aus einer Hüllbox: Mitte und Größe auf Millimeter gerundet, jede
 ## Kante mindestens MIN_BOX_SIZE.
 static func collision_box(box: AABB) -> AABB:
@@ -232,8 +249,12 @@ static func vector_text(v: Vector3) -> String:
 
 
 ## Text der Wrapper-Szene. box nur bei collision == COLLISION_BOX.
+## model_offset hebt das Modell an (Unterkante der Mesh-Grenzen auf y = 0),
+## box ist dann schon mit angehoben. display_name und category_name stehen
+## als Metadaten an der Wurzel (META_DISPLAY_NAME, META_CATEGORY_NAME), wenn
+## nicht leer.
 static func scene_text(model_path: String, uid: String, node_name: String, collision: StringName,
-		box: AABB, ground_snap: bool) -> String:
+		box: AABB, ground_snap: bool, model_offset := 0.0, display_name := "", category_name := "") -> String:
 	var lines := PackedStringArray(["[gd_scene format=3]", ""])
 	var uid_part := " uid=\"%s\"" % uid if uid != "" else ""
 	lines.append("[ext_resource type=\"PackedScene\"%s path=\"%s\" id=\"1_modell\"]" % [uid_part, model_path])
@@ -248,8 +269,14 @@ static func scene_text(model_path: String, uid: String, node_name: String, colli
 	lines.append("[node name=\"%s\" type=\"Node3D\"]" % node_name)
 	if ground_snap:
 		lines.append("script = ExtResource(\"2_snap\")")
+	if display_name != "":
+		lines.append("metadata/%s = %s" % [META_DISPLAY_NAME, var_to_str(display_name)])
+	if category_name != "":
+		lines.append("metadata/%s = %s" % [META_CATEGORY_NAME, var_to_str(category_name)])
 	lines.append("")
 	lines.append("[node name=\"%s\" parent=\".\" instance=ExtResource(\"1_modell\")]" % MODEL_NODE)
+	if not is_zero_approx(model_offset):
+		lines.append("position = %s" % vector_text(Vector3(0, model_offset, 0)))
 	if with_box:
 		lines.append("")
 		lines.append("[node name=\"%s\" type=\"StaticBody3D\" parent=\".\"]" % COLLISION_NODE)
@@ -264,7 +291,8 @@ static func scene_text(model_path: String, uid: String, node_name: String, colli
 
 
 ## Formular prüfen. form = {"model": .glb-Pfad, "name": Anzeigename,
-## "category": Ordnername (schon als ID), "collision": COLLISION_BOX oder
+## "category": Ordnername (schon als ID), optional "category_name":
+## eingetippter Name einer neuen Kategorie, "collision": COLLISION_BOX oder
 ## COLLISION_NONE, "ground_snap": bool}. Ergebnis: Grund oder "".
 static func validate(form: Dictionary, root_dir: String, catalog: AssetCatalog = null) -> String:
 	var model := String(form.get("model", ""))
@@ -300,14 +328,18 @@ static func create(form: Dictionary, root_dir: String, catalog: AssetCatalog = n
 	var category := id_from_name(String(form["category"]))
 	var collision: StringName = form.get("collision", COLLISION_BOX)
 	var box := AABB()
+	# Unterkante der Mesh-Grenzen auf y = 0: das Modell steht auf dem Boden.
+	var measured := measure(model)
+	var offset := ground_offset(measured)
 	if collision == COLLISION_BOX:
-		var measured := measure(model)
 		if measured.size == Vector3.ZERO:
 			return {"ok": false, "path": "", "error": NO_MESH}
-		box = collision_box(measured)
+		box = collision_box(AABB(measured.position + Vector3(0, offset, 0), measured.size))
 	var uid := import_uid(model)
 	_register_uid(uid, model)
-	var text := scene_text(model, uid, node_name_for_id(id), collision, box, bool(form.get("ground_snap", true)))
+	var category_name := String(form.get("category_name", "")).strip_edges()
+	var text := scene_text(model, uid, node_name_for_id(id), collision, box, bool(form.get("ground_snap", true)),
+			offset, String(form["name"]).strip_edges(), category_name)
 	var path := scene_path_for(root_dir, category, id)
 	if FileAccess.file_exists(path):
 		return {"ok": false, "path": "", "error": ID_TAKEN % [id, BuildSaver.display_path(path)]}

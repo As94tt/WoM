@@ -62,8 +62,10 @@ func _root(sub: String) -> String:
 	return root
 
 
-func _form(name: String, category: String, collision := AssetWrapper.COLLISION_BOX, snap := true) -> Dictionary:
-	return {"model": DUMMY, "name": name, "category": category, "collision": collision, "ground_snap": snap}
+func _form(name: String, category: String, collision := AssetWrapper.COLLISION_BOX, snap := true,
+		category_name := "") -> Dictionary:
+	return {"model": DUMMY, "name": name, "category": category, "category_name": category_name,
+			"collision": collision, "ground_snap": snap}
 
 
 func test_id_aus_name() -> void:
@@ -128,7 +130,8 @@ func test_formular_pruefen() -> void:
 
 func test_anlegen_mit_kiste() -> void:
 	var root := _root("kiste")
-	var result := AssetWrapper.create(_form("Übungspuppe groß", "Puppen & Ziele"), root)
+	var result := AssetWrapper.create(_form("Übungspuppe groß", "Puppen & Ziele", AssetWrapper.COLLISION_BOX, true,
+			"Puppen & Ziele"), root)
 	check(result["ok"], "angelegt: %s" % result["error"])
 	var path := root.path_join("puppen_ziele/uebungspuppe_gross.tscn")
 	check_equal(result["path"], path, "Datei <kategorie>/<id>.tscn, neue Kategorie als Ordner")
@@ -137,13 +140,16 @@ func test_anlegen_mit_kiste() -> void:
 	check(text.contains("uid=\"%s\" path=\"%s\"" % [DUMMY_UID, DUMMY]), "Verweis auf die .glb mit uid")
 	check(text.contains("[sub_resource type=\"BoxShape3D\""), "Kiste als sub_resource")
 	check(not text.contains("training_dummy_texture"), "nur die .glb, keine Texturen")
+	check(text.contains("metadata/anzeigename = \"Übungspuppe groß\""), "eingetippter Name als Metadatum")
+	check(text.contains("metadata/kategoriename = \"Puppen & Ziele\""), "Name der neuen Kategorie als Metadatum")
 	var scene := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
 	check(scene != null and scene.can_instantiate(), "Szene lädt")
 	var root_node := scene.instantiate() as Node3D
 	check_equal(String(root_node.name), "UebungspuppeGross", "Wurzel Node3D mit Knotennamen")
 	check(root_node.get_script() != null and root_node.get_script().resource_path == AssetWrapper.GROUND_SNAP_SCRIPT,
 			"Boden-Andocken an der Wurzel")
-	var model := root_node.get_node_or_null(^"Modell")
+	check_equal(root_node.get_meta(AssetWrapper.META_DISPLAY_NAME, ""), "Übungspuppe groß", "Anzeigename an der Wurzel")
+	var model := root_node.get_node_or_null(^"Modell") as Node3D
 	check(model != null and model.scene_file_path == DUMMY, "Kind „Modell“ = Instanz der .glb")
 	var body := root_node.get_node_or_null(^"Kollision") as StaticBody3D
 	check(body != null and body.collision_layer == 1 and body.collision_mask == 0, "StaticBody3D auf Ebene 1, Maske 0")
@@ -152,10 +158,13 @@ func test_anlegen_mit_kiste() -> void:
 	check(box != null, "CollisionShape3D mit BoxShape3D")
 	var measured := AssetWrapper.measure(DUMMY)
 	check(measured.size.y > 0.5, "Modell vermessen: %s" % measured)
+	check(measured.position.y < -0.1, "Ursprung der Übungspuppe liegt in der Mitte (Testvoraussetzung)")
+	check_near(model.position.y, -measured.position.y, 0.002, "Modell angehoben: Unterkante auf y = 0")
+	check_near(AssetWrapper.local_mesh_aabb(root_node).position.y, 0.0, 0.002, "Unterkante im Wrapper bei y = 0")
 	if box != null:
 		check_near(box.size.x, measured.size.x, 0.002, "Breite aus den Mesh-Grenzen")
 		check_near(box.size.y, measured.size.y, 0.002, "Höhe aus den Mesh-Grenzen")
-		check_near(shape_node.position.y, measured.get_center().y, 0.002, "Kiste mittig auf dem Modell")
+		check_near(shape_node.position.y, measured.size.y * 0.5, 0.002, "Kiste mitangehoben, steht auf y = 0")
 	check(AssetCatalog.has_world_collision(root_node), "Katalog erkennt die Kollision")
 	root_node.free()
 	# Doppelt: gleiche ID und dasselbe Modell blockieren, nichts überschrieben.
@@ -172,7 +181,8 @@ func test_anlegen_mit_kiste() -> void:
 	var item := catalog.find(path)
 	check(not item.is_empty(), "neues Asset im Katalog")
 	check_equal(item.get("category"), &"puppen_ziele", "Kategorie = Ordner")
-	check_equal(catalog.category_name(&"puppen_ziele"), "puppen_ziele", "Anzeigename = Ordnername")
+	check_equal(catalog.category_name(&"puppen_ziele"), "Puppen & Ziele", "Kategoriename aus dem Metadatum")
+	check_equal(item.get("name"), "Übungspuppe groß", "Anzeigename aus dem Metadatum")
 	check_equal(item.get("node_name"), "UebungspuppeGross", "Knotenname beim Setzen")
 	check(item.get("collision", false), "mit Kollision")
 
@@ -188,6 +198,9 @@ func test_anlegen_ohne_kollision() -> void:
 	var node := scene.instantiate() as Node3D
 	check(node.get_script() == null, "Wurzel ohne Skript")
 	check_equal(node.get_child_count(), 1, "nur das Modell")
+	check(not node.has_meta(AssetWrapper.META_CATEGORY_NAME), "vorhandene Kategorie: kein Kategoriename")
+	check_near((node.get_child(0) as Node3D).position.y, -AssetWrapper.measure(DUMMY).position.y, 0.002,
+			"auch ohne Kollision auf den Boden angehoben")
 	check(not AssetCatalog.has_world_collision(node), "Katalog: ohne Kollision")
 	node.free()
 
@@ -221,6 +234,18 @@ func test_text_der_wrapper_szene() -> void:
 		"shape = SubResource(\"BoxShape3D_kiste\")",
 		""])
 	check_equal(text, expected, "Text der Wrapper-Szene ohne uid")
+	check_near(AssetWrapper.ground_offset(AABB(Vector3(0, -0.5, 0), Vector3(1, 1, 1))), 0.5, 0.0001, "Versatz nach oben")
+	check_equal(AssetWrapper.ground_offset(AABB()), 0.0, "ohne Meshes kein Versatz")
+	var lifted := AssetWrapper.scene_text("res://m.glb", "", "Puppe", AssetWrapper.COLLISION_NONE, AABB(), false, 0.5,
+			"Übungs\"puppe\"", "Puppen")
+	check(lifted.contains("[node name=\"Puppe\" type=\"Node3D\"]
+metadata/anzeigename = \"Übungs\\\"puppe\\\"\"
+metadata/kategoriename = \"Puppen\"
+"),
+			"Metadaten an der Wurzel, Anführungszeichen maskiert")
+	check(lifted.contains("instance=ExtResource(\"1_modell\")]
+position = Vector3(0, 0.5, 0)
+"), "Modell angehoben")
 
 
 ## Bau-Modus mit umgeleitetem Katalog (Zielordner unter DIR) und den
@@ -292,11 +317,14 @@ func test_werkzeug_assets() -> void:
 	var path := root.path_join("puppen/uebungspuppe.tscn")
 	check(FileAccess.file_exists(path), "Wrapper-Szene angelegt")
 	check(not mode.get_catalog().find(path).is_empty(), "Katalog neu eingelesen")
+	check_equal(mode.get_catalog().find(path).get("name"), "Übungspuppe", "Anzeigename mit Umlaut")
+	check_equal(mode.get_catalog().category_name(&"puppen"), "Puppen", "eingetippter Kategoriename")
 	check_equal(mode.get_active_tool().tool_id, &"objekte", "Werkzeug „Objekte“")
 	var place := mode.get_active_tool() as BuildPlaceTool
 	check_equal(place.get_chosen(), path, "neues Asset gewählt")
 	check(place.get_panel().get_visible_items().has(path), "neues Asset in der Katalog-Leiste")
-	check(place.get_panel().get_category_button(&"puppen") != null, "neue Kategorie in der Leiste")
+	var category_button := place.get_panel().get_category_button(&"puppen")
+	check(category_button != null and category_button.text == "Puppen (1)", "neue Kategorie mit eingetipptem Namen")
 	check(mode.get_toolbar().get_info().contains("Angelegt: %s" % path), "Hinweis „Angelegt“ im Infofeld")
 	check(not panel.visible, "Asset-Manager ausgeblendet")
 	# Zurück zu „Assets“: Modell ist eingebunden, Liste leer.
