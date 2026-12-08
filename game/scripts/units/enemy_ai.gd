@@ -33,13 +33,14 @@ extends Node
 ##   Zurückweichen startet er keinen Zauber (nur Sofort-Fähigkeiten).
 ## - Zurücklaufen: wenn der Gegner waagerecht weiter als „leine“ (ohne
 ##   Boss-Raum, #82) vom
-##   Ausgangspunkt ist, sein Ziel zuruecklaufen_kein_weg_s Sekunden weder
+##   Ausgangspunkt (Patrouille, #145: vom Ort des Kampfbeginns) ist, sein Ziel zuruecklaufen_kein_weg_s Sekunden weder
 ##   erreichen noch angreifen kann oder seine Bedrohungsliste leer ist (Tote
 ##   entfernt UnitCombat, Geflohene – weiter als ki_aktiv_radius oder nicht
 ##   mehr in der Welt – entfernt die KI). Er bekommt die versteckte Aura
 ##   „gegner_zuruecklaufen“ (unverwundbar; Treffer zeigen „Ausgewichen“,
 ##   Unit.is_evading), vergisst seine Liste und nimmt keine neuen Einträge
-##   an (Unit.accepts_threat). Am Ausgangspunkt: Aura entfernen, alle Auren
+##   an (Unit.accepts_threat). Am Ausgangspunkt (Patrouille, #145: am
+##   nächsten Wegpunkt): Aura entfernen, alle Auren
 ##   entfernen, Liste leeren, Leben füllen, Ziel und automatischen Angriff
 ##   zurücksetzen, Kampf verlassen, Ruhe (reset_done; #74 hängt hier die
 ##   Markierung ein).
@@ -63,6 +64,18 @@ extends Node
 ## BossEncounter (Kindknoten „Boss“, start_fight, advance), das beim
 ## Zurücksetzen (reset_done) Phase 1 setzt. Die Prioritätenliste der
 ## aktuellen Phase wählt EnemyAbilityUse.
+##
+## Patrouille (#145): Hat der Spawnbereich eine Route (set_route), läuft der
+## Gegner in Ruhe ihre Wegpunkte mit lauftempo_wandern ab (Profil „ruhe“
+## gilt dann nicht) und wartet an jedem patrouille_pause_min bis _max
+## Sekunden; „hin und zurück“ kehrt am Ende um, „Rundlauf“ läuft vom letzten
+## zum ersten. Er bemerkt Spieler unterwegs wie jeder ruhende Gegner und folgt
+## Hilferufen (Zustand Ruhe). Die Leine misst vom Ort des Kampfbeginns
+## (leash_center), auch für Fluchtpunkte; ohne Route ist das der
+## Ausgangspunkt, das Verhalten also wie zuvor. Zurücklaufen führt zum
+## nächsten Wegpunkt (return_point); danach setzt er die Route dort in der
+## bisherigen Richtung fort. Außerhalb von ki_aktiv_radius ruht auch die
+## Patrouille.
 ##
 ## Gemeinsames Angreifen: Gegner desselben Spawnbereichs, dessen Spawngruppe
 ## gemeinsamer_angriff = ja hat, teilen eine group_id (Host, nicht
@@ -169,6 +182,9 @@ var route_loop := false
 var route_index := 0
 ## Host (#145): Laufrichtung auf der Route (+1 vorwärts, −1 rückwärts).
 var route_dir := 1
+## Host (#145): Mitte der Leine = Ort bei Kampfbeginn (ohne Route der
+## Ausgangspunkt).
+var leash_center := Vector3.ZERO
 ## Nur für Tests: Erreichbarkeit des Ziels erzwingen (1 = ja, 0 = nein,
 ## −1 = NavigationAgent fragen).
 var reachable_override := -1
@@ -195,6 +211,13 @@ var _no_path_time := 0.0
 var _reachable := true
 var _return_time := 0.0
 var _return_limit := 0.0
+## Zurücklaufen (#145): Ziel (Ausgangspunkt bzw. Wegpunkt) und Index des
+## Wegpunkts (−1 = Ausgangspunkt).
+var _return_target := Vector3.ZERO
+var _return_index := -1
+## Patrouille (#145): läuft gerade zum Wegpunkt _patrol_target.
+var _patrol_walking := false
+var _patrol_target := 0
 ## Fernkämpfer ohne Nahkampfwechsel weicht gerade zurück (#86: kein Zauber).
 var _backing_off := false
 ## Flucht (#80): vergangene und geplante Dauer in Sekunden.
@@ -226,6 +249,7 @@ func _physics_process(delta: float) -> void:
 ## Host: Ausgangspunkt und Blickrichtung setzen (Spawn-Manager beim Erscheinen).
 func set_home(at: Transform3D) -> void:
 	home = at.origin
+	leash_center = home
 	var forward := -at.basis.z
 	home_yaw = atan2(-forward.x, -forward.z) if Vector2(forward.x, forward.z).length() > 0.001 else 0.0
 	_home_set = true
@@ -240,11 +264,65 @@ func set_route(points: PackedVector3Array, loop: bool, start: int) -> void:
 	route_loop = loop
 	route_index = posmod(start, route.size()) if not route.is_empty() else 0
 	route_dir = -1 if not loop and not route.is_empty() and route_index == route.size() - 1 else 1
+	_patrol_walking = false
+	if _enemy != null and not route.is_empty():
+		# Zufällige Startpause: zwei Gegner derselben Route laufen versetzt.
+		_wander_wait = _enemy.get_ai_profile().patrol_pause(_rng)
 
 
 ## Host (#145): Ist der Gegner eine Patrouille (Route mit Wegpunkten)?
 func has_route() -> bool:
 	return not route.is_empty()
+
+
+## Host (#145): Ziel des Zurücklaufens: der nächste Wegpunkt der Route
+## (waagerecht gemessen), ohne Route der Ausgangspunkt.
+func return_point() -> Vector3:
+	var index := nearest_route_index(_enemy.global_position) if _enemy != null else -1
+	return route[index] if index >= 0 else home
+
+
+## Index des Wegpunkts, der point waagerecht am nächsten liegt (−1 = keine
+## Route).
+func nearest_route_index(point: Vector3) -> int:
+	var best := -1
+	var best_distance := INF
+	for i in route.size():
+		var distance := _horizontal_distance(point, route[i])
+		if distance < best_distance:
+			best = i
+			best_distance = distance
+	return best
+
+
+## Nächster Wegpunkt ab route_index in Richtung route_dir (#145). „Hin und
+## zurück“ dreht am Ende die Richtung um (route_dir ändert sich dabei),
+## „Rundlauf“ springt vom letzten zum ersten.
+func advance_route() -> int:
+	var count := route.size()
+	if count == 0:
+		return 0
+	if route_loop:
+		return posmod(route_index + route_dir, count)
+	var next := route_index + route_dir
+	if next < 0 or next >= count:
+		route_dir = -route_dir
+		next = route_index + route_dir
+	return clampi(next, 0, count - 1)
+
+
+## Host (#145): Läuft der Gegner gerade als Patrouille zu einem Wegpunkt?
+func is_patrolling() -> bool:
+	return state == State.IDLE and _patrol_walking and _moving
+
+
+## Host (#145): Mitte der Leine für Anzeigen: im Kampf, auf der Flucht und
+## beim Zurücklaufen leash_center; in Ruhe bei einer Patrouille die eigene
+## Stelle (dort begänne der Kampf), sonst der Ausgangspunkt.
+func get_leash_center() -> Vector3:
+	if has_route() and state == State.IDLE and _enemy != null:
+		return _enemy.global_position
+	return leash_center
 
 
 ## Für Tests: Zufall mit festem Startwert.
@@ -472,6 +550,9 @@ func _step_idle(delta: float) -> void:
 			if not combat.get_threat().is_empty():
 				_enter_combat(true)
 				return
+	if has_route():
+		_step_patrol(delta)
+		return
 	if _enemy.get_ai_profile().ruhe == AiProfileData.Rest.WANDER and not _moving:
 		_wander_wait -= delta
 		if _wander_wait <= 0.0:
@@ -488,7 +569,7 @@ func _step_combat(delta: float) -> void:
 		_start_return()
 		return
 	var profile := _enemy.get_ai_profile()
-	if not profile.has_room() and _horizontal_distance(_enemy.global_position, home) > profile.leine:
+	if not profile.has_room() and _horizontal_distance(_enemy.global_position, leash_center) > profile.leine:
 		_start_return()
 		return
 	_check_health_events()
@@ -520,21 +601,25 @@ func _step_combat(delta: float) -> void:
 
 func _step_return(delta: float) -> void:
 	_return_time += delta
-	var distance := _horizontal_distance(_enemy.global_position, home)
-	# Am Ende des Weges (NavMesh) knapp neben dem Ausgangspunkt zählt auch.
+	var distance := _horizontal_distance(_enemy.global_position, _return_target)
+	# Am Ende des Weges (NavMesh) knapp neben dem Ziel zählt auch.
 	var arrived := distance <= ARRIVE_DISTANCE or (not _moving and distance <= HOME_TOLERANCE)
 	if arrived or _return_time > _return_limit:
 		if not arrived:
-			# Kein Weg zurück: an den Ausgangspunkt setzen.
-			_enemy.host_move_to(Transform3D(Basis(Vector3.UP, home_yaw), home))
+			# Kein Weg zurück: an den Ausgangspunkt (Patrouille: Wegpunkt) setzen.
+			var yaw := home_yaw if _return_index < 0 else _enemy.rotation.y
+			_enemy.host_move_to(Transform3D(Basis(Vector3.UP, yaw), _return_target))
 		_reset()
 	elif not _moving:
-		_set_move(home, _enemy.get_ai_profile().lauftempo_zurueck, true)
+		_set_move(_return_target, _enemy.get_ai_profile().lauftempo_zurueck, true)
 
 
 func _enter_combat(alert_group: bool) -> void:
 	state = State.COMBAT
 	active = true
+	# Leine ab hier (#145); ohne Route bleibt sie am Ausgangspunkt.
+	leash_center = _enemy.global_position if has_route() else home
+	_patrol_walking = false
 	help_called = false
 	has_fled = false
 	_no_path_time = 0.0
@@ -677,21 +762,21 @@ func choose_flee_point() -> Variant:
 		var offset := Vector2(point.x - position.x, point.z - position.z)
 		if offset.length() < FLEE_MIN_STEP or offset.normalized().dot(away) <= 0.0:
 			continue
-		if _horizontal_distance(point, home) > profile.leine:
+		if _horizontal_distance(point, leash_center) > profile.leine:
 			continue
 		return point
 	return null
 
 
-## point waagerecht auf die Leine um den Ausgangspunkt begrenzen (abzüglich
-## FLEE_LEASH_MARGIN).
+## point waagerecht auf die Leine um leash_center (Ausgangspunkt bzw. Ort des
+## Kampfbeginns, #145) begrenzen (abzüglich FLEE_LEASH_MARGIN).
 func _clamp_to_leash(point: Vector3) -> Vector3:
-	var offset := Vector2(point.x - home.x, point.z - home.z)
+	var offset := Vector2(point.x - leash_center.x, point.z - leash_center.z)
 	var limit := maxf(0.0, _enemy.get_ai_profile().leine - FLEE_LEASH_MARGIN)
 	if offset.length() <= limit:
 		return point
 	offset = offset.normalized() * limit
-	return Vector3(home.x + offset.x, point.y, home.z + offset.y)
+	return Vector3(leash_center.x + offset.x, point.y, leash_center.z + offset.y)
 
 
 ## Flucht: laufen, bis die Dauer um ist, dann zurück in den Kampf. Kommt er
@@ -709,7 +794,7 @@ func _step_flee(delta: float) -> void:
 		_start_return()
 		return
 	var profile := _enemy.get_ai_profile()
-	if _horizontal_distance(_enemy.global_position, home) > profile.leine:
+	if _horizontal_distance(_enemy.global_position, leash_center) > profile.leine:
 		_start_return()
 		return
 	if _flee_time >= _flee_limit:
@@ -750,13 +835,17 @@ func _start_return() -> void:
 	combat.apply_aura(RETURN_AURA, _enemy)
 	_no_path_time = 0.0
 	_return_time = 0.0
+	_patrol_walking = false
+	# Ziel (#145): nächster Wegpunkt der Route, sonst der Ausgangspunkt.
+	_return_index = nearest_route_index(_enemy.global_position)
+	_return_target = route[_return_index] if _return_index >= 0 else home
 	var speed := maxf(0.1, _enemy.get_ai_profile().lauftempo_zurueck)
-	_return_limit = _horizontal_distance(_enemy.global_position, home) / speed * RETURN_TIMEOUT_FACTOR \
+	_return_limit = _horizontal_distance(_enemy.global_position, _return_target) / speed * RETURN_TIMEOUT_FACTOR \
 			+ RETURN_TIMEOUT_EXTRA
-	_set_move(home, speed, true)
+	_set_move(_return_target, speed, true)
 
 
-## Am Ausgangspunkt: alles zurücksetzen, Ruhe.
+## Am Ausgangspunkt (Patrouille: Wegpunkt): alles zurücksetzen, Ruhe.
 func _reset() -> void:
 	_stop()
 	var combat := _enemy.get_combat()
@@ -770,10 +859,19 @@ func _reset() -> void:
 		stats.refill()
 	_enemy.current_target = null
 	_enemy.auto_attacking = false
-	_enemy.rotation.y = home_yaw
 	_no_path_time = 0.0
 	state = State.IDLE
-	_wander_wait = _enemy.get_ai_profile().wander_pause(_rng)
+	if has_route():
+		# Patrouille (#145): am erreichten Wegpunkt in der bisherigen Richtung
+		# weiter, nach der üblichen Pause.
+		if _return_index >= 0:
+			route_index = _return_index
+		_patrol_walking = false
+		_wander_wait = _enemy.get_ai_profile().patrol_pause(_rng)
+	else:
+		_enemy.rotation.y = home_yaw
+		_wander_wait = _enemy.get_ai_profile().wander_pause(_rng)
+	_return_index = -1
 	reset_done.emit()
 
 
@@ -920,6 +1018,22 @@ func _drop_fled() -> void:
 
 
 # --- Ruhe --------------------------------------------------------------------
+
+## Patrouille (#145): am Wegpunkt warten, dann zum nächsten laufen.
+func _step_patrol(delta: float) -> void:
+	if _moving:
+		return
+	if _patrol_walking:
+		# Angekommen (bzw. Ende des Weges auf dem NavMesh).
+		_patrol_walking = false
+		route_index = _patrol_target
+		_wander_wait = _enemy.get_ai_profile().patrol_pause(_rng)
+	_wander_wait -= delta
+	if _wander_wait <= 0.0:
+		_patrol_target = advance_route()
+		_patrol_walking = true
+		_set_move(_snap_to_navigation(route[_patrol_target]), _enemy.get_ai_profile().lauftempo_wandern, false)
+
 
 func _start_wander() -> void:
 	var profile := _enemy.get_ai_profile()

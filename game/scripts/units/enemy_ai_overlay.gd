@@ -217,8 +217,11 @@ func _draw_enemy(enemy: Enemy, player: Unit, lines: Array) -> void:
 					and not EnemyAi.is_grey(enemy.get_level(), player.get_level())
 			_circle(lines, enemy.global_position + lift, radius,
 					STYLE.aggro_color if attacks else STYLE.aggro_inactive_color)
-		# Leine bzw. Boss-Raum (#82) um den Ausgangspunkt.
-		_circle(lines, ai.home + lift, profile.raum_radius if profile.has_room() else profile.leine,
+		# Leine bzw. Boss-Raum (#82) um den Ausgangspunkt. Patrouille (#145):
+		# Die Leine misst vom Ort des Kampfbeginns; den kennt nur der Host
+		# (Clients zeigen den Erscheinungsort).
+		var center := ai.get_leash_center() if Network.is_host() else ai.home
+		_circle(lines, center + lift, profile.raum_radius if profile.has_room() else profile.leine,
 				STYLE.leash_color)
 	# Laufweg (ab der aktuellen Position).
 	if ai.path.size() >= 2:
