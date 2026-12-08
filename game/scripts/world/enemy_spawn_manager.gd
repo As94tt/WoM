@@ -35,6 +35,11 @@ extends Node
 ## eine EnemyPatrol je Bereich führt sie als Kolonne; jeder erscheinende
 ## Gegner (auch Respawn) wird dort angemeldet. step läuft im Physikbild.
 ##
+## Würfeln (#142): Gegnerart, Stufe und Selten-Wurf stehen in SpawnRoll
+## (statisch, gemeinsam mit der Spawner-Vorschau des Bau-Modus), die Stelle
+## in EnemySpawnArea.get_spawn_point; der Manager liefert Zufallsgenerator,
+## Gruppenwerte und ob schon ein Seltener lebt.
+##
 ## Die Leiche bleibt liegen, bis UnitCombat sie nach leiche_dauer entfernt
 ## (unabhängig vom Respawn). Die Zeit zählt der Manager selbst (advance),
 ## damit Tests sie vorspulen können.
@@ -362,44 +367,20 @@ func players_near(position: Vector3) -> bool:
 	return false
 
 
-## Gegnertyp nach Gewichtung (Werte-Paare gegner_id:gewichtung).
+## Gegnertyp nach Gewichtung (Werte-Paare gegner_id:gewichtung). Seit #142
+## in SpawnRoll (gemeinsam mit der Spawner-Vorschau des Bau-Modus).
 static func pick_weighted(weights: Dictionary, roll: float) -> StringName:
-	var total := 0.0
-	for id: String in weights:
-		total += maxf(0.0, float(weights[id]))
-	if total <= 0.0:
-		return &""
-	var threshold := roll * total
-	var last := &""
-	for id: String in weights:
-		var weight := maxf(0.0, float(weights[id]))
-		if weight <= 0.0:
-			continue
-		last = StringName(id)
-		if threshold < weight:
-			return last
-		threshold -= weight
-	return last
+	return SpawnRoll.pick_weighted(weights, roll)
 
 
-## Was auf dem Platz erscheinen soll: [Gegner-ID, Stufe, selten].
+## Was auf dem Platz erscheinen soll: [Gegner-ID, Stufe, selten]. Gewürfelt
+## wird seit #142 in SpawnRoll.choose (gleiche Reihenfolge der
+## Zufallsaufrufe wie vorher).
 func choose(slot: Slot) -> Array:
 	var row := slot.area.get_group_row()
 	if row == null:
 		return [&"", 1, false]
-	var low := int(row.get_value("stufe_min", 1))
-	var high := maxi(low, int(row.get_value("stufe_max", low)))
-	var rare_id := StringName(str(row.get_value("selten_gegner", "")))
-	var rare_level := int(row.get_value("selten_stufe", 0))
-	var rare := false
-	if rare_id != &"":
-		if slot.rare_timer:
-			rare = true
-		elif float(row.get_value("selten_chance", 0.0)) > 0.0 and not has_rare_alive(slot.area):
-			rare = _rng.randf() * 100.0 < float(row.get_value("selten_chance", 0.0))
-	if rare:
-		return [rare_id, rare_level if rare_level > 0 else _rng.randi_range(low, high), true]
-	return [pick_weighted(row.get_value("gegner", {}), _rng.randf()), _rng.randi_range(low, high), false]
+	return SpawnRoll.choose(row.values, _rng, has_rare_alive(slot.area), slot.rare_timer)
 
 
 ## Lebt im Bereich gerade ein seltener Gegner?
@@ -438,7 +419,7 @@ func _build_slots() -> void:
 			slot.area = area
 			slot.index = i
 			_slots.append(slot)
-		if str(row.get_value("selten_gegner", "")) != "" and float(row.get_value("selten_zeit_max_s", 0.0)) > 0.0:
+		if SpawnRoll.has_rare_timer(row.values):
 			var rare := Slot.new()
 			rare.area = area
 			rare.index = 0
@@ -544,9 +525,8 @@ func _on_ground(t: Transform3D) -> Transform3D:
 				origin = point
 				snapped = true
 		if not snapped:
-			var terrain := WorldTerrain.find_in(get_tree())
-			if terrain != null:
-				origin.y = terrain.get_surface_height(origin.x, origin.z)
+			# Geländehöhe (#142: gemeinsam mit der Spawner-Vorschau).
+			return SpawnRoll.on_terrain(get_tree(), Transform3D(t.basis, origin))
 	return Transform3D(t.basis, origin)
 
 
