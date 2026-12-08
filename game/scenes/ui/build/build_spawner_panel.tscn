@@ -78,6 +78,30 @@ visible = false
 layout_mode = 2
 theme_type_variation = &"ButtonList"
 
+[node name="RouteEditBox" type="HBoxContainer" parent="Rows/SpawnerBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ButtonRow"
+
+[node name="EarlierButton" type="Button" parent="Rows/SpawnerBox/RouteEditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Früher"
+
+[node name="LaterButton" type="Button" parent="Rows/SpawnerBox/RouteEditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Später"
+
+[node name="RemoveRouteButton" type="Button" parent="Rows/SpawnerBox/RouteEditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Route entfernen"
+
 [node name="ValuesTitle" type="Label" parent="Rows/SpawnerBox"]
 unique_name_in_owner = true
 layout_mode = 2

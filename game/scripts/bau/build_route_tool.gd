@@ -16,12 +16,22 @@ extends BuildTool
 ## - Esc bricht zuerst ein Ziehen ab, dann hebt es den aktiven Wegpunkt auf,
 ##   dann die Auswahl, dann endet der Bau-Modus.
 ## - Klick auf die Markierung eines anderen Spawnbereichs wählt ihn aus.
+## - Seit #151 fügt ein Klick auf die Verbindungslinie zwischen zwei
+##   Wegpunkten dort einen ein (Trefferbreite route_segment_pick_width; die
+##   Schlusslinie vom letzten zum ersten zählt nur bei Rundlauf). Name: die
+##   nächste freie Zahl (WegpunktN), maßgeblich ist die Reihenfolge.
+## - „Früher“/„Später“ im Spawner-Panel verschieben den aktiven Wegpunkt um
+##   eine Stelle (move_active), „Route entfernen“ entfernt die ganze Route
+##   (remove_route); je ein Schritt im Verlauf.
 ## Spawnbereiche mit festen Punkten (Boss, Hauptmann) bekommen keine Route.
-## Reihenfolge ändern, Einfügen zwischen zwei Wegpunkten und „Route
-## entfernen“ folgen in #151. Die Route wirkt erst nach Speichern und
-## Neustart.
+## Die Route wirkt erst nach Speichern und Neustart.
+
+## Aktiver Wegpunkt gewechselt (-1 = keiner, #151: Panel-Tasten).
+signal active_point_changed(index: int)
 
 const NO_SELECTION := "Erst einen Spawner auswählen · Klick wählt einen aus"
+## Infofeld (#151), ab zwei Wegpunkten.
+const INSERT_HINT := "Klick auf Linie fügt ein"
 
 ## Aktiver Wegpunkt (Index in der Route) oder -1.
 var _active := -1
@@ -76,7 +86,8 @@ func get_info_text() -> String:
 		return BuildSelection.ROUTE_FIXED_POINTS
 	var count := BuildSelection.route_markers(area).size()
 	var delete_key := InputLabels.shortcut_for_action(BuildMode.DELETE_ACTION)
-	var text := "Klick setzt Wegpunkt %d · Ziehen verschiebt · %s löscht · Esc hebt auf" % [count + 1, delete_key]
+	var text := "Klick setzt Wegpunkt %d · %sZiehen verschiebt · %s löscht · Esc hebt auf" % [count + 1,
+			INSERT_HINT + " · " if count >= 2 else "", delete_key]
 	if count >= build_mode.settings.route_max_points:
 		text = "%s · Ziehen verschiebt · %s löscht · Esc hebt auf" % [
 				BuildMode.ROUTE_MAX_POINTS % build_mode.settings.route_max_points, delete_key]
@@ -169,6 +180,12 @@ func press(screen_position: Vector2) -> void:
 		build_mode.select_node(other)
 		return
 	var ground: Variant = build_mode.ray_on_ground(screen_position)
+	# Klick auf die Verbindungslinie fügt ein (#151).
+	var segment := pick_segment(screen_position)
+	if not segment.is_empty():
+		var at: Vector2 = Vector2(ground.x, ground.z) if ground != null else segment["xz"]
+		insert_point_at(int(segment["index"]), at, bool(segment["closing"]))
+		return
 	if ground == null:
 		return
 	add_point_at(Vector2(ground.x, ground.z))
@@ -183,6 +200,49 @@ func add_point_at(world_xz: Vector2) -> bool:
 		return false
 	_set_active(BuildSelection.route_markers(area).size() - 1)
 	return true
+
+
+## Wegpunkt an Stelle index einfügen (#151; closing: auf der Schlusslinie
+## eines Rundlaufs); der neue ist danach aktiv.
+func insert_point_at(index: int, world_xz: Vector2, closing := false) -> bool:
+	var area := get_area()
+	if area == null:
+		return false
+	if not build_mode.add_route_point(area, world_xz, index, closing):
+		return false
+	_set_active(index)
+	return true
+
+
+## Aktiven Wegpunkt um delta Stellen verschieben (#151, „Früher“ −1,
+## „Später“ +1); er bleibt aktiv.
+func move_active(delta: int) -> bool:
+	var area := get_area()
+	if area == null or _active < 0:
+		return false
+	var target := _active + delta
+	if not build_mode.move_route_point_order(area, _active, delta):
+		return false
+	_set_active(target)
+	return true
+
+
+## Route des ausgewählten Bereichs ganz entfernen (#151).
+func remove_route() -> bool:
+	var area := get_area()
+	if area == null:
+		return false
+	_set_active(-1)
+	return build_mode.remove_route(area)
+
+
+## „Früher“ bzw. „Später“ möglich? (aktiver Wegpunkt nicht am Rand)
+func can_move_active(delta: int) -> bool:
+	var area := get_area()
+	if area == null or _active < 0 or _active_area != area:
+		return false
+	var target := _active + delta
+	return target >= 0 and target < BuildSelection.route_markers(area).size()
 
 
 ## Wegpunkt index an Welt-X/Z verschieben (Vorschau wie beim Ziehen, dann
@@ -261,6 +321,23 @@ func pick_point(screen_position: Vector2) -> int:
 	return best
 
 
+## Verbindungslinie unter dem Bildschirmpunkt (#151): {"index", "closing",
+## "xz": nächster Punkt der Linie in Welt-X/Z} oder {}.
+func pick_segment(screen_position: Vector2) -> Dictionary:
+	var area := get_area()
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if area == null or camera == null:
+		return {}
+	var from := camera.project_ray_origin(screen_position)
+	var dir := camera.project_ray_normal(screen_position)
+	var hit := BuildSelection.route_segment_hit(area, from, dir, build_mode.settings)
+	if hit.is_empty():
+		return hit
+	var p := from + dir.normalized() * float(hit["distance"])
+	hit["xz"] = Vector2(p.x, p.z)
+	return hit
+
+
 ## Vorschau: Wegpunkt index auf world_xz (geklemmt), wenn der Abstand zu
 ## den Nachbarn reicht; sonst bleibt er stehen (false).
 func _preview(area: EnemySpawnArea, index: int, world_xz: Vector2, state: Dictionary) -> bool:
@@ -294,6 +371,7 @@ func _set_active(index: int) -> void:
 	_active_area = get_area() if index >= 0 else null
 	if build_mode != null and build_mode.get_overlay() != null:
 		build_mode.get_overlay().set_active_route_point(index)
+	active_point_changed.emit(index)
 
 
 func _on_selection_changed(_node: Node3D) -> void:

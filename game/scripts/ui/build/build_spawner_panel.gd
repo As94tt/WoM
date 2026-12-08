@@ -22,6 +22,11 @@ extends PanelContainer
 ## „Laufweise“ (hin und zurück / Rundlauf, Eigenschaft route_modus der
 ## Szene); bei genau einem Wegpunkt zeigt der Hinweis „Route unvollständig“
 ## unter dem Radius-Feld.
+##
+## Seit #151 steht darunter ab einem Wegpunkt eine Zeile (ButtonRow) mit
+## „Früher“ und „Später“ (verschieben den aktiven Wegpunkt des Werkzeugs
+## „Route“ um eine Stelle; ohne aktiven Wegpunkt bzw. am Rand ausgegraut)
+## und „Route entfernen“ (ohne Rückfrage, Strg+Z nimmt zurück).
 
 ## Gültiger, geänderter Zellwert.
 signal cell_committed(column_name: String, text: String)
@@ -33,6 +38,10 @@ signal input_errors_changed(count: int)
 signal enemy_chosen(enemy_id: String)
 ## Laufweise der Route gewählt (#146, EnemySpawnArea.RouteMode als Zahl).
 signal route_mode_committed(mode: int)
+## „Früher“ (−1) bzw. „Später“ (+1) gedrückt (#151).
+signal route_order_requested(delta: int)
+## „Route entfernen“ gedrückt (#151).
+signal route_remove_requested
 
 const RADIUS_COLUMN := "radius"
 const CHECK_OK := "Prüfung: in Ordnung."
@@ -44,6 +53,10 @@ const ROUTE_HINT := "Route (%d Wegpunkte, %s): kein Radius, die Gegner beginnen 
 const ENEMY_COLUMN := "Gegner"
 ## Auswahlliste „Laufweise“ (#146).
 const ROUTE_MODE_COLUMN := "Laufweise"
+## Tooltips der Routen-Tasten (#151).
+const EARLIER_TIP := "Aktiven Wegpunkt eine Stelle früher (Werkzeug „Route“, Wegpunkt anklicken)"
+const LATER_TIP := "Aktiven Wegpunkt eine Stelle später (Werkzeug „Route“, Wegpunkt anklicken)"
+const REMOVE_ROUTE_TIP := "Alle Wegpunkte entfernen; der Bereich ist wieder ein Kreis (Strg+Z nimmt zurück)"
 
 var _schema: TableSchema = null
 var _fields: Dictionary[String, TableField] = {}
@@ -99,6 +112,13 @@ func _ready() -> void:
 	%RouteModeBox.add_child(_route_mode_field)
 	_route_mode_field.committed.connect(func(_column: String, text: String) -> void:
 		route_mode_committed.emit(text.to_int()))
+	# Reihenfolge und „Route entfernen“ (#151).
+	%EarlierButton.tooltip_text = EARLIER_TIP
+	%LaterButton.tooltip_text = LATER_TIP
+	%RemoveRouteButton.tooltip_text = REMOVE_ROUTE_TIP
+	%EarlierButton.pressed.connect(func() -> void: route_order_requested.emit(-1))
+	%LaterButton.pressed.connect(func() -> void: route_order_requested.emit(1))
+	%RemoveRouteButton.pressed.connect(func() -> void: route_remove_requested.emit())
 
 
 ## Spawner anzeigen. info: {"area": Text Bereich, "group": Schlüssel,
@@ -181,6 +201,30 @@ func get_field_names() -> PackedStringArray:
 
 func get_radius_field() -> TableTextField:
 	return _radius_field
+
+
+## Zeile „Früher · Später · Route entfernen“ (#151): sichtbar ab einem
+## Wegpunkt; Früher/Später nur bedienbar, wenn es geht.
+func set_route_edit(points: int, can_earlier: bool, can_later: bool) -> void:
+	%RouteEditBox.visible = points > 0
+	%EarlierButton.disabled = not can_earlier
+	%LaterButton.disabled = not can_later
+
+
+func is_route_edit_visible() -> bool:
+	return %RouteEditBox.visible
+
+
+func get_earlier_button() -> Button:
+	return %EarlierButton
+
+
+func get_later_button() -> Button:
+	return %LaterButton
+
+
+func get_remove_route_button() -> Button:
+	return %RemoveRouteButton
 
 
 ## Auswahlliste „Laufweise“ (#146).

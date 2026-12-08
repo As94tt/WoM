@@ -1505,10 +1505,12 @@ func new_waypoint_name(area: EnemySpawnArea) -> String:
 	return "%s%d" % [WAYPOINT_PREFIX, n]
 
 
-## Wegpunkt an Welt-X/Z hinten anhängen (an der Gebietsgrenze geklemmt,
-## Höhe 0 in „Route“). Ein Schritt im Verlauf. false (mit Hinweis) bei
-## festen Punkten, zu vielen Wegpunkten oder zu kleinem Abstand.
-func add_route_point(area: EnemySpawnArea, world_xz: Vector2) -> bool:
+## Wegpunkt an Welt-X/Z hinten anhängen bzw. seit #151 an Stelle index
+## einfügen (an der Gebietsgrenze geklemmt, Höhe 0 in „Route“). Ein Schritt
+## im Verlauf. false (mit Hinweis) bei festen Punkten, zu vielen Wegpunkten
+## oder zu kleinem Abstand zu den Nachbarn (beim Einfügen auf der
+## Schlusslinie eines Rundlaufs, closing, auch zum ersten).
+func add_route_point(area: EnemySpawnArea, world_xz: Vector2, index := -1, closing := false) -> bool:
 	if not BuildSelection.can_have_route(area):
 		show_notice(BuildSelection.ROUTE_FIXED_POINTS)
 		return false
@@ -1517,15 +1519,24 @@ func add_route_point(area: EnemySpawnArea, world_xz: Vector2) -> bool:
 	if points.size() >= settings.route_max_points:
 		show_notice(ROUTE_MAX_POINTS % settings.route_max_points)
 		return false
+	var append := not closing and (index < 0 or index >= points.size())
+	if index < 0 or index > points.size():
+		index = points.size()
 	var xz := route_local_xz(area, world_xz)
-	if not BuildSelection.route_point_allowed(route_xz_list(before), points.size(), xz, settings.route_min_distance):
+	var with_new := route_xz_list(before)
+	with_new.insert(index, xz)
+	var too_close := not BuildSelection.route_point_allowed(with_new, index, xz, settings.route_min_distance)
+	# Schlusslinie eines Rundlaufs: Nachbar ist auch der erste Wegpunkt.
+	if closing and not points.is_empty():
+		too_close = too_close or with_new[0].distance_to(xz) < settings.route_min_distance - 0.0001
+	if too_close:
 		show_notice(ROUTE_TOO_CLOSE % StatFormat.number(settings.route_min_distance, 1))
 		return false
 	var after := before.duplicate(true)
 	after["transform"] = route_frame(area)
 	var point_name := new_waypoint_name(area)
-	(after["points"] as Array).append({"name": point_name, "transform": Transform3D(Basis.IDENTITY, Vector3(xz.x, 0.0, xz.y))})
-	commit_route(area, before, after, "%s: %s setzen" % [area.name, point_name])
+	(after["points"] as Array).insert(index, {"name": point_name, "transform": Transform3D(Basis.IDENTITY, Vector3(xz.x, 0.0, xz.y))})
+	commit_route(area, before, after, ("%s: %s setzen" if append else "%s: %s einfügen") % [area.name, point_name])
 	return true
 
 
@@ -1540,6 +1551,33 @@ func remove_route_point(area: EnemySpawnArea, index: int) -> bool:
 	var point_name := String((after["points"] as Array)[index]["name"])
 	(after["points"] as Array).remove_at(index)
 	commit_route(area, before, after, "%s: %s löschen" % [area.name, point_name])
+	return true
+
+
+## Wegpunkt index um delta Stellen verschieben (#151, −1 „Früher“, +1
+## „Später“), ohne Abstandsprüfung. Ein Schritt im Verlauf. false am Rand.
+func move_route_point_order(area: EnemySpawnArea, index: int, delta: int) -> bool:
+	var before := BuildSelection.route_state(area)
+	var points: Array = before["points"]
+	var target := index + delta
+	if index < 0 or index >= points.size() or target < 0 or target >= points.size() or delta == 0:
+		return false
+	var after := before.duplicate(true)
+	var point: Dictionary = (after["points"] as Array).pop_at(index)
+	(after["points"] as Array).insert(target, point)
+	commit_route(area, before, after, "%s: %s %s" % [area.name, point["name"], "früher" if delta < 0 else "später"])
+	return true
+
+
+## Route ganz entfernen (#151): alle Wegpunkte und der Knoten „Route“, ein
+## Schritt im Verlauf, ohne Rückfrage. route_modus bleibt stehen.
+func remove_route(area: EnemySpawnArea) -> bool:
+	if area == null or BuildSelection.route_markers(area).is_empty():
+		return false
+	var before := BuildSelection.route_state(area)
+	var after := before.duplicate(true)
+	after["points"] = []
+	commit_route(area, before, after, "%s: Route entfernen" % area.name)
 	return true
 
 

@@ -14,6 +14,9 @@ extends Node
 ## Seit #146 zeigt das Panel bei einer Route die Auswahlliste „Laufweise“
 ## (route_modus, BuildMode.commit_property) und frischt sich nach jedem
 ## Schritt des Werkzeugs „Route“ auf (BuildMode.route_applied).
+## Seit #151 führt es „Früher“/„Später“ (über das Werkzeug „Route“, das den
+## aktiven Wegpunkt kennt) und „Route entfernen“ (BuildMode.remove_route) aus
+## und gibt die Tasten frei, wenn der aktive Wegpunkt wechselt.
 
 ## Gegner im Panel gewählt (Werkzeug „Spawner“).
 signal enemy_chosen(enemy_id: String)
@@ -61,6 +64,12 @@ func setup(mode: BuildMode) -> void:
 	_panel.cell_committed.connect(_on_cell_committed)
 	_panel.radius_committed.connect(_on_radius_committed)
 	_panel.route_mode_committed.connect(_on_route_mode_committed)
+	_panel.route_order_requested.connect(_on_route_order_requested)
+	_panel.route_remove_requested.connect(_on_route_remove_requested)
+	for tool in mode.get_tools():
+		_watch_tool(tool)
+	mode.tool_registered.connect(_watch_tool)
+	mode.active_tool_changed.connect(func(_tool: BuildTool) -> void: _update_route_edit())
 	_panel.input_errors_changed.connect(func(count: int) -> void: mode.set_input_errors(count))
 	_panel.enemy_chosen.connect(func(enemy_id: String) -> void: enemy_chosen.emit(enemy_id))
 
@@ -108,6 +117,7 @@ func refresh() -> void:
 			"route_mode": BuildSelection.route_mode_text(_area),
 			"route_mode_value": int(_area.route_modus),
 			"route_incomplete": BuildSelection.route_markers(_area).size() == 1})
+	_update_route_edit()
 	_update_check()
 
 
@@ -151,6 +161,40 @@ func _on_route_mode_committed(value: int) -> void:
 	if _area == null:
 		return
 	build_mode.commit_property(_area, "route_modus", int(_area.route_modus), value)
+
+
+## Werkzeug „Route“ (#151): Wechsel des aktiven Wegpunkts gibt die Tasten frei.
+func _watch_tool(tool: BuildTool) -> void:
+	if tool is BuildRouteTool:
+		(tool as BuildRouteTool).active_point_changed.connect(func(_index: int) -> void: _update_route_edit())
+
+
+func _route_tool() -> BuildRouteTool:
+	return build_mode.get_active_tool() as BuildRouteTool if build_mode != null else null
+
+
+## Zeile „Früher · Später · Route entfernen“ nachführen (#151).
+func _update_route_edit() -> void:
+	if not is_instance_valid(_area):
+		return
+	var tool := _route_tool()
+	_panel.set_route_edit(BuildSelection.route_markers(_area).size(),
+			tool != null and tool.get_area() == _area and tool.can_move_active(-1),
+			tool != null and tool.get_area() == _area and tool.can_move_active(1))
+
+
+func _on_route_order_requested(delta: int) -> void:
+	var tool := _route_tool()
+	if _area == null or tool == null or tool.get_area() != _area:
+		return
+	tool.move_active(delta)
+	_update_route_edit()
+
+
+func _on_route_remove_requested() -> void:
+	if _area == null:
+		return
+	build_mode.remove_route(_area)
 
 
 ## Prüfergebnis der Zeile ins Panel (rote Felder, Prüfzeile).
