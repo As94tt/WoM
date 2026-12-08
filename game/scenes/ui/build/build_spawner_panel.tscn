@@ -72,6 +72,12 @@ layout_mode = 2
 theme_type_variation = &"SmallHintText"
 autowrap_mode = 3
 
+[node name="RouteModeBox" type="VBoxContainer" parent="Rows/SpawnerBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ButtonList"
+
 [node name="ValuesTitle" type="Label" parent="Rows/SpawnerBox"]
 unique_name_in_owner = true
 layout_mode = 2

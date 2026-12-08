@@ -50,3 +50,6 @@ extends Resource
 ## keine endgültige Festlegung.
 @export var route_max_points: int = 16
 @export var route_min_distance: float = 1.0
+## Nummern der Wegpunkte (#146): feste Bildschirmgröße (Label3D.fixed_size),
+## Pixelgröße wie beim KI-Overlay.
+@export var route_label_pixel_size: float = 0.0012

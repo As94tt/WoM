@@ -17,6 +17,11 @@ extends PanelContainer
 ## Auswahlliste „Gegner“ (alle aus gegner.csv) und die Bedienung zum Setzen
 ## (set_create_mode); den Teil mit den Werten nur, solange ein Spawnbereich
 ## ausgewählt ist (set_spawner_visible).
+##
+## Seit #146 steht bei einer Route unter dem Hinweis die Auswahlliste
+## „Laufweise“ (hin und zurück / Rundlauf, Eigenschaft route_modus der
+## Szene); bei genau einem Wegpunkt zeigt der Hinweis „Route unvollständig“
+## unter dem Radius-Feld.
 
 ## Gültiger, geänderter Zellwert.
 signal cell_committed(column_name: String, text: String)
@@ -26,21 +31,26 @@ signal radius_committed(value: float)
 signal input_errors_changed(count: int)
 ## Gegner im Werkzeug „Spawner“ gewählt (auch erneut derselbe, #139).
 signal enemy_chosen(enemy_id: String)
+## Laufweise der Route gewählt (#146, EnemySpawnArea.RouteMode als Zahl).
+signal route_mode_committed(mode: int)
 
 const RADIUS_COLUMN := "radius"
 const CHECK_OK := "Prüfung: in Ordnung."
 const HINT := "Enter oder Feld verlassen übernimmt · ungültige Eingaben werden rot markiert und nicht übernommen · Strg+Z nimmt zurück"
 const FIXED_POINTS_HINT := "Feste Punkte (%d): kein Radius, verschieben verschiebt alle Punkte mit."
 ## Route (#145): Der Radius wirkt nicht, die Anzahl kommt aus der Tabelle.
-const ROUTE_HINT := "Route (%d Wegpunkte, %s): kein Radius, die Gegner erscheinen an den Wegpunkten; verschieben verschiebt die Route mit."
+const ROUTE_HINT := "Route (%d Wegpunkte, %s): kein Radius, die Gegner beginnen an den Wegpunkten (bei gemeinsamem Angriff alle am ersten); verschieben verschiebt die Route mit."
 ## Spalte der Auswahlliste im Werkzeug „Spawner“ (#139).
 const ENEMY_COLUMN := "Gegner"
+## Auswahlliste „Laufweise“ (#146).
+const ROUTE_MODE_COLUMN := "Laufweise"
 
 var _schema: TableSchema = null
 var _fields: Dictionary[String, TableField] = {}
 var _radius_field: TableTextField = null
 var _input_errors := 0
 var _enemy_field: TableChoiceField = null
+var _route_mode_field: TableChoiceField = null
 
 
 func _ready() -> void:
@@ -76,13 +86,28 @@ func _ready() -> void:
 		if index >= 0 and index < ids.size():
 			enemy_chosen.emit(ids[index]))
 	_enemy_field.committed.connect(func(_column: String, text: String) -> void: enemy_chosen.emit(text))
+	# Auswahlliste „Laufweise“ (#146): Werte von EnemySpawnArea.RouteMode.
+	var mode := ColumnSchema.new()
+	mode.name = ROUTE_MODE_COLUMN
+	mode.type = ColumnSchema.Type.CHOICE
+	mode.required = true
+	mode.choices = PackedStringArray([str(EnemySpawnArea.RouteMode.HIN_UND_ZURUECK), str(EnemySpawnArea.RouteMode.RUNDLAUF)])
+	mode.description = "Laufweise der Route (steht in der Gebiets-Szene als route_modus, nicht in der Tabelle): bis zum letzten Wegpunkt und zurück oder vom letzten direkt wieder zum ersten."
+	_route_mode_field = TableField.create(mode, [
+			{"id": str(EnemySpawnArea.RouteMode.HIN_UND_ZURUECK), "label": "hin und zurück"},
+			{"id": str(EnemySpawnArea.RouteMode.RUNDLAUF), "label": "Rundlauf"}]) as TableChoiceField
+	%RouteModeBox.add_child(_route_mode_field)
+	_route_mode_field.committed.connect(func(_column: String, text: String) -> void:
+		route_mode_committed.emit(text.to_int()))
 
 
 ## Spawner anzeigen. info: {"area": Text Bereich, "group": Schlüssel,
 ## "users": Anzahl Bereiche der Gruppe, "schema": TableSchema, "cells":
 ## {Spalte: Text} oder {} (Zeile fehlt), "radius": float, "fixed_points":
 ## Anzahl fester Punkte (0 = Kreis), "route_points": Anzahl Wegpunkte einer
-## Route (#145, 0 = keine), "route_mode": „hin und zurück“ bzw. „Rundlauf“}.
+## Route (#145, 0 = keine), "route_mode": „hin und zurück“ bzw. „Rundlauf“,
+## seit #146 "route_mode_value": route_modus als Zahl und "route_incomplete":
+## genau ein Wegpunkt (noch keine Route)}.
 func show_spawner(info: Dictionary) -> void:
 	var schema: TableSchema = info.get("schema")
 	if schema != _schema:
@@ -94,8 +119,16 @@ func show_spawner(info: Dictionary) -> void:
 	var fixed: int = info.get("fixed_points", 0)
 	var route: int = info.get("route_points", 0)
 	_radius_field.visible = fixed == 0 and route == 0
-	%RadiusHint.visible = fixed > 0 or route > 0
-	%RadiusHint.text = ROUTE_HINT % [route, info.get("route_mode", "")] if route > 0 else FIXED_POINTS_HINT % fixed
+	var incomplete: bool = info.get("route_incomplete", false)
+	%RadiusHint.visible = fixed > 0 or route > 0 or incomplete
+	if route > 0:
+		%RadiusHint.text = ROUTE_HINT % [route, info.get("route_mode", "")]
+	elif incomplete:
+		%RadiusHint.text = BuildSelection.ROUTE_INCOMPLETE
+	else:
+		%RadiusHint.text = FIXED_POINTS_HINT % fixed
+	%RouteModeBox.visible = route > 0
+	_route_mode_field.set_text(str(int(info.get("route_mode_value", 0))))
 	set_radius(float(info.get("radius", 0.0)))
 	var cells: Dictionary = info.get("cells", {})
 	var missing := cells.is_empty()
@@ -148,6 +181,19 @@ func get_field_names() -> PackedStringArray:
 
 func get_radius_field() -> TableTextField:
 	return _radius_field
+
+
+## Auswahlliste „Laufweise“ (#146).
+func get_route_mode_field() -> TableChoiceField:
+	return _route_mode_field
+
+
+func is_route_mode_visible() -> bool:
+	return %RouteModeBox.visible
+
+
+func get_radius_hint() -> String:
+	return %RadiusHint.text if %RadiusHint.visible else ""
 
 
 ## Teil „Gegner wählen und setzen“ zeigen (Werkzeug „Spawner“, #139):

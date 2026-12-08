@@ -447,6 +447,16 @@ extends Node
 ##                                        geben alle 2 s die Positionen der
 ##                                        Kolonne aus („Probe:“, Host-Zeit), A
 ##                                        tötet den Anführer, B fotografiert
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-route
+##                                        Werkzeug „Route“ (#146) im Banditenlager
+##                                        (offline, Bau-Modus): vier nummerierte
+##                                        Wegpunkte an Gruppe1, Panel mit
+##                                        Auswahlliste „Laufweise“, Rundlauf,
+##                                        ein einzelner Wegpunkt (Speichern
+##                                        gesperrt), Patrouille geändert und in
+##                                        eine Kopie unter user://bau_tour/
+##                                        gespeichert. Dateien
+##                                        bau146_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -508,6 +518,7 @@ const ARG_PATROL := "--ui-screenshots-patrouille"
 const ARG_PATROL_PROBE := "--ui-screenshots-patrouille-probe"
 const ARG_COLUMN := "--ui-screenshots-kolonne"
 const ARG_COLUMN_PROBE := "--ui-screenshots-kolonne-probe"
+const ARG_ROUTE := "--ui-screenshots-route"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -577,6 +588,7 @@ var _patrol_tour := false
 var _patrol_probe := false
 var _column_tour := false
 var _column_probe := false
+var _route_tour := false
 var _is_client := false
 
 
@@ -644,6 +656,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var patrol_probe := false
 	var column := false
 	var column_probe := false
+	var route := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -760,6 +773,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			column = true
 		elif arg == ARG_COLUMN_PROBE:
 			column_probe = true
+		elif arg == ARG_ROUTE:
+			route = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -824,6 +839,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._patrol_probe = patrol_probe and (hud or join)
 	node._column_tour = column and hud
 	node._column_probe = column_probe and (hud or join)
+	node._route_tour = route and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -831,7 +847,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _column_probe:
+	if _route_tour:
+		_run_route_tour()
+	elif _column_probe:
 		if _is_client:
 			_run_column_probe_client()
 		else:
@@ -9402,4 +9420,110 @@ func _run_column_probe_client() -> void:
 		await _wait(2.0)
 	Network.leave_session()
 	await _wait(0.5)
+	get_tree().quit()
+
+
+# --- Werkzeug „Route“ (#146) ---------------------------------------------------------
+
+func _route_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau146_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand im Log („Probe:“): Werkzeug, Auswahl, Wegpunkte, Infofeld, Panel.
+func _route_log(label: String, mode: BuildMode) -> void:
+	var area := mode.get_selected() as EnemySpawnArea
+	var names := PackedStringArray()
+	if area != null:
+		for marker in BuildSelection.route_markers(area):
+			names.append("%s (%.1f, %.1f)" % [marker.name, marker.position.x, marker.position.z])
+	var panel := mode.get_spawner_editor().get_panel()
+	print("Probe: %s – Werkzeug %s, Auswahl %s, Wegpunkte [%s], Nummern %s, Laufweise sichtbar %s, Hinweis „%s“, Speichern gesperrt %s, Infofeld „%s“" % [
+			label, mode.get_active_tool().tool_id, BuildSelection.node_path_of(area) if area != null else "–",
+			", ".join(names), mode.get_overlay().get_route_label_texts(), panel.is_route_mode_visible(),
+			panel.get_radius_hint(), mode.get_save_button().disabled, mode.info_text().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#146): Werkzeug „Route“ im Banditenlager. Speichert
+## nur in Kopien unter user://bau_tour/.
+func _run_route_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var camp := _zone(&"banditenlager")
+	if mode == null or camp == null:
+		push_error("UiScreenshots: Bau-Modus oder Banditenlager fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	_build_redirect_saves(mode)
+	mode.select_tool(&"route")
+	var tool := mode.get_active_tool() as BuildRouteTool
+	var group := camp.get_node(^"Enemies/Gruppe1") as EnemySpawnArea
+	mode.select_node(group)
+	# 1. Vier Wegpunkte an Gruppe1, Wegpunkt 2 aktiv.
+	var c := group.global_position
+	for offset: Vector2 in [Vector2(-10, -9), Vector2(10, -9), Vector2(10, 9), Vector2(-10, 9)]:
+		tool.add_point_at(Vector2(c.x + offset.x, c.z + offset.y))
+	tool._set_active(1)
+	_build_look(mode, c, Vector3(-4, 34, 26))
+	await _wait(0.6)
+	_route_log("Tour vier Wegpunkte", mode)
+	await _shot(_route_name("01_werkzeug_route_nummern"))
+	# 2. Panel: Auswahlliste „Laufweise“ offen.
+	var panel := mode.get_spawner_editor().get_panel()
+	var button := panel.get_route_mode_field().get_option_button()
+	button.show_popup()
+	await _wait(0.5)
+	_route_log("Tour Laufweise offen", mode)
+	await _shot(_route_name("02_panel_laufweise"))
+	button.get_popup().hide()
+	# 3. Rundlauf gewählt: eine Strecke mehr.
+	panel.get_route_mode_field().choose("1")
+	await _wait(0.5)
+	_route_log("Tour Rundlauf", mode)
+	await _shot(_route_name("03_rundlauf"))
+	# 4. Gruppe2 mit nur einem Wegpunkt: Hinweis, Speichern gesperrt.
+	var second := camp.get_node(^"Enemies/Gruppe2") as EnemySpawnArea
+	mode.select_node(second)
+	tool.add_point_at(Vector2(second.global_position.x + 9, second.global_position.z - 4))
+	_build_look(mode, second.global_position, Vector3(-4, 30, 24))
+	var blocked := mode.save()
+	print("Probe: Speichern mit einem Wegpunkt – ok %s, Zeilen %s" % [blocked["ok"], blocked["lines"]])
+	await _wait(0.6)
+	_route_log("Tour ein Wegpunkt", mode)
+	await _shot(_route_name("04_ein_wegpunkt_gesperrt"))
+	# 5. Einzelnen Wegpunkt löschen, an der Patrouille Nord verschieben und
+	# einen Wegpunkt anhängen, in die Kopie speichern.
+	tool._set_active(0)
+	tool.delete_active()
+	var patrol := camp.get_node(^"Enemies/Patrouille") as EnemySpawnArea
+	mode.select_node(patrol)
+	var north := BuildSelection.route_markers(patrol)[1].global_position
+	tool.move_point_to(1, Vector2(north.x + 6, north.z))
+	tool.add_point_at(Vector2(north.x + 20, north.z + 10))
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
+	var copy := BUILD_TOUR_DIR.path_join("scenes/world/zones/banditenlager.tscn")
+	var lines := PackedStringArray()
+	for line in FileAccess.get_file_as_string(copy).split("\n"):
+		if line.contains("Route") or line.contains("route_modus"):
+			lines.append(line)
+	print("Probe: Kopie banditenlager.tscn – %s" % " | ".join(lines))
+	_build_look(mode, patrol.global_position, Vector3(-8, 70, 50))
+	await _wait(0.6)
+	_route_log("Tour gespeichert", mode)
+	await _shot(_route_name("05_gespeichert"))
+	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	mode.stop()
+	mode.changes.clear()
 	get_tree().quit()

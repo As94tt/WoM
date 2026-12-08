@@ -26,3 +26,4 @@ radius_min = 0.5
 radius_max = 100.0
 route_max_points = 16
 route_min_distance = 1.0
+route_label_pixel_size = 0.0012

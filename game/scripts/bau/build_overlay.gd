@@ -254,7 +254,8 @@ func _update_route_edit() -> void:
 		var label := Label3D.new()
 		label.name = "RouteNumber%d" % (_route_labels.size() + 1)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.pixel_size = LABEL_PIXEL_SIZE
+		label.fixed_size = true
+		label.pixel_size = settings.route_label_pixel_size
 		label.font_size = LABEL_FONT_SIZE
 		label.no_depth_test = true
 		label.layers = _dev_layer()

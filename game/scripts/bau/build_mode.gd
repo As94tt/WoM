@@ -78,6 +78,13 @@ extends Node
 ## mit kopierten Werten (feste Punkte sind nicht kopierbar), Löschen nimmt
 ## die Zeile nur mit, wenn kein anderer Bereich und kein Platzhalter-Pfosten
 ## sie mehr nutzt. Gespeichert wird alles gemeinsam wie seit W3a.
+##
+## Seit #146 (146a) setzt das Werkzeug „Route“ (BuildRouteTool) Wegpunkte
+## einer Patrouille: add_route_point, remove_route_point und commit_route
+## (Verschieben) sind Schritte im Verlauf (apply_route), changes merkt den
+## Stand der Route je Bereich. Ein Bereich mit genau einem Wegpunkt sperrt
+## das Speichern (Prüfzeile ROUTE_INCOMPLETE_LINE). Die Route wirkt erst
+## nach Speichern und Neustart.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -525,7 +532,10 @@ func info_text() -> String:
 		lines.append("Werkzeug: %s%s" % [_active_tool.title, " · " + tool_info if tool_info != "" else ""])
 	if is_instance_valid(_selected):
 		lines.append_array(BuildSelection.describe(_selected))
-		if BuildSelection.can_duplicate(_selected):
+		# Im Werkzeug „Route“ (#146) löscht Entf Wegpunkte, nicht den Spawner.
+		if _active_tool is BuildRouteTool:
+			pass
+		elif BuildSelection.can_duplicate(_selected):
 			lines.append("%s löscht · %s kopiert" % [InputLabels.shortcut_for_action(DELETE_ACTION),
 					InputLabels.shortcut_for_action(DUPLICATE_ACTION)])
 		elif BuildSelection.can_delete(_selected):

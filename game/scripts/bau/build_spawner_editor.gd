@@ -11,6 +11,9 @@ extends Node
 ## Gegner-Auswahl (set_create_mode); es ist dann auch ohne ausgewählten
 ## Spawnbereich sichtbar. Ein neu gesetzter Spawner wird ausgewählt und
 ## zeigt seine (neue) Zeile.
+## Seit #146 zeigt das Panel bei einer Route die Auswahlliste „Laufweise“
+## (route_modus, BuildMode.commit_property) und frischt sich nach jedem
+## Schritt des Werkzeugs „Route“ auf (BuildMode.route_applied).
 
 ## Gegner im Panel gewählt (Werkzeug „Spawner“).
 signal enemy_chosen(enemy_id: String)
@@ -41,15 +44,23 @@ func setup(mode: BuildMode) -> void:
 	mode.row_applied.connect(func(table: String, key: String) -> void:
 		if _area != null and table == BuildMode.SPAWN_TABLE and key == String(_area.spawn_group):
 			refresh())
-	mode.property_applied.connect(func(_zone: String, _node: String, _property: String) -> void:
-		if _area != null:
+	mode.property_applied.connect(func(_zone: String, _node: String, property: String) -> void:
+		if _area == null:
+			return
+		if property == "route_modus":
+			refresh()
+		else:
 			_panel.set_radius(_area.radius))
+	mode.route_applied.connect(func(_zone: String, _node: String) -> void:
+		if _area != null:
+			refresh())
 	mode.check_changed.connect(_update_check)
 	mode.saved.connect(func(_report: Dictionary) -> void:
 		if _area != null:
 			refresh())
 	_panel.cell_committed.connect(_on_cell_committed)
 	_panel.radius_committed.connect(_on_radius_committed)
+	_panel.route_mode_committed.connect(_on_route_mode_committed)
 	_panel.input_errors_changed.connect(func(count: int) -> void: mode.set_input_errors(count))
 	_panel.enemy_chosen.connect(func(enemy_id: String) -> void: enemy_chosen.emit(enemy_id))
 
@@ -94,7 +105,9 @@ func refresh() -> void:
 			"radius": _area.radius,
 			"fixed_points": 0 if BuildSelection.has_radius_handle(_area) or _area.has_route() 					else maxi(1, _area.get_fixed_points().size()),
 			"route_points": _area.get_route_points().size(),
-			"route_mode": BuildSelection.route_mode_text(_area)})
+			"route_mode": BuildSelection.route_mode_text(_area),
+			"route_mode_value": int(_area.route_modus),
+			"route_incomplete": BuildSelection.route_markers(_area).size() == 1})
 	_update_check()
 
 
@@ -132,6 +145,12 @@ func _on_radius_committed(value: float) -> void:
 	if _area == null:
 		return
 	build_mode.commit_property(_area, "radius", _area.radius, value)
+
+
+func _on_route_mode_committed(value: int) -> void:
+	if _area == null:
+		return
+	build_mode.commit_property(_area, "route_modus", int(_area.route_modus), value)
 
 
 ## Prüfergebnis der Zeile ins Panel (rote Felder, Prüfzeile).

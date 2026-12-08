@@ -82,8 +82,6 @@ func get_info_text() -> String:
 				BuildMode.ROUTE_MAX_POINTS % build_mode.settings.route_max_points, delete_key]
 	if _active >= 0 and _active < count:
 		text = "Wegpunkt %d aktiv · %s" % [_active + 1, text]
-	if count == 1:
-		text += " · " + BuildSelection.ROUTE_INCOMPLETE
 	return text
 
 
