@@ -221,3 +221,87 @@ func test_text_der_wrapper_szene() -> void:
 		"shape = SubResource(\"BoxShape3D_kiste\")",
 		""])
 	check_equal(text, expected, "Text der Wrapper-Szene ohne uid")
+
+
+## Bau-Modus mit umgeleitetem Katalog (Zielordner unter DIR) und den
+## Werkzeugen „Auswahl“, „Objekte“ und „Assets“.
+func _mode(root: String, inbox: String) -> BuildMode:
+	var mode := BuildMode.new()
+	mode.editor_check = func() -> bool: return true
+	mode.online_check = func() -> bool: return false
+	var data := AssetCatalogData.new()
+	data.root_dir = root
+	data.inbox_dir = inbox
+	data.preview_cache_dir = DIR.path_join("vorschau")
+	mode.catalog_data = data
+	tree.root.add_child(mode)
+	mode.register_tool(BuildSelectTool.new())
+	mode.register_tool(BuildPlaceTool.new())
+	mode.register_tool(BuildAssetTool.new())
+	mode.start()
+	return mode
+
+
+func test_werkzeug_assets() -> void:
+	var root := _root("werkzeug")
+	var inbox := DIR.path_join("werkzeug/modelle")
+	_copy(DUMMY, inbox.path_join("neue_kiste.glb"))
+	var mode := _mode(root, inbox)
+	mode.select_tool(&"assets")
+	var tool := mode.get_active_tool() as BuildAssetTool
+	check(tool != null, "Werkzeug „Assets“ gewählt")
+	var panel := tool.get_panel()
+	check(panel != null and panel.visible, "Asset-Manager sichtbar")
+	check(panel.is_in_group(&"blocks_game_input"), "sperrt die Tastatur der Figur")
+	# Nicht importiert: Eintrag grau mit Hinweis, „Anlegen“ gesperrt.
+	var copy := inbox.path_join("neue_kiste.glb")
+	check_equal(panel.get_listed_models(), PackedStringArray([copy]), "Kopie in der Liste")
+	var copy_button := panel.get_model_button(copy)
+	check(copy_button.disabled, "nicht importiert: Eintrag deaktiviert")
+	check_equal(BuildAssetPanel.model_info_text({"path": copy, "imported": false}), AssetWrapper.NOT_IMPORTED,
+			"Hinweis „noch nicht importiert“")
+	check(panel.get_create_button().disabled, "Anlegen gesperrt")
+	check_equal(panel.get_error_text(), AssetWrapper.NO_MODEL, "Grund: erst ein Modell wählen")
+	# Eingangsordner mit dem importierten Modell.
+	mode.catalog_data.inbox_dir = DUMMY_DIR
+	mode.reload_catalog()
+	check_equal(panel.get_listed_models(), PackedStringArray([DUMMY]), "importiertes Modell in der Liste")
+	var button := panel.get_model_button(DUMMY)
+	check(not button.disabled and button.theme_type_variation == &"ListEntryButton", "wählbarer ListEntryButton")
+	button.button_pressed = true
+	check_equal(panel.get_chosen(), DUMMY, "Modell gewählt")
+	check_equal(panel.get_form()["name"], "Training dummy", "Namensvorschlag")
+	check_equal(panel.get_category(), "zaeune", "erste vorhandene Kategorie")
+	check(not panel.get_create_button().disabled, "Anlegen frei")
+	panel.set_model_name("Zaun")
+	check(panel.get_create_button().disabled, "doppelte ID sperrt")
+	check(panel.get_error_text().begins_with("ID „zaun“ gibt es schon"), "Grund: ID belegt")
+	panel.set_model_name("Übungspuppe")
+	panel.set_category("Puppen")
+	check_equal(panel.get_category(), "puppen", "neue Kategorie als Ordnername")
+	panel.set_collision(AssetWrapper.COLLISION_BOX)
+	panel.set_ground_snap(true)
+	check_equal(panel.get_file_text(), "Datei: %s" % root.path_join("puppen/uebungspuppe.tscn"), "Zieldatei")
+	# Gesperrt, sobald eine Sitzung läuft.
+	mode.online_check = func() -> bool: return true
+	var blocked := tool.create()
+	check(not blocked["ok"] and blocked["error"] == BuildMode.BLOCKED_MESSAGE, "nur ohne Sitzung")
+	mode.online_check = func() -> bool: return false
+	# Anlegen: Katalog neu, Werkzeug „Objekte“ mit dem neuen Asset.
+	panel.get_create_button().pressed.emit()
+	var path := root.path_join("puppen/uebungspuppe.tscn")
+	check(FileAccess.file_exists(path), "Wrapper-Szene angelegt")
+	check(not mode.get_catalog().find(path).is_empty(), "Katalog neu eingelesen")
+	check_equal(mode.get_active_tool().tool_id, &"objekte", "Werkzeug „Objekte“")
+	var place := mode.get_active_tool() as BuildPlaceTool
+	check_equal(place.get_chosen(), path, "neues Asset gewählt")
+	check(place.get_panel().get_visible_items().has(path), "neues Asset in der Katalog-Leiste")
+	check(place.get_panel().get_category_button(&"puppen") != null, "neue Kategorie in der Leiste")
+	check(mode.get_toolbar().get_info().contains("Angelegt: %s" % path), "Hinweis „Angelegt“ im Infofeld")
+	check(not panel.visible, "Asset-Manager ausgeblendet")
+	# Zurück zu „Assets“: Modell ist eingebunden, Liste leer.
+	mode.select_tool(&"assets")
+	check(panel.get_listed_models().is_empty(), "eingebundenes Modell nicht mehr in der Liste")
+	check_equal(panel.get_chosen(), "", "keine Wahl mehr")
+	mode.stop()
+	mode.free()
