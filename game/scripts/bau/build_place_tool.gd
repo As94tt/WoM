@@ -17,6 +17,8 @@ extends BuildTool
 ##   Entf und Strg+D); Verschieben bleibt beim Werkzeug „Auswahl“.
 ## - Esc hebt zuerst die Wahl im Katalog auf, dann die Auswahl, dann endet
 ##   der Bau-Modus.
+## - Seit #155: Bei eingeschaltetem Raster (G) rastet die Vorschau und damit
+##   der gesetzte Punkt auf grid_step; die Höhe folgt dem Gelände.
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_catalog.tscn")
 
@@ -41,6 +43,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if build_mode != null:
+		build_mode.grid_changed.connect(func(_on: bool) -> void: _update_preview())
 
 
 func activate() -> void:
@@ -70,11 +74,12 @@ func get_panel() -> BuildCatalogPanel:
 
 ## Bedienzeile unter dem Katalog.
 static func controls_text() -> String:
-	return "Klick in die Welt setzt · %s/%s drehen · %s löscht · %s kopiert · Esc: Wahl aufheben" % [
+	return "Klick in die Welt setzt · %s/%s drehen · %s löscht · %s kopiert · %s: Raster · Esc: Wahl aufheben" % [
 			InputLabels.shortcut_for_action(BuildSelectTool.ACTION_ROTATE_RIGHT),
 			InputLabels.shortcut_for_action(BuildSelectTool.ACTION_ROTATE_LEFT),
 			InputLabels.shortcut_for_action(BuildMode.DELETE_ACTION),
-			InputLabels.shortcut_for_action(BuildMode.DUPLICATE_ACTION)]
+			InputLabels.shortcut_for_action(BuildMode.DUPLICATE_ACTION),
+			InputLabels.shortcut_for_action(BuildMode.GRID_ACTION)]
 
 
 ## Eintrag wählen (auch aus dem Katalog).
@@ -247,6 +252,10 @@ func _update_preview() -> void:
 		_hide_preview()
 		return
 	_target = build_mode.ray_on_ground(_mouse) if build_mode.is_inside_tree() else null
+	# Raster (#155): Punkt auf das Raster, Höhe neu vom Gelände.
+	if _target != null and build_mode.is_grid_on():
+		var snapped_xz := build_mode.grid_snap(Vector2(_target.x, _target.z))
+		_target = Vector3(snapped_xz.x, build_mode.ground_height(snapped_xz.x, snapped_xz.y), snapped_xz.y)
 	_target_zone = build_mode.zone_at(Vector2(_target.x, _target.z)) if _target != null else null
 	if _target == null:
 		build_mode.get_overlay().hide_placement()

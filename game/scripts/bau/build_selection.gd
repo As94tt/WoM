@@ -210,6 +210,26 @@ static func clamp_to_rect(rect: Rect2, world_xz: Vector2) -> Vector2:
 	return Vector2(clampf(world_xz.x, rect.position.x, rect.end.x), clampf(world_xz.y, rect.position.y, rect.end.y))
 
 
+## Raster (#155): Welt-XZ auf den nächsten Rasterpunkt (Vielfache von step,
+## absolut in Welt-X/Z). step <= 0: unverändert.
+static func snap_to_grid(world_xz: Vector2, step: float) -> Vector2:
+	if step <= 0.0:
+		return world_xz
+	return Vector2(snappedf(world_xz.x, step), snappedf(world_xz.y, step))
+
+
+## Raster (#155): nächster Rasterpunkt einer Koordinate strikt in Richtung
+## direction (> 0 aufwärts, < 0 abwärts), z. B. von 0,3 aufwärts 1,0, von
+## 1,0 aufwärts 2,0. direction == 0 oder step <= 0: unverändert.
+static func grid_next(value: float, direction: float, step: float) -> float:
+	if step <= 0.0 or direction == 0.0:
+		return value
+	const EPS := 0.0001
+	if direction > 0.0:
+		return (floorf(value / step + EPS) + 1.0) * step
+	return (ceilf(value / step - EPS) - 1.0) * step
+
+
 ## Wert für node mit neuer Welt-XZ-Position (an der Gebietsgrenze
 ## geklemmt), Drehung unverändert.
 static func value_at_world(node: Node3D, world_xz: Vector2) -> Dictionary:
