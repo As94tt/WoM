@@ -93,6 +93,17 @@ extends Node
 ## Welt-X/Z der Objektposition auf Vielfache von settings.grid_step. Nicht
 ## gerastet werden Zahlenfeld, Kopier-Versatz und Radius-Griff. Das Infofeld
 ## nennt „Raster 1 m“ in der Kamerazeile.
+##
+## Seit #156 (W2b-3) gibt es eine Mehrfachauswahl (BuildMultiSelection):
+## get_selection() ist die Auswahlmenge, get_selected() bleibt der Anker
+## (zuletzt gewähltes bzw. angeklicktes Objekt). Mehrere Objekte gibt es nur
+## im Werkzeug „Auswahl“ (Umschalt+Klick, Aufziehrahmen); jedes andere
+## Werkzeug behält nur den Anker. Eine Gruppe lässt sich verschieben (Ziehen,
+## Pfeiltasten: nudge_selected) und löschen (delete_selected), je ein
+## Gruppenschritt im Verlauf (apply_group_values, apply_group_remove,
+## apply_group_add), nach dem die Gruppe wieder gewählt ist. Zahlenfeld und
+## Spawner-Panel sind bei Gruppen aus; Drehen, Größe und Kopieren folgen in
+## W2b-4 (#159).
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -102,7 +113,8 @@ signal message_shown(message: String)
 signal availability_changed
 signal tool_registered(tool: BuildTool)
 signal active_tool_changed(tool: BuildTool)
-## Auswahl geändert (null = keine).
+## Auswahl geändert (null = keine); node ist der Anker, seit #156 kommt das
+## Signal auch, wenn sich nur die Auswahlmenge ändert (get_selection).
 signal selection_changed(node: Node3D)
 ## Speichern beendet (Ergebnis wie save()).
 signal saved(report: Dictionary)
@@ -218,6 +230,8 @@ var _table_checks: Dictionary = {}
 ## Ungültige Eingaben im Spawner-Panel (#107).
 var _input_errors := 0
 var _selected: Node3D = null
+## Auswahlmenge (#156); _selected ist ihr Anker.
+var _multi := BuildMultiSelection.new(self)
 var _selectable: Array[Node3D] = []
 var _undo_button: Button = null
 var _redo_button: Button = null
@@ -465,6 +479,9 @@ func select_tool(tool_id: StringName) -> void:
 	if _active_tool != null and _active:
 		_active_tool.deactivate()
 	_active_tool = tool
+	# Mehrfachauswahl nur im Werkzeug „Auswahl“ (#156): sonst bleibt der Anker.
+	if is_multi_selected() and not _allows_multi():
+		select_node(get_selected())
 	if _active:
 		tool.activate()
 	_toolbar.set_active_tool(tool_id)
@@ -585,7 +602,12 @@ func info_sections() -> Dictionary:
 	var head := lines
 	var values := ""
 	lines = PackedStringArray()
-	if is_instance_valid(_selected):
+	if is_multi_selected():
+		# Gruppe (#156): Auswahlzeile, keine Wertzeile, nur Gruppenbefehle.
+		var group_lines := _multi.describe()
+		head.append(group_lines[0])
+		lines.append_array(group_lines.slice(1))
+	elif get_selected() != null:
 		var described := BuildSelection.describe(_selected)
 		head.append(described[0])
 		values = described[1]
@@ -616,7 +638,8 @@ func _update_info() -> void:
 	var sections := info_sections()
 	_toolbar.set_info("\n".join(sections["head"]), "\n".join(sections["tail"]))
 	# Zahlenfeld (#136): nur bei Auswahl; „Größe“ nur bei skalierbaren Objekten bedienbar.
-	var node := get_selected()
+	# Bei Gruppen (#156) aus.
+	var node := get_selected() if not is_multi_selected() else null
 	_toolbar.set_values(BuildSelection.value_texts(node) if node != null else {},
 			node != null and BuildSelection.can_scale(node))
 
@@ -629,7 +652,7 @@ func _update_info() -> void:
 ## als Hinweis im Infofeld).
 func set_field_value(field: StringName, text: String) -> String:
 	var node := get_selected()
-	if node == null:
+	if node == null or is_multi_selected():
 		return ""
 	var number: Variant = BuildSelection.parse_number(text)
 	if number == null or not is_finite(number):
@@ -699,20 +722,101 @@ func _set_hud_visible(on: bool) -> void:
 
 # --- Auswahl (#131) --------------------------------------------------------------
 
+## Anker der Auswahl (bei einem Objekt: das Objekt) oder null.
 func get_selected() -> Node3D:
 	return _selected if is_instance_valid(_selected) else null
 
 
-## node auswählen (null oder nicht auswählbar = Auswahl aufheben).
+## Auswahlmenge (#156) in der Reihenfolge der Wahl; leer = keine Auswahl.
+func get_selection() -> Array[Node3D]:
+	return _multi.get_nodes()
+
+
+## Mehr als ein Objekt gewählt (#156)?
+func is_multi_selected() -> bool:
+	return _multi.size() > 1
+
+
+## node auswählen (null oder nicht auswählbar = Auswahl aufheben). Ersetzt
+## eine Mehrfachauswahl.
 func select_node(node: Node3D) -> void:
 	if node != null and not BuildSelection.is_selectable(node):
 		node = null
-	if node == get_selected():
+	var nodes: Array[Node3D] = []
+	if node != null:
+		nodes.append(node)
+	select_nodes(nodes, node)
+
+
+## Auswahlmenge setzen (#156); anchor = Anker (null oder nicht in nodes: das
+## letzte). Außerhalb des Werkzeugs „Auswahl“ bleibt nur der Anker.
+func select_nodes(nodes: Array[Node3D], anchor: Node3D = null) -> void:
+	var before := get_selection()
+	var before_anchor := get_selected()
+	_multi.set_nodes(nodes)
+	var chosen := _multi.get_nodes()
+	if anchor == null or not chosen.has(anchor):
+		anchor = chosen.back() if not chosen.is_empty() else null
+	if chosen.size() > 1 and not _allows_multi():
+		_multi.set_nodes([anchor])
+		chosen = _multi.get_nodes()
+	_selected = anchor
+	if chosen == before and anchor == before_anchor:
+		return
+	_update_overlay_selection()
+	selection_changed.emit(anchor)
+	_update_info()
+
+
+## Umschalt+Klick (#156): node zur Auswahl hinzufügen (wird Anker) bzw.
+## herausnehmen.
+func toggle_selected(node: Node3D) -> void:
+	if node == null or not BuildSelection.is_selectable(node):
+		return
+	var nodes := get_selection()
+	if nodes.has(node):
+		nodes.erase(node)
+		var anchor := get_selected()
+		select_nodes(nodes, anchor if anchor != node else null)
+	else:
+		nodes.append(node)
+		select_nodes(nodes, node)
+
+
+## Anker innerhalb der Auswahl wechseln (#156, Drücken auf ein gewähltes
+## Objekt einer Gruppe), ohne die Menge zu ändern.
+func set_anchor(node: Node3D) -> void:
+	if node == null or not _multi.has(node) or node == get_selected():
 		return
 	_selected = node
-	_overlay.set_selected(node)
+	_update_overlay_selection()
 	selection_changed.emit(node)
 	_update_info()
+
+
+## Auswählbare Objekte, deren Weltposition im Bildschirmrechteck rect liegt
+## (Aufziehrahmen, #156).
+func nodes_in_screen_rect(rect: Rect2) -> Array[Node3D]:
+	return BuildMultiSelection.nodes_in_rect(get_selectable_nodes(), get_viewport().get_camera_3d(), rect.abs())
+
+
+func get_multi_selection() -> BuildMultiSelection:
+	return _multi
+
+
+## Mehrfachauswahl erlaubt: nur im Werkzeug „Auswahl“ (ohne Werkzeug, z. B.
+## in Tests, auch).
+func _allows_multi() -> bool:
+	return _active_tool == null or _active_tool is BuildSelectTool
+
+
+func _update_overlay_selection() -> void:
+	if _overlay == null:
+		return
+	if is_multi_selected():
+		_overlay.set_group(get_selection())
+	else:
+		_overlay.set_selected(get_selected())
 
 
 func clear_selection() -> void:
@@ -803,18 +907,15 @@ func commit_value(node: Node3D, before: Dictionary, after: Dictionary, merge := 
 ## Schritt über die Gebietsgrenze hinaus wird ignoriert (false). Bei
 ## eingeschaltetem Raster (#155) springt das Objekt in Pfeilrichtung zum
 ## nächsten Rasterpunkt (strikt voraus); die andere Achse bleibt.
+## Seit #156 verschiebt es eine Gruppe: Ziel des Ankers wie hier, alle
+## anderen mit demselben Versatz (BuildMultiSelection.nudge).
 func nudge_selected(direction: Vector2) -> bool:
 	var node := get_selected()
 	if node == null or direction == Vector2.ZERO:
 		return false
-	var forward := camera_forward_axis()
-	var right := Vector2(-forward.y, forward.x)
-	var axis := right * direction.x + forward * direction.y
-	var here := Vector2(node.global_position.x, node.global_position.z)
-	var target := here + axis * settings.nudge_step
-	if _grid:
-		target = Vector2(BuildSelection.grid_next(here.x, axis.x, settings.grid_step),
-				BuildSelection.grid_next(here.y, axis.y, settings.grid_step))
+	if is_multi_selected():
+		return _multi.nudge(direction)
+	var target := nudge_target(node, direction)
 	var zone := BuildSelection.zone_of(node)
 	if zone != null and not _rect_contains(zone.get_rect(), target):
 		return false
@@ -822,11 +923,27 @@ func nudge_selected(direction: Vector2) -> bool:
 	return true
 
 
+## Welt-XZ, auf die ein Pfeiltasten-Schritt node bringt (ohne Gebietsgrenze):
+## settings.nudge_step entlang der Kamera-Achse bzw. bei Raster (#155) der
+## nächste Rasterpunkt in Pfeilrichtung; die andere Achse bleibt.
+func nudge_target(node: Node3D, direction: Vector2) -> Vector2:
+	var forward := camera_forward_axis()
+	var right := Vector2(-forward.y, forward.x)
+	var axis := right * direction.x + forward * direction.y
+	var here := Vector2(node.global_position.x, node.global_position.z)
+	if _grid:
+		return Vector2(BuildSelection.grid_next(here.x, axis.x, settings.grid_step),
+				BuildSelection.grid_next(here.y, axis.y, settings.grid_step))
+	return here + axis * settings.nudge_step
+
+
 ## Ausgewähltes Objekt um steps Drehschritte drehen (positiv = nach rechts,
 ## im Uhrzeigersinn von oben gesehen), relativ zur vorhandenen Drehung.
 func rotate_selected(steps: int) -> bool:
 	var node := get_selected()
 	if node == null or steps == 0:
+		return false
+	if _group_single_only():
 		return false
 	var before := BuildSelection.get_value(node)
 	var after := before.duplicate()
@@ -844,6 +961,8 @@ func rotate_selected(steps: int) -> bool:
 func scale_selected(steps: int) -> bool:
 	var node := get_selected()
 	if node == null or steps == 0:
+		return false
+	if _group_single_only():
 		return false
 	if not BuildSelection.can_scale(node):
 		show_notice(NOT_SCALABLE)
@@ -916,17 +1035,44 @@ func camera_forward_axis() -> Vector2:
 ## Gebiets-Szene und Knotenpfad suchen, Wert setzen, als ungespeichert
 ## merken und auswählen (die Kamera bleibt, wo sie ist).
 func apply_transform_value(zone_path: String, node_path: String, value: Dictionary) -> void:
+	var node := _set_transform_value(zone_path, node_path, value)
+	if node == null:
+		return
+	if _active:
+		select_node(node)
+	_update_info()
+
+
+## Gruppenschritt (#156, auch Rückgängig/Wiederholen): entries =
+## [{"zone_path", "node_path", "value"}]; alle Werte setzen, als
+## ungespeichert merken und die Gruppe wählen (Anker entries[anchor_index]).
+func apply_group_values(entries: Array[Dictionary], anchor_index := 0) -> void:
+	var nodes: Array[Node3D] = []
+	var anchor: Node3D = null
+	for i in entries.size():
+		var entry := entries[i]
+		var node := _set_transform_value(entry["zone_path"], entry["node_path"], entry["value"])
+		if node == null:
+			continue
+		nodes.append(node)
+		if i == anchor_index:
+			anchor = node
+	if _active:
+		select_nodes(nodes, anchor)
+	_update_info()
+
+
+## Wert setzen und als ungespeichert merken; der Knoten oder null.
+func _set_transform_value(zone_path: String, node_path: String, value: Dictionary) -> Node3D:
 	var node := find_zone_node(zone_path, node_path)
 	if node == null:
 		push_warning("BuildMode: Knoten %s in %s nicht gefunden." % [node_path, zone_path])
-		return
+		return null
 	changes.note_base(zone_path, node_path, BuildSelection.get_value(node))
 	BuildSelection.apply_value(node, value)
 	changes.set_value(zone_path, node_path, value)
 	changes.set_added_transform(zone_path, node_path, node.transform)
-	if _active:
-		select_node(node)
-	_update_info()
+	return node
 
 
 ## Knoten über Gebiets-Szene und Knotenpfad oder null.
@@ -1265,10 +1411,13 @@ func clamp_scale(scale: float) -> float:
 
 ## Ausgewähltes Objekt löschen (nur Instanzen unter Buildings/Props, sonst
 ## Hinweis). Ein Schritt im Verlauf, ohne Rückfrage.
+## Seit #156 löscht es eine Gruppe (BuildMultiSelection.delete).
 func delete_selected() -> bool:
 	var node := get_selected()
 	if node == null:
 		return false
+	if is_multi_selected():
+		return _multi.delete()
 	if not BuildSelection.can_delete(node):
 		show_notice(NOT_DELETABLE)
 		return false
@@ -1289,6 +1438,8 @@ func delete_selected() -> bool:
 func duplicate_selected() -> Node3D:
 	var node := get_selected()
 	if node == null:
+		return null
+	if _group_single_only():
 		return null
 	if not BuildSelection.can_delete(node):
 		show_notice(NOT_DELETABLE)
@@ -1317,6 +1468,46 @@ func _copy_target(node: Node3D) -> Vector2:
 	right = right.normalized() if right.length() > 0.001 else Vector3.RIGHT
 	var target := node.global_position + right * settings.copy_offset
 	return BuildSelection.clamp_to_rect(zone.get_rect(), Vector2(target.x, target.z))
+
+
+## Gruppe (#156; Drehen, Größe, Kopieren folgen in #159): Hinweis und true,
+## solange mehrere Objekte gewählt sind.
+func _group_single_only() -> bool:
+	if not is_multi_selected():
+		return false
+	show_notice(BuildMultiSelection.GROUP_SINGLE_ONLY)
+	return true
+
+
+## Gruppenschritt „löschen“ (#156): removes = [{"zone_path", "node_path"}]
+## verschwinden, danach ist kept (gleiche Form, die nicht gelöschten) gewählt.
+func apply_group_remove(removes: Array[Dictionary], kept: Array[Dictionary]) -> void:
+	for entry in removes:
+		_apply_remove(entry["zone_path"], entry["node_path"])
+	var nodes: Array[Node3D] = []
+	for entry in kept:
+		var node := find_zone_node(entry["zone_path"], entry["node_path"])
+		if node != null:
+			nodes.append(node)
+	if _active:
+		select_nodes(nodes)
+	_update_info()
+
+
+## Gruppenschritt „erscheint“ (#156, Rückgängig von Löschen): adds =
+## [{"zone_path", "entry"}]; die wiederhergestellten Objekte sind danach
+## die Auswahl.
+func apply_group_add(adds: Array[Dictionary]) -> void:
+	var nodes: Array[Node3D] = []
+	for add in adds:
+		_apply_add(add["zone_path"], add["entry"])
+		var entry: Dictionary = add["entry"]
+		var node := find_zone_node(add["zone_path"], "%s/%s" % [entry["parent"], entry["name"]])
+		if node != null:
+			nodes.append(node)
+	if _active:
+		select_nodes(nodes)
+	_update_info()
 
 
 ## Verlaufsschritt „erscheint“ anlegen und ausführen; das neue Objekt.
@@ -1397,7 +1588,7 @@ func _create_script_node(entry: Dictionary) -> Node3D:
 func _refresh_spawn_overlay() -> void:
 	_overlay.show_markers(_selectable)
 	_overlay.show_spawn_areas(_selectable)
-	_overlay.set_selected(get_selected())
+	_update_overlay_selection()
 
 
 ## Verlaufsschritt: Objekt entfernen (auch Rückgängig von Setzen).
@@ -1407,7 +1598,12 @@ func _apply_remove(zone_path: String, node_path: String) -> void:
 		push_warning("BuildMode: Knoten %s in %s nicht gefunden." % [node_path, zone_path])
 		return
 	changes.note_removed(zone_path, node_path, _entry_of(node))
-	if node == get_selected():
+	if _multi.has(node) and is_multi_selected():
+		# Gruppe (#156): nur dieses Objekt fällt aus der Auswahl.
+		var rest := get_selection()
+		rest.erase(node)
+		select_nodes(rest, get_selected() if get_selected() != node else null)
+	elif node == get_selected():
 		select_node(null)
 	_selectable.erase(node)
 	node.get_parent().remove_child(node)
