@@ -45,3 +45,11 @@ extends Resource
 ## Kleinster und größter Radius in Metern (wie EnemySpawnArea.radius).
 @export var radius_min: float = 0.5
 @export var radius_max: float = 100.0
+## Werkzeug „Route“ (#146): höchstens so viele Wegpunkte je Route und
+## mindestens so viel Abstand (Meter) zum Nachbarn. Graubox-Platzhalter,
+## keine endgültige Festlegung.
+@export var route_max_points: int = 16
+@export var route_min_distance: float = 1.0
+## Nummern der Wegpunkte (#146): feste Bildschirmgröße (Label3D.fixed_size),
+## Pixelgröße wie beim KI-Overlay.
+@export var route_label_pixel_size: float = 0.0012

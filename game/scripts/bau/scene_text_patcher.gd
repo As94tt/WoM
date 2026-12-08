@@ -108,8 +108,22 @@ static var _ext_id_regex: RegEx = null
 ## [node name="Route" type="Node3D" parent="Enemies/…"] (transform nur, wenn
 ## nicht die Einheitsmatrix) mit den Wegpunkten (Marker3D) darunter; alle
 ## zählen in node_delta. route_modus steht in "properties".
+##
+## Seit #146 zusätzlich routes: Wegpunkte schon gespeicherter Spawnbereiche
+## [{"node_path": "Enemies/Patrouille", "base": Stand, "value": Stand}, …],
+## Stand = {"transform": Transform3D des Knotens „Route“, "points":
+## [{"name", "transform"}, …]} (Reihenfolge = Reihenfolge der Route). Die
+## Wegpunkte in der Datei (Marker3D unter <Bereich>/Route) müssen genau base
+## entsprechen (Namen, Reihenfolge, X/Z), sonst gilt die Datei als veraltet.
+## Verschobene Wegpunkte ändern nur X bzw. Z ihrer Zeile, gelöschte fallen
+## samt Leerzeile weg, neue (nur hinten angehängt, die Reihenfolge der
+## vorhandenen bleibt, Umsortieren folgt in #151) kommen als
+## [node name="Wegpunkt1" type="Marker3D" parent="Enemies/…/Route"] hinter den
+## letzten Wegpunkt. Fehlt „Route“, wird er hinter dem letzten Nachfahren des
+## Bereichs angelegt; ohne Wegpunkte fällt er samt Unterknoten weg. Neue und
+## verschobene Wegpunkte stehen in "expected", entfernte in "removed_nodes".
 static func patch(text: String, changes: Array, added: Array = [], removed: Array = [],
-		properties: Array = []) -> Dictionary:
+		properties: Array = [], routes: Array = []) -> Dictionary:
 	var result := {"ok": false, "text": text, "error": "", "stale": false,
 			"changed_lines": PackedInt32Array(), "inserted_lines": PackedInt32Array(),
 			"removed_lines": PackedInt32Array(), "expected": {}, "added_nodes": {},
@@ -377,6 +391,18 @@ static func patch(text: String, changes: Array, added: Array = [], removed: Arra
 					new_lines.append_array(b)
 					new_lines.append("")
 		inserted_before.get_or_add(at, []).append_array(new_lines)
+	# --- Wegpunkte an gespeicherten Spawnbereichen (#146) ---
+	if not routes.is_empty():
+		var ctx := {"replaced": replaced, "inserted": inserted, "inserted_before": inserted_before,
+				"removed_set": removed_set, "expected": expected, "removed_nodes": [], "node_delta": 0}
+		var route_result := _patch_routes(lines, routes, removed_paths, added_nodes, ctx)
+		if route_result["error"] != "":
+			result["error"] = route_result["error"]
+			result["stale"] = route_result["stale"]
+			return result
+		node_delta += int(ctx["node_delta"])
+		for path: String in ctx["removed_nodes"]:
+			removed_nodes.append(path)
 	# ext_resource-Zeilen: neue hinter die letzte vorhandene, unbenutzte weg.
 	var ext_delta := new_ext.size()
 	if not new_ext.is_empty():
@@ -714,6 +740,195 @@ static func selectable_paths(text: String) -> PackedStringArray:
 		if BuildSelection.COLLECTIONS.has(StringName(parent)):
 			result.append("%s/%s" % [parent, attrs.get("name", "")])
 	return result
+
+
+# --- Wegpunkte (#146) -----------------------------------------------------------
+
+## Name des Knotens mit den Wegpunkten (wie EnemySpawnArea.ROUTE_NODE).
+const ROUTE_NODE := "Route"
+const ROUTE_ORDER_REASON := "Reihenfolge der Wegpunkte geändert (Umsortieren folgt in #151)"
+
+
+## Wert {x, z, yaw} eines Wegpunkts aus einem Stand-Eintrag {"name", "transform"}.
+static func route_point_value(point: Dictionary) -> Dictionary:
+	var t: Transform3D = point.get("transform", Transform3D.IDENTITY)
+	return BuildChanges.make_value(t.origin.x, t.origin.z, BuildSelection.yaw_of(t.basis))
+
+
+## Blöcke der Wegpunkte unter route_path in Dateireihenfolge:
+## [{"name", "block"}, …] (nur direkte Kinder).
+static func route_point_blocks(lines: PackedStringArray, route_path: String) -> Array:
+	var result: Array = []
+	for i in lines.size():
+		var line := _strip_cr(lines[i])
+		if not line.begins_with("[node "):
+			continue
+		var attrs := header_attributes(line)
+		if attrs.get("parent", "") != route_path:
+			continue
+		var node_name := String(attrs.get("name", ""))
+		result.append({"name": node_name, "block": find_block(lines, "%s/%s" % [route_path, node_name])})
+	return result
+
+
+## Wegpunkt-Änderungen in die Bearbeitungslisten aus patch() eintragen (ctx:
+## replaced, inserted, inserted_before, removed_set, expected, removed_nodes,
+## node_delta). Ergebnis {"error": String, "stale": bool}.
+static func _patch_routes(lines: PackedStringArray, routes: Array, removed_paths: Dictionary,
+		added_nodes: Dictionary, ctx: Dictionary) -> Dictionary:
+	var fail := func(reason: String, stale: bool) -> Dictionary:
+		return {"error": reason, "stale": stale}
+	var replaced: Dictionary = ctx["replaced"]
+	var inserted: Dictionary = ctx["inserted"]
+	var removed_set: Dictionary = ctx["removed_set"]
+	var expected: Dictionary = ctx["expected"]
+	var removed_nodes: Array = ctx["removed_nodes"]
+	for change: Dictionary in routes:
+		var area_path := String(change.get("node_path", ""))
+		if removed_paths.has(area_path) or added_nodes.has(area_path):
+			return fail.call("Knoten %s: Wegpunkte zugleich mit Setzen oder Löschen geändert" % area_path, false)
+		var area_block := find_block(lines, area_path)
+		if area_block.is_empty():
+			return fail.call("Knoten %s nicht gefunden" % area_path, false)
+		var route_path := "%s/%s" % [area_path, ROUTE_NODE]
+		var route_block := find_block(lines, route_path)
+		var file_points := route_point_blocks(lines, route_path)
+		var base_points: Array = (change.get("base", {}) as Dictionary).get("points", [])
+		var value: Dictionary = change.get("value", {})
+		var value_points: Array = value.get("points", [])
+		# Datei = Basis (Namen, Reihenfolge, X/Z), sonst veraltet.
+		if file_points.size() != base_points.size():
+			return fail.call(STALE_REASON, true)
+		var base_index: Dictionary = {}
+		for i in base_points.size():
+			var point: Dictionary = base_points[i]
+			var entry: Dictionary = file_points[i]
+			if entry["name"] != String(point.get("name", "")):
+				return fail.call(STALE_REASON, true)
+			var parsed := read_block_value(lines, entry["block"])
+			if not parsed["ok"]:
+				return fail.call("%s/%s: %s" % [route_path, entry["name"], parsed["error"]], false)
+			if not values_near(parsed["value"], route_point_value(point)):
+				return fail.call(STALE_REASON, true)
+			base_index[entry["name"]] = i
+		# Reihenfolge: vorhandene wie in der Basis, neue nur dahinter.
+		var last_kept := -1
+		var seen_new := false
+		var value_names: Dictionary = {}
+		for point: Dictionary in value_points:
+			var point_name := String(point.get("name", ""))
+			if point_name == "" or value_names.has(point_name):
+				return fail.call("Wegpunkt „%s“ in %s doppelt oder ohne Namen" % [point_name, route_path], false)
+			value_names[point_name] = true
+			if base_index.has(point_name):
+				if seen_new or int(base_index[point_name]) < last_kept:
+					return fail.call(ROUTE_ORDER_REASON, false)
+				last_kept = int(base_index[point_name])
+			else:
+				seen_new = true
+		# Keine Wegpunkte mehr: „Route“ samt Unterknoten entfernen.
+		if value_points.is_empty():
+			if route_block.is_empty():
+				continue
+			var conflict := _referencing_section(lines, route_path)
+			if conflict != "":
+				return fail.call("Knoten %s wird in %s verwendet" % [route_path, conflict], false)
+			_remove_with_descendants(lines, route_block, route_path, removed_set, ctx)
+			removed_nodes.append(route_path)
+			for entry: Dictionary in file_points:
+				removed_nodes.append("%s/%s" % [route_path, entry["name"]])
+			continue
+		# Entfernte Wegpunkte.
+		for entry: Dictionary in file_points:
+			if value_names.has(entry["name"]):
+				continue
+			var point_path := "%s/%s" % [route_path, entry["name"]]
+			var conflict := _referencing_section(lines, point_path)
+			if conflict != "":
+				return fail.call("Knoten %s wird in %s verwendet" % [point_path, conflict], false)
+			_remove_with_descendants(lines, entry["block"], point_path, removed_set, ctx)
+			removed_nodes.append(point_path)
+		# Verschobene Wegpunkte: nur X/Z der Zeile.
+		var new_blocks: Array = []
+		for point: Dictionary in value_points:
+			var point_name := String(point.get("name", ""))
+			var point_path := "%s/%s" % [route_path, point_name]
+			if not base_index.has(point_name):
+				var transform_line := transform_text(Transform3D(Basis.IDENTITY,
+						(point.get("transform", Transform3D.IDENTITY) as Transform3D).origin))
+				new_blocks.append(["[node name=\"%s\" type=\"Marker3D\" parent=\"%s\"]" % [point_name, route_path],
+						transform_line])
+				expected[point_path] = parse_property_line(transform_line, "transform")["value"]
+				ctx["node_delta"] = int(ctx["node_delta"]) + 1
+				continue
+			var entry: Dictionary = file_points[int(base_index[point_name])]
+			var block: Dictionary = entry["block"]
+			var base_value := route_point_value(base_points[int(base_index[point_name])])
+			var new_value := route_point_value(point)
+			new_value["yaw"] = base_value["yaw"]
+			if BuildChanges.values_equal(base_value, new_value):
+				continue
+			var parsed := read_block_value(lines, block)
+			var line := build_line(parsed, base_value, new_value)
+			if block["property_line"] >= 0:
+				var old_line := String(lines[block["property_line"]])
+				var line_ending := "\r" if old_line.ends_with("\r") else ""
+				if replaced.has(block["property_line"]):
+					return fail.call("Knoten %s doppelt geändert" % point_path, false)
+				if line["text"] + line_ending != old_line:
+					replaced[block["property_line"]] = line["text"] + line_ending
+			else:
+				var line_ending := "\r" if String(lines[block["header"]]).ends_with("\r") else ""
+				inserted.get_or_add(block["header"], []).append(line["text"] + line_ending)
+			expected[point_path] = line["value"]
+		if new_blocks.is_empty():
+			continue
+		# Neue Wegpunkte hinter den letzten (bzw. hinter „Route“); fehlt
+		# „Route“, entsteht er hinter dem letzten Nachfahren des Bereichs.
+		var anchor_path := route_path
+		var anchor := route_block
+		if route_block.is_empty():
+			anchor_path = area_path
+			anchor = area_block
+			var route_lines: Array = ["[node name=\"%s\" type=\"Node3D\" parent=\"%s\"]" % [ROUTE_NODE, area_path]]
+			var route_transform: Transform3D = value.get("transform", Transform3D.IDENTITY)
+			if not route_transform.is_equal_approx(Transform3D.IDENTITY):
+				route_lines.append(transform_text(route_transform))
+			new_blocks.push_front(route_lines)
+			ctx["node_delta"] = int(ctx["node_delta"]) + 1
+		var last := anchor
+		for b in _descendant_blocks(lines, anchor_path):
+			if b["end"] > last["end"] or (b["end"] == last["end"] and b["header"] > last["header"]):
+				last = b
+		_insert_blocks(lines, last["end"], new_blocks, ctx["inserted_before"])
+	return {"error": "", "stale": false}
+
+
+## Block samt Unterknoten zum Entfernen vormerken, node_delta nachführen.
+static func _remove_with_descendants(lines: PackedStringArray, block: Dictionary, node_path: String,
+		removed_set: Dictionary, ctx: Dictionary) -> void:
+	var blocks: Array[Dictionary] = [block]
+	blocks.append_array(_descendant_blocks(lines, node_path))
+	for b in blocks:
+		ctx["node_delta"] = int(ctx["node_delta"]) - 1
+		for k: int in _removal_range(lines, b):
+			removed_set[k] = true
+
+
+## Neue Blöcke vor Zeile at einfügen (am Dateiende vor der letzten Leerzeile,
+## jeweils mit Leerzeile davor, sonst mit Leerzeile dahinter).
+static func _insert_blocks(lines: PackedStringArray, at: int, blocks: Array, inserted_before: Dictionary) -> void:
+	var new_lines: Array = []
+	if _is_eof_tail(lines, at):
+		at = _eof_anchor(lines)
+		for b: Array in blocks:
+			new_lines.append("")
+			new_lines.append_array(b)
+	else:
+		for b: Array in blocks:
+			new_lines.append_array(b)
+			new_lines.append("")
+	inserted_before.get_or_add(at, []).append_array(new_lines)
 
 
 # --- Hilfen -------------------------------------------------------------------

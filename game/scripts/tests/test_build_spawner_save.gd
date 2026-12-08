@@ -19,8 +19,8 @@ class FailingSaver:
 	extends BuildSaver
 
 	func save_zone(zone_path: String, changes: Array, added: Array = [], removed: Array = [],
-			properties: Array = [], dry_run := false) -> Dictionary:
-		var result := super(zone_path, changes, added, removed, properties, true)
+			properties: Array = [], dry_run := false, routes: Array = []) -> Dictionary:
+		var result := super(zone_path, changes, added, removed, properties, true, routes)
 		if not dry_run:
 			result["ok"] = false
 			result["error"] = "Schreiben gescheitert (Test)"

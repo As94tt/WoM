@@ -36,12 +36,20 @@ extends RefCounted
 ## einer Szene ein Skript mit Eigenschaften haben (Spawnbereiche: "type",
 ## "script", "properties", "defaults"); spätere Radius-Änderungen an einem
 ## neuen Knoten rechnet get_added in seinen Eintrag ein.
+##
+## Seit #146 Wegpunkte je Spawnbereich (Werkzeug „Route“): Basis und
+## aktueller Stand der Route als {"transform": Transform3D des Knotens
+## „Route“, "points": [{"name", "transform"}, …]} (Reihenfolge der Route,
+## leer = keine Route). Schon gespeicherte Bereiche speichert der Patcher
+## über get_route_changes, neue (gesetzte) über ihren Eintrag in get_added.
 
 ## Ein Gebiet ist sauber geworden oder hat neue Änderungen.
 signal changed
 
 ## Toleranz beim Vergleich von Werten (Meter bzw. Bogenmaß).
 const EPSILON := 0.0001
+## Name des Knotens mit den Wegpunkten (#146, wie EnemySpawnArea.ROUTE_NODE).
+const ROUTE_NODE := "Route"
 
 ## zone_path → {node_path → {"base": Wert, "value": Wert}}
 var _zones: Dictionary = {}
@@ -61,6 +69,8 @@ var _properties: Dictionary = {}
 ## "value": {Spalte: Text}}}; seit W3b (#139) zusätzlich "exists_base"
 ## (Zeile steht in der Datei) und "exists" (Zeile gibt es jetzt).
 var _rows: Dictionary = {}
+## Seit #146: zone_path → {node_path → {"base": Stand, "value": Stand}}.
+var _routes: Dictionary = {}
 
 
 ## Wert {x, z, yaw}.
@@ -113,7 +123,7 @@ func is_zone_dirty(zone_path: String) -> bool:
 	for node_path: String in _zones.get(zone_path, {}):
 		if is_node_dirty(zone_path, node_path) and not _is_added_or_removed(zone_path, node_path):
 			return true
-	return not get_property_changes(zone_path).is_empty()
+	return not get_property_changes(zone_path).is_empty() or not get_route_changes(zone_path).is_empty()
 
 
 # --- Eigenschaften (#107) ---------------------------------------------------------
@@ -351,6 +361,85 @@ func get_table_removed(table: String) -> Array[Dictionary]:
 	return result
 
 
+# --- Wegpunkte (#146) ---------------------------------------------------------------
+
+## Zwei Stände einer Route gleich (Namen, Reihenfolge, X/Z, Lage von „Route“)?
+static func routes_equal(a: Dictionary, b: Dictionary) -> bool:
+	var pa: Array = a.get("points", [])
+	var pb: Array = b.get("points", [])
+	if pa.size() != pb.size():
+		return false
+	for i in pa.size():
+		if String(pa[i].get("name", "")) != String(pb[i].get("name", "")):
+			return false
+		var ta: Transform3D = pa[i].get("transform", Transform3D.IDENTITY)
+		var tb: Transform3D = pb[i].get("transform", Transform3D.IDENTITY)
+		if absf(ta.origin.x - tb.origin.x) > EPSILON or absf(ta.origin.z - tb.origin.z) > EPSILON:
+			return false
+	return pa.is_empty() or (a.get("transform", Transform3D.IDENTITY) as Transform3D).is_equal_approx(
+			b.get("transform", Transform3D.IDENTITY))
+
+
+## Basis-Stand der Route merken, falls der Bereich zum ersten Mal berührt
+## wird (sonst ohne Wirkung).
+func note_route_base(zone_path: String, node_path: String, base: Dictionary) -> void:
+	var routes: Dictionary = _routes.get_or_add(zone_path, {})
+	if not routes.has(node_path):
+		routes[node_path] = {"base": base.duplicate(true), "value": base.duplicate(true)}
+
+
+## Aktuellen Stand der Route setzen (Basis vorher mit note_route_base merken).
+func set_route(zone_path: String, node_path: String, value: Dictionary) -> void:
+	note_route_base(zone_path, node_path, value)
+	_routes[zone_path][node_path]["value"] = value.duplicate(true)
+	changed.emit()
+
+
+## Aktueller Stand einer berührten Route oder {}.
+func get_route(zone_path: String, node_path: String) -> Dictionary:
+	return (_routes.get(zone_path, {}).get(node_path, {}).get("value", {}) as Dictionary).duplicate(true)
+
+
+## Basis-Stand einer berührten Route oder {}.
+func get_route_base(zone_path: String, node_path: String) -> Dictionary:
+	return (_routes.get(zone_path, {}).get(node_path, {}).get("base", {}) as Dictionary).duplicate(true)
+
+
+## Geänderte Routen schon gespeicherter Bereiche, nach Knotenpfad sortiert,
+## für den Patcher: [{"node_path", "base": Stand, "value": Stand}, …] (ohne
+## gesetzte und gelöschte Bereiche; deren Route steht in get_added).
+func get_route_changes(zone_path: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var routes: Dictionary = _routes.get(zone_path, {})
+	var paths: Array = routes.keys()
+	paths.sort()
+	for node_path: String in paths:
+		if _is_added_or_removed(zone_path, node_path):
+			continue
+		var entry: Dictionary = routes[node_path]
+		if not routes_equal(entry["base"], entry["value"]):
+			result.append({"node_path": node_path, "base": (entry["base"] as Dictionary).duplicate(true),
+					"value": (entry["value"] as Dictionary).duplicate(true)})
+	return result
+
+
+## Berührte Routen mit genau einem Wegpunkt (unvollständig: Speichern
+## gesperrt), ohne gelöschte Bereiche: [{"zone_path", "node_path"}, …].
+func get_incomplete_routes() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var zone_paths: Array = _routes.keys()
+	zone_paths.sort()
+	for zone_path: String in zone_paths:
+		var paths: Array = (_routes[zone_path] as Dictionary).keys()
+		paths.sort()
+		for node_path: String in paths:
+			if is_removed(zone_path, node_path):
+				continue
+			if (_routes[zone_path][node_path]["value"].get("points", []) as Array).size() == 1:
+				result.append({"zone_path": zone_path, "node_path": node_path})
+	return result
+
+
 # --- Setzen und Löschen (#106) ------------------------------------------------------
 
 ## Objekt erscheint (gesetzt, kopiert oder Löschen rückgängig gemacht).
@@ -373,6 +462,7 @@ func note_removed(zone_path: String, node_path: String, entry: Dictionary) -> vo
 		added.erase(node_path)
 		_zones.get(zone_path, {}).erase(node_path)
 		_properties.get(zone_path, {}).erase(node_path)
+		_routes.get(zone_path, {}).erase(node_path)
 	else:
 		var copy := entry.duplicate()
 		if not copy.has("base"):
@@ -421,6 +511,14 @@ func get_added(zone_path: String) -> Array[Dictionary]:
 			# Route einer Patrouille (#145).
 			if not (entry.get("route", {}) as Dictionary).is_empty():
 				item["route"] = (entry["route"] as Dictionary).duplicate(true)
+			# Wegpunkte aus dem Werkzeug „Route“ (#146) gehen vor.
+			var tracked: Dictionary = _routes.get(zone_path, {}).get(node_path, {})
+			if not tracked.is_empty():
+				var points: Array = tracked["value"].get("points", [])
+				item.erase("route")
+				if not points.is_empty():
+					item["route"] = {"name": ROUTE_NODE, "points": points.duplicate(true),
+							"transform": tracked["value"].get("transform", Transform3D.IDENTITY)}
 		result.append(item)
 	return result
 
@@ -454,7 +552,7 @@ func _is_added_or_removed(zone_path: String, node_path: String) -> bool:
 ## Gebiets-Szenen mit ungespeicherten Änderungen (sortiert).
 func get_dirty_zones() -> PackedStringArray:
 	var result: PackedStringArray = []
-	for zones: Dictionary in [_zones, _added, _removed, _properties]:
+	for zones: Dictionary in [_zones, _added, _removed, _properties, _routes]:
 		for zone_path: String in zones:
 			if not result.has(zone_path) and is_zone_dirty(zone_path):
 				result.append(zone_path)
@@ -472,7 +570,7 @@ func has_dirty() -> bool:
 func dirty_node_count() -> int:
 	var count := 0
 	var zone_paths: Dictionary = {}
-	for zones: Dictionary in [_zones, _properties]:
+	for zones: Dictionary in [_zones, _properties, _routes]:
 		for zone_path: String in zones:
 			zone_paths[zone_path] = true
 	for zone_path: String in zone_paths:
@@ -480,6 +578,8 @@ func dirty_node_count() -> int:
 		for change in get_changes(zone_path):
 			nodes[change["node_path"]] = true
 		for change in get_property_changes(zone_path):
+			nodes[change["node_path"]] = true
+		for change in get_route_changes(zone_path):
 			nodes[change["node_path"]] = true
 		count += nodes.size()
 	for zone_path: String in _added:
@@ -510,8 +610,12 @@ func get_changes(zone_path: String) -> Array[Dictionary]:
 ## Gesetzte Objekte stehen jetzt in der Datei, gelöschte nicht mehr (#106).
 func mark_saved(zone_path: String) -> void:
 	var nodes: Dictionary = _zones.get(zone_path, {})
+	var routes: Dictionary = _routes.get(zone_path, {})
 	for node_path: String in _removed.get(zone_path, {}):
 		nodes.erase(node_path)
+		routes.erase(node_path)
+	for node_path: String in routes:
+		routes[node_path]["base"] = (routes[node_path]["value"] as Dictionary).duplicate(true)
 	_added.erase(zone_path)
 	_removed.erase(zone_path)
 	for node_path: String in nodes:
@@ -530,4 +634,5 @@ func clear() -> void:
 	_removed.clear()
 	_properties.clear()
 	_rows.clear()
+	_routes.clear()
 	changed.emit()
