@@ -70,7 +70,8 @@ static func can_delete(node: Node) -> bool:
 
 
 ## Darf kopiert werden: wie can_delete, Spawnbereiche aber nur mit Radius
-## (feste Punkte, z. B. ein Boss, sind nicht kopierbar, #139).
+## (feste Punkte, z. B. ein Boss, sind nicht kopierbar, #139; eine Route,
+## #145, ebenfalls nicht).
 static func can_duplicate(node: Node) -> bool:
 	return can_delete(node) and (not is_spawn_area(node) or has_radius_handle(node))
 
@@ -258,9 +259,28 @@ static func pick_hit(node: Node3D, from: Vector3, dir: Vector3, settings: BuildE
 # --- Spawnbereiche (#107) ------------------------------------------------------------
 
 ## Spawnbereich mit Kreis (Radius > 0, keine festen Punkte): hat einen
-## Radius-Griff und ein Radius-Feld im Panel.
+## Radius-Griff und ein Radius-Feld im Panel. Mit Route (#145) nicht: Dort
+## hat der Radius keine Wirkung.
 static func has_radius_handle(node: Node) -> bool:
-	return node is EnemySpawnArea and not (node as EnemySpawnArea).uses_fixed_points()
+	if not node is EnemySpawnArea:
+		return false
+	var area := node as EnemySpawnArea
+	return not area.uses_fixed_points() and not area.has_route()
+
+
+## Kurztext der Form eines Spawnbereichs (#145): „Radius 6 m“, „feste Punkte
+## (2)“ oder „Route (2 Wegpunkte, hin und zurück)“.
+static func spawn_shape_text(area: EnemySpawnArea) -> String:
+	if area.has_route():
+		return "Route (%d Wegpunkte, %s)" % [area.get_route_points().size(), route_mode_text(area)]
+	if has_radius_handle(area):
+		return "Radius %s m" % StatFormat.number(area.radius, 1)
+	return "feste Punkte (%d)" % maxi(1, area.get_fixed_points().size())
+
+
+## „hin und zurück“ bzw. „Rundlauf“ (#145).
+static func route_mode_text(area: EnemySpawnArea) -> String:
+	return "Rundlauf" if area.route_modus == EnemySpawnArea.RouteMode.RUNDLAUF else "hin und zurück"
 
 
 ## Griff am Kreisrand (Welt, Richtung +X), auf Höhe der Markierung.
@@ -326,9 +346,7 @@ static func describe(node: Node3D) -> PackedStringArray:
 	]
 	if node is EnemySpawnArea:
 		var area := node as EnemySpawnArea
-		var shape := "Radius %s m" % StatFormat.number(area.radius, 1) if has_radius_handle(area) \
-				else "feste Punkte (%d)" % maxi(1, area.get_fixed_points().size())
-		lines.append("Spawner: %s · %s" % [area.spawn_group, shape])
+		lines.append("Spawner: %s · %s" % [area.spawn_group, spawn_shape_text(area)])
 	if needs_restart_hint(node):
 		lines.append(RESTART_HINT)
 	return lines

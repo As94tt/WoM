@@ -11,6 +11,9 @@ extends Node3D
 ## - seit #107 die Kreise der Spawnbereiche (Linie am Boden mit dem Radius,
 ##   bei festen Punkten ein kleiner Kreis je Punkt; der ausgewählte heller)
 ##   und am ausgewählten Kreis der Radius-Griff (Würfel am Rand in +X),
+## - seit #145 bei Spawnbereichen mit Route statt des Kreises ein kleiner
+##   Kreis je Wegpunkt und Linien dazwischen (der Radius wirkt dort nicht,
+##   kein Griff),
 ## - seit #139 der Kreis unter dem Mauszeiger beim Setzen eines Spawners
 ##   (Farben wie die Hüllbox-Vorschau beim Setzen).
 ## folgt den Knoten jedes Bild (auch nach Verschieben, Drehen, Rückgängig)
@@ -34,6 +37,10 @@ var _markers: Dictionary[Node3D, Node3D] = {}
 ## Spawnbereich → Kreise (#107)
 var _rings: Dictionary = {}
 var _ring_mesh: ArrayMesh = null
+## Linie von (0, 0, 0) nach (0, 0, 1) für die Strecken einer Route (#145).
+var _segment_mesh: ArrayMesh = null
+## Spawnbereich → Strecken der Route (#145)
+var _route_lines: Dictionary = {}
 var _ring_material: StandardMaterial3D = null
 var _ring_selected_material: StandardMaterial3D = null
 var _handle: MeshInstance3D = null
@@ -73,6 +80,7 @@ func _ready() -> void:
 	add_child(_placement)
 	# Kreise der Spawnbereiche und Radius-Griff (#107).
 	_ring_mesh = _circle_lines_mesh()
+	_segment_mesh = _segment_lines_mesh()
 	_ring_material = _line_material(settings.spawn_ring_color)
 	_ring_selected_material = _line_material(settings.spawn_ring_selected_color)
 	_handle = MeshInstance3D.new()
@@ -132,6 +140,22 @@ func show_spawn_areas(nodes: Array[Node3D]) -> void:
 			continue
 		var area := node as EnemySpawnArea
 		var count := 1 if BuildSelection.has_radius_handle(area) else maxi(1, area.get_fixed_points().size())
+		var route_count := area.get_route_points().size()
+		if route_count > 0:
+			# Route (#145): ein kleiner Kreis je Wegpunkt, Strecken dazwischen.
+			count = route_count
+			var segments := route_count if area.route_modus == EnemySpawnArea.RouteMode.RUNDLAUF else route_count - 1
+			var lines: Array = []
+			for i in segments:
+				var line := MeshInstance3D.new()
+				line.name = "Route_%s_%d" % [area.name, i]
+				line.mesh = _segment_mesh
+				line.layers = _dev_layer()
+				line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				line.material_override = _ring_material
+				add_child(line)
+				lines.append(line)
+			_route_lines[area] = lines
 		var rings: Array = []
 		for i in count:
 			var ring := MeshInstance3D.new()
@@ -152,6 +176,11 @@ func clear_spawn_areas() -> void:
 			if is_instance_valid(ring):
 				ring.queue_free()
 	_rings.clear()
+	for area: Variant in _route_lines:
+		for line: Variant in _route_lines[area]:
+			if is_instance_valid(line):
+				line.queue_free()
+	_route_lines.clear()
 	if _handle != null:
 		_handle.visible = false
 
@@ -164,6 +193,11 @@ func get_spawn_ring_count() -> int:
 ## Kreise eines Spawnbereichs (MeshInstance3D) oder [].
 func get_rings_for(area: Object) -> Array:
 	return _rings.get(area, [])
+
+
+## Strecken der Route eines Spawnbereichs (#145, MeshInstance3D) oder [].
+func get_route_lines_for(area: Object) -> Array:
+	return _route_lines.get(area, [])
 
 
 func is_radius_handle_visible() -> bool:
@@ -191,7 +225,11 @@ func _update_rings() -> void:
 			ring.material_override = _ring_selected_material if selected else _ring_material
 			var center := BuildSelection.marker_position(area)
 			var r := settings.spawn_point_ring_radius
-			if BuildSelection.has_radius_handle(area):
+			var route := area.get_route_points()
+			if not route.is_empty():
+				if i < route.size():
+					center = BuildSelection.marker_position(route[i])
+			elif BuildSelection.has_radius_handle(area):
 				r = maxf(area.radius, 0.01)
 			else:
 				var points := area.get_fixed_points()
@@ -200,6 +238,7 @@ func _update_rings() -> void:
 			ring.global_transform = Transform3D(Basis.from_scale(Vector3(r, 1.0, r)), center + Vector3.UP * 0.1)
 		if selected and BuildSelection.has_radius_handle(area):
 			handle_area = area
+		_update_route_lines(node, alive and area.is_visible_in_tree(), selected)
 	_handle.visible = handle_area != null
 	if handle_area != null:
 		_handle.global_position = BuildSelection.radius_handle_position(handle_area) \
@@ -361,6 +400,29 @@ func _dev_layer() -> int:
 	return 1 << (WorldZone.DEV_RENDER_LAYER - 1)
 
 
+## Strecken der Route (#145) zwischen den Wegpunkten setzen.
+func _update_route_lines(node: Variant, visible_now: bool, selected: bool) -> void:
+	var lines: Array = _route_lines.get(node, [])
+	if lines.is_empty():
+		return
+	var points: Array[Marker3D] = (node as EnemySpawnArea).get_route_points() if visible_now else []
+	for i in lines.size():
+		var line := lines[i] as MeshInstance3D
+		line.visible = visible_now and points.size() >= 2
+		if not line.visible:
+			continue
+		line.material_override = _ring_selected_material if selected else _ring_material
+		var a := BuildSelection.marker_position(points[i % points.size()]) + Vector3.UP * 0.1
+		var b := BuildSelection.marker_position(points[(i + 1) % points.size()]) + Vector3.UP * 0.1
+		var offset := b - a
+		if offset.length() < 0.001:
+			line.visible = false
+			continue
+		var basis := Basis.looking_at(offset.normalized(), Vector3.UP if absf(offset.normalized().y) < 0.99 else Vector3.RIGHT)
+		# looking_at blickt nach −Z; die Strecke läuft nach +Z.
+		line.global_transform = Transform3D(Basis(basis.x, basis.y, -basis.z * offset.length()), a)
+
+
 ## Unbeleuchtete Linienfarbe, auch durch Gelände sichtbar (#107).
 func _line_material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -368,6 +430,16 @@ func _line_material(color: Color) -> StandardMaterial3D:
 	material.no_depth_test = true
 	material.albedo_color = color
 	return material
+
+
+## Strecke von (0, 0, 0) nach (0, 0, 1) (#145).
+static func _segment_lines_mesh() -> ArrayMesh:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.0, 1.0)])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	return mesh
 
 
 ## Kreis mit Radius 1 in der XZ-Ebene aus 64 Linienstücken (#107).

@@ -31,6 +31,8 @@ const RADIUS_COLUMN := "radius"
 const CHECK_OK := "Prüfung: in Ordnung."
 const HINT := "Enter oder Feld verlassen übernimmt · ungültige Eingaben werden rot markiert und nicht übernommen · Strg+Z nimmt zurück"
 const FIXED_POINTS_HINT := "Feste Punkte (%d): kein Radius, verschieben verschiebt alle Punkte mit."
+## Route (#145): Der Radius wirkt nicht, die Anzahl kommt aus der Tabelle.
+const ROUTE_HINT := "Route (%d Wegpunkte, %s): kein Radius, die Gegner erscheinen an den Wegpunkten; verschieben verschiebt die Route mit."
 ## Spalte der Auswahlliste im Werkzeug „Spawner“ (#139).
 const ENEMY_COLUMN := "Gegner"
 
@@ -79,7 +81,8 @@ func _ready() -> void:
 ## Spawner anzeigen. info: {"area": Text Bereich, "group": Schlüssel,
 ## "users": Anzahl Bereiche der Gruppe, "schema": TableSchema, "cells":
 ## {Spalte: Text} oder {} (Zeile fehlt), "radius": float, "fixed_points":
-## Anzahl fester Punkte (0 = Kreis)}.
+## Anzahl fester Punkte (0 = Kreis), "route_points": Anzahl Wegpunkte einer
+## Route (#145, 0 = keine), "route_mode": „hin und zurück“ bzw. „Rundlauf“}.
 func show_spawner(info: Dictionary) -> void:
 	var schema: TableSchema = info.get("schema")
 	if schema != _schema:
@@ -89,9 +92,10 @@ func show_spawner(info: Dictionary) -> void:
 	%GroupLabel.text = "Gruppe %s · von %d %s genutzt%s" % [info.get("group", ""), users,
 			"Bereich" if users == 1 else "Bereichen", " (Werte gelten für alle)" if users > 1 else ""]
 	var fixed: int = info.get("fixed_points", 0)
-	_radius_field.visible = fixed == 0
-	%RadiusHint.visible = fixed > 0
-	%RadiusHint.text = FIXED_POINTS_HINT % fixed
+	var route: int = info.get("route_points", 0)
+	_radius_field.visible = fixed == 0 and route == 0
+	%RadiusHint.visible = fixed > 0 or route > 0
+	%RadiusHint.text = ROUTE_HINT % [route, info.get("route_mode", "")] if route > 0 else FIXED_POINTS_HINT % fixed
 	set_radius(float(info.get("radius", 0.0)))
 	var cells: Dictionary = info.get("cells", {})
 	var missing := cells.is_empty()

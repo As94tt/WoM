@@ -120,7 +120,7 @@ const NOT_DELETABLE := "Löschen und Kopieren nur für Objekte unter Buildings u
 const ENEMIES := &"Enemies"
 const SPAWN_AREA_SCRIPT := "res://scripts/world/enemy_spawn_area.gd"
 const SPAWN_AREA_TYPE := "Marker3D"
-const NO_COPY_FIXED_POINTS := "Kopieren nur für Bereiche mit Radius."
+const NO_COPY_FIXED_POINTS := "Kopieren nur für Bereiche mit Radius, ohne Route."
 const GROUP_KEPT := "Gruppe %s bleibt (noch %d %s)."
 const GROUP_MISSING := "Gruppe %s fehlt in spawngruppen.csv: nicht kopiert."
 const UNKNOWN_ENEMY := "Gegner %s gibt es nicht: nichts gesetzt."
@@ -1131,6 +1131,20 @@ func _apply_add(zone_path: String, entry: Dictionary) -> void:
 		point.transform = child["transform"]
 		node.add_child(point)
 		point.owner = zone
+	# Route einer wiederhergestellten Patrouille (#145): Node3D mit Wegpunkten.
+	var route: Dictionary = entry.get("route", {})
+	if not route.is_empty():
+		var route_node := Node3D.new()
+		route_node.name = route.get("name", EnemySpawnArea.ROUTE_NODE)
+		route_node.transform = route.get("transform", Transform3D.IDENTITY)
+		node.add_child(route_node)
+		route_node.owner = zone
+		for point_entry: Dictionary in route.get("points", []):
+			var point := Marker3D.new()
+			point.name = point_entry["name"]
+			point.transform = point_entry["transform"]
+			route_node.add_child(point)
+			point.owner = zone
 	var node_path := "%s/%s" % [entry["parent"], entry["name"]]
 	if String(node.name) != entry["name"]:
 		push_warning("BuildMode: Name %s schon vergeben." % node_path)
@@ -1197,6 +1211,17 @@ func _entry_of(node: Node3D) -> Dictionary:
 			children.append({"name": String(point.name), "transform": point.transform})
 		if not children.is_empty():
 			entry["children"] = children
+		# Route (#145): Laufweise als Eigenschaft (Standard: Zeile entfällt),
+		# Knoten „Route“ samt Wegpunkten, damit Wiederherstellen sie erhält.
+		entry["properties"]["route_modus"] = int(area.route_modus)
+		entry["defaults"]["route_modus"] = int(EnemySpawnArea.RouteMode.HIN_UND_ZURUECK)
+		var route_node := area.get_route_node()
+		if route_node != null:
+			var points: Array = []
+			for child in route_node.get_children():
+				if child is Marker3D:
+					points.append({"name": String(child.name), "transform": (child as Marker3D).transform})
+			entry["route"] = {"name": String(route_node.name), "transform": route_node.transform, "points": points}
 	return entry
 
 

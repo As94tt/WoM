@@ -399,7 +399,8 @@ func is_removed(zone_path: String, node_path: String) -> bool:
 ## Gesetzte Objekte eines Gebiets in der Reihenfolge des Setzens, für den
 ## Patcher: [{"node_path", "scene", "transform"}, …]; seit #139 bei Knoten
 ## mit Skript statt "scene" "type", "script", "properties" (mit den
-## aktuellen Werten, z. B. einem später geänderten Radius) und "defaults".
+## aktuellen Werten, z. B. einem später geänderten Radius) und "defaults",
+## dazu "children" (feste Punkte) und seit #145 "route" (Route mit Wegpunkten).
 func get_added(zone_path: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var added: Dictionary = _added.get(zone_path, {})
@@ -417,6 +418,9 @@ func get_added(zone_path: String) -> Array[Dictionary]:
 			item["defaults"] = (entry.get("defaults", {}) as Dictionary).duplicate()
 			if not (entry.get("children", []) as Array).is_empty():
 				item["children"] = (entry["children"] as Array).duplicate(true)
+			# Route einer Patrouille (#145).
+			if not (entry.get("route", {}) as Dictionary).is_empty():
+				item["route"] = (entry["route"] as Dictionary).duplicate(true)
 		result.append(item)
 	return result
 
