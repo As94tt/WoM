@@ -493,6 +493,15 @@ extends Node
 ##                                        und Pfeiltasten, Speichern (in eine
 ##                                        Kopie unter user://bau_tour/).
 ##                                        Dateien bau155_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-mehrfachauswahl
+##                                        Mehrfachauswahl (#156) auf der
+##                                        Wolfswiese (offline, Bau-Modus):
+##                                        Rahmen beim Aufziehen, Gruppe
+##                                        gewählt mit Infofeld, Gruppe
+##                                        verschoben, Meldung bei teilweisem
+##                                        Löschen, Speichern (in eine Kopie
+##                                        unter user://bau_tour/). Dateien
+##                                        bau156_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -559,6 +568,7 @@ const ARG_ROUTE_COMFORT := "--ui-screenshots-route-komfort"
 const ARG_SPAWNER_PREVIEW := "--ui-screenshots-spawner-vorschau"
 const ARG_SCALE := "--ui-screenshots-skalieren"
 const ARG_GRID_RANDOM := "--ui-screenshots-raster-zufall"
+const ARG_MULTI_SELECT := "--ui-screenshots-mehrfachauswahl"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -633,6 +643,7 @@ var _route_comfort_tour := false
 var _spawner_preview_tour := false
 var _scale_tour := false
 var _grid_random_tour := false
+var _multi_select_tour := false
 var _is_client := false
 
 
@@ -705,6 +716,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var spawner_preview := false
 	var scaling := false
 	var grid_random := false
+	var multi_select := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -829,6 +841,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			scaling = true
 		elif arg == ARG_GRID_RANDOM:
 			grid_random = true
+		elif arg == ARG_MULTI_SELECT:
+			multi_select = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -900,6 +914,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._spawner_preview_tour = spawner_preview and hud
 	node._scale_tour = scaling and hud
 	node._grid_random_tour = grid_random and hud
+	node._multi_select_tour = multi_select and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -907,7 +922,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _grid_random_tour:
+	if _multi_select_tour:
+		_run_multi_select_tour()
+	elif _grid_random_tour:
 		_run_grid_random_tour()
 	elif _scale_tour:
 		_run_scale_tour()
@@ -10035,6 +10052,135 @@ func _run_grid_random_tour() -> void:
 	await _wait(0.6)
 	_grid_random_log("Tour gespeichert", mode, tool)
 	await _shot(_grid_random_name("05_gespeichert"))
+	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- Mehrfachauswahl (#156) ----------------------------------------------------------
+
+func _multi_select_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau156_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand im Log („Probe:“): Auswahlmenge, Anker, Umrisse, Verlauf, Infofeld.
+func _multi_select_log(label: String, mode: BuildMode) -> void:
+	var names := PackedStringArray()
+	for node in mode.get_selection():
+		names.append("%s@%s/%s" % [BuildSelection.node_path_of(node), BuildSelection.format_fixed(node.global_position.x, 2),
+				BuildSelection.format_fixed(node.global_position.z, 2)])
+	var anchor := mode.get_selected()
+	print("Probe: %s – Auswahl [%s], Anker %s, Umrisse %d, Verlauf %d „%s“, Infofeld „%s“" % [
+			label, ", ".join(names), BuildSelection.node_path_of(anchor) if anchor != null else "–",
+			mode.get_overlay().get_highlight_count(), mode.history.undo_count(), mode.history.get_undo_name(),
+			mode.get_toolbar().get_info().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#156) auf der Wolfswiese: drei Zäune und ein Baum
+## neben dem Teleport-Punkt, Rahmen beim Aufziehen, Gruppe gewählt mit
+## Infofeld, Gruppe gezogen, teilweises Löschen (der Punkt bleibt) mit
+## Meldung, Rückgängig und Speichern (nur in eine Kopie unter
+## user://bau_tour/).
+func _run_multi_select_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var meadow: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Wolfswiese":
+			meadow = zone
+	if mode == null or meadow == null:
+		push_error("UiScreenshots: Bau-Modus oder Wolfswiese fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	_build_redirect_saves(mode)
+	mode.select_tool(&"auswahl")
+	var tool := mode.get_active_tool() as BuildSelectTool
+	var at := func(x: float, z: float) -> Vector3:
+		var p := meadow.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	var zaun := "res://assets/welt/zaeune/zaun.tscn"
+	var baum := "res://assets/welt/baeume/baum_klein.tscn"
+	var placed: Array[Node3D] = []
+	# x, z (lokal in der Wolfswiese), Drehung.
+	for p: Vector3 in [Vector3(-47, 50, 0.0), Vector3(-42, 50, 0.0), Vector3(-37, 50, 0.0), Vector3(-44, 45, 0.6)]:
+		var point: Vector3 = at.call(p.x, p.y)
+		var node := mode.place_scene(zaun if placed.size() < 3 else baum, Vector2(point.x, point.z), p.z)
+		if node != null:
+			placed.append(node)
+	var teleport := meadow.get_node_or_null(^"Points/Teleport") as Node3D
+	mode.clear_selection()
+	var center: Vector3 = at.call(-42, 52)
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(0, 22, 18))
+	var camera := mode.get_camera()
+	await _wait(0.6)
+	# 1. Rahmen beim Aufziehen (von links oben im Leeren bis rechts unten).
+	var corners: Array[Vector2] = []
+	for node in placed:
+		corners.append(camera.unproject_position(node.global_position))
+	if teleport != null:
+		corners.append(camera.unproject_position(teleport.global_position))
+	var lo := corners[0]
+	var hi := corners[0]
+	for c in corners:
+		lo = Vector2(minf(lo.x, c.x), minf(lo.y, c.y))
+		hi = Vector2(maxf(hi.x, c.x), maxf(hi.y, c.y))
+	lo -= Vector2(140, 90)
+	hi += Vector2(140, 90)
+	print("Probe: Rahmen %s → %s, Objekt am Startpunkt %s" % [lo, hi, mode.pick_at(lo)])
+	tool.press(lo)
+	tool.drag_to(lo + (hi - lo) * 0.5)
+	tool.drag_to(hi)
+	await _wait(0.4)
+	_multi_select_log("Tour Rahmen", mode)
+	await _shot(_multi_select_name("01_rahmen_aufziehen"))
+	tool.release(hi)
+	await _wait(0.4)
+	# 2. Gruppe gewählt mit Infofeld.
+	_multi_select_log("Tour Gruppe gewählt", mode)
+	await _shot(_multi_select_name("02_gruppe_gewaehlt"))
+	# 3. Gruppe ziehen: am mittleren Zaun 6 m nach rechts und 3 m nach vorn.
+	if placed.size() >= 2:
+		var grab := placed[1]
+		var from := camera.unproject_position(grab.global_position + Vector3(0, 0.5, 0))
+		var hit := mode.ray_hit_box(from, grab)
+		var to := camera.unproject_position(hit + Vector3(6, 0, 3))
+		tool.press(from)
+		tool.drag_to(from + (to - from) * 0.5)
+		tool.drag_to(to)
+		tool.release(to)
+	await _wait(0.6)
+	_multi_select_log("Tour Gruppe verschoben", mode)
+	await _shot(_multi_select_name("03_gruppe_verschoben"))
+	# 4. Entf: Zäune und Baum weg, der Teleport-Punkt bleibt gewählt.
+	mode.delete_selected()
+	await _wait(0.6)
+	_multi_select_log("Tour teilweise gelöscht", mode)
+	await _shot(_multi_select_name("04_teilweise_geloescht"))
+	# 5. Rückgängig (Gruppe wieder da und gewählt), Speichern in die Kopie.
+	mode.undo()
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
+	var copy: String = mode.saver.path_resolver.call(meadow.scene_file_path)
+	var lines := FileAccess.get_file_as_string(copy).split("\n")
+	for i in lines.size() - 1:
+		if lines[i].begins_with("[node name=\"") and (lines[i].contains("parent=\"Props\"") or lines[i].contains("\"Teleport\"")):
+			print("Probe: Kopie – %s | %s" % [lines[i], lines[i + 1]])
+	await _wait(0.6)
+	_multi_select_log("Tour gespeichert", mode)
+	await _shot(_multi_select_name("05_rueckgaengig_gespeichert"))
 	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
 	mode.stop()
 	mode.changes.clear()
