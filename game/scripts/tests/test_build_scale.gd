@@ -400,3 +400,112 @@ func test_speichern_und_neu_laden() -> void:
 			"transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, -15)", "BigTree wieder mit Faktor 1")
 	_teardown()
 	_check_real_files_unchanged()
+
+
+# --- Tasten + / − und Verlauf ---------------------------------------------------------
+
+## Tastendruck nach Beschriftung (label) bzw. physischer Taste (physical).
+func _key(label: int, physical := KEY_NONE, echo := false) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.pressed = true
+	event.echo = echo
+	event.key_label = label
+	event.keycode = label if label != KEY_NONE else physical
+	event.physical_keycode = physical
+	return event
+
+
+func test_tasten_plus_minus() -> void:
+	_setup("tasten")
+	var big := _node("Buildings/BigTree")
+	_mode.select_node(big)
+	var steps := _mode.history.undo_count()
+	_mode._unhandled_input(_key(KEY_PLUS))
+	check_near(BuildSelection.scale_of(big.transform.basis), 1.1, EPS, "+ : Faktor 1,1")
+	check_equal(_mode.history.get_undo_name(), "BigTree skalieren", "Schritt „skalieren“")
+	_mode._unhandled_input(_key(KEY_NONE, KEY_KP_ADD))
+	check_near(BuildSelection.scale_of(big.transform.basis), 1.2, EPS, "Ziffernblock + : 1,2")
+	_mode._unhandled_input(_key(KEY_PLUS, KEY_NONE, true))
+	check_near(BuildSelection.scale_of(big.transform.basis), 1.3, EPS, "gehalten (Wiederholung): 1,3")
+	_mode._unhandled_input(_key(KEY_MINUS))
+	check_near(BuildSelection.scale_of(big.transform.basis), 1.2, EPS, "− : 1,2")
+	_mode._unhandled_input(_key(KEY_NONE, KEY_KP_SUBTRACT))
+	check_near(BuildSelection.scale_of(big.transform.basis), 1.1, EPS, "Ziffernblock − : 1,1")
+	check_equal(_mode.history.undo_count(), steps + 1, "Tastenfolge = ein Schritt im Verlauf")
+	check(_mode.changes.is_node_dirty(_copy, "Buildings/BigTree"), "ungespeichert")
+	check(_mode.info_text().contains("Größe 1,10"), "Infofeld zeigt die Größe")
+	check(_mode.info_text().contains("+/- Größe"), "Infofeld nennt die Tasten")
+	check(_mode.undo(), "rückgängig")
+	check_near(BuildSelection.scale_of(big.transform.basis), 1.0, EPS, "ein Rückgängig: zurück auf 1")
+	check(not _mode.changes.is_node_dirty(_copy, "Buildings/BigTree"), "wieder sauber")
+	check(_mode.redo(), "wiederholen")
+	check_near(BuildSelection.scale_of(big.transform.basis), 1.1, EPS, "wiederholt: 1,1")
+	check(_mode.get_selected() == big, "Rückgängig/Wiederholen wählt das Objekt")
+	# Grenzen 0,25 und 4.
+	_mode.history.break_merge()
+	for i in 60:
+		_mode.scale_selected(1)
+	check_near(BuildSelection.scale_of(big.transform.basis), 4.0, EPS, "oben bei 4 begrenzt")
+	check(not _mode.scale_selected(1), "über 4 hinaus: nichts")
+	check(_mode.info_text().contains("Größe nur von 0,25 bis 4,00."), "Hinweis an der Grenze")
+	for i in 60:
+		_mode.scale_selected(-1)
+	check_near(BuildSelection.scale_of(big.transform.basis), 0.25, EPS, "unten bei 0,25 begrenzt")
+	# Position und Drehung bleiben beim Skalieren.
+	check_near(big.position.x, 10.0, EPS, "X bleibt")
+	check_near(big.position.z, -15.0, EPS, "Z bleibt")
+	_teardown()
+
+
+func test_tasten_nur_fuer_skalierbare() -> void:
+	_setup("nicht_skalierbar")
+	var point: Node3D = null
+	for child in _node("Points").get_children():
+		if BuildSelection.is_selectable(child):
+			point = child
+			break
+	check(point != null, "Punkt in der Vorlage")
+	_mode.select_node(point)
+	var before := point.transform
+	var steps := _mode.history.undo_count()
+	_mode._unhandled_input(_key(KEY_PLUS))
+	check(point.transform.is_equal_approx(before), "Punkt bleibt unverändert")
+	check_equal(_mode.history.undo_count(), steps, "kein Schritt")
+	check(_mode.info_text().contains(BuildMode.NOT_SCALABLE), "Hinweis „nur Buildings und Props“")
+	check(not _mode.info_text().contains("Größe 1"), "keine Größe im Infofeld")
+	# Ohne Auswahl: nichts.
+	_mode.select_node(null)
+	check(not _mode.scale_selected(1), "ohne Auswahl nichts")
+	_teardown()
+
+
+func test_mausrad_bleibt_kamera() -> void:
+	_setup("mausrad")
+	var big := _node("Buildings/BigTree")
+	_mode.select_node(big)
+	var camera := _mode.get_camera()
+	var speed := camera.speed
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	_mode._unhandled_input(wheel)
+	check(camera.speed > speed, "Mausrad ändert das Kameratempo")
+	check_near(BuildSelection.scale_of(big.transform.basis), 1.0, EPS, "Mausrad skaliert nicht")
+	_teardown()
+
+
+func test_ungleichmaessig_vereinheitlichen() -> void:
+	_setup("ungleich")
+	var big := _node("Buildings/BigTree")
+	big.transform.basis = Basis.from_scale(Vector3(2, 1, 1))
+	_mode.select_node(big)
+	check(_mode.info_text().contains("Größe –"), "ungleichmäßig: „–“ im Infofeld")
+	check_equal(BuildSelection.value_texts(big)["scale"], "–", "Zahlenfeld-Text „–“")
+	# Verschieben lässt die Skalierung unangetastet.
+	_mode.nudge_selected(Vector2(1, 0))
+	check(big.transform.basis.get_scale().is_equal_approx(Vector3(2, 1, 1)), "Verschieben: bleibt ungleichmäßig")
+	_mode.history.break_merge()
+	_mode.scale_selected(1)
+	check(BuildSelection.is_uniform_scale(big.transform.basis), "+ vereinheitlicht")
+	check_near(BuildSelection.scale_of(big.transform.basis), 4.0 / 3.0 + 0.1, 0.001, "auf Mittelwert + Schritt")
+	_teardown()

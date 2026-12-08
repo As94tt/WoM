@@ -468,14 +468,17 @@ static func needs_restart_hint(node: Node) -> bool:
 
 ## Zeilen fürs Infofeld, z. B.
 ## „Auswahl: Spawn2 · Wolfswiese · Placeholders/Spawn2“ und
-## „X −70,0 · Z −55,0 · Drehung 0°“ (lokale Gebietskoordinaten).
+## „X −70,0 · Z −55,0 · Drehung 0°“ (lokale Gebietskoordinaten), seit #136
+## bei skalierbaren Objekten mit „· Größe 1,00“ (ungleichmäßig: „–“).
 static func describe(node: Node3D) -> PackedStringArray:
 	var zone := zone_of(node)
-	var value := get_value(node)
+	var texts := value_texts(node)
+	var line := "X %s · Z %s · Drehung %s°" % [texts["x"], texts["z"], texts["yaw"]]
+	if can_scale(node):
+		line += " · Größe %s" % texts["scale"]
 	var lines: PackedStringArray = [
 		"Auswahl: %s · %s · %s" % [node.name, zone.get_display_name() if zone != null else "–", node_path_of(node)],
-		"X %s · Z %s · Drehung %s°" % [StatFormat.number(float(value["x"]), 2), StatFormat.number(float(value["z"]), 2),
-				roundi(rad_to_deg(float(value["yaw"])))],
+		line,
 	]
 	if node is EnemySpawnArea:
 		var area := node as EnemySpawnArea
@@ -483,6 +486,38 @@ static func describe(node: Node3D) -> PackedStringArray:
 	if needs_restart_hint(node):
 		lines.append(RESTART_HINT)
 	return lines
+
+
+## Werte als Text fürs Infofeld und das Zahlenfeld (#136): {"x", "z" (zwei
+## Nachkommastellen), "yaw" (ganze Grad), "scale" (zwei Nachkommastellen,
+## ungleichmäßig „–“)}, z. B. {"x": "−70,00", "yaw": "15", "scale": "1,00"}.
+static func value_texts(node: Node3D) -> Dictionary:
+	var value := get_value(node)
+	return {
+		"x": format_fixed(float(value["x"]), 2),
+		"z": format_fixed(float(value["z"]), 2),
+		"yaw": format_fixed(rad_to_deg(float(value["yaw"])), 0),
+		"scale": format_fixed(float(value["scale"]), 2) if is_uniform_scale(node.transform.basis) else "–",
+	}
+
+
+## Zahl mit genau decimals Nachkommastellen, Komma und „−“, z. B.
+## „−70,00“, „1,10“, „15“ (#136).
+static func format_fixed(amount: float, decimals: int) -> String:
+	var text := ("%." + str(maxi(decimals, 0)) + "f") % amount
+	if text.trim_prefix("-").replace("0", "").replace(".", "") == "":
+		text = text.trim_prefix("-")
+	return text.replace(".", ",").replace("-", StatFormat.MINUS)
+
+
+## Zahl aus einem Eingabefeld (#136): Komma oder Punkt, Minus als „-“ oder
+## „−“, Leerzeichen und ein angehängtes „°“ erlaubt. null, wenn es keine
+## Zahl ist.
+static func parse_number(text: String) -> Variant:
+	var clean := text.strip_edges().replace(StatFormat.MINUS, "-").replace(",", ".").trim_suffix("°").strip_edges()
+	if clean == "" or not clean.is_valid_float():
+		return null
+	return clean.to_float()
 
 
 static func _visual_box(node: Node) -> AABB:

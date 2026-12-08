@@ -120,6 +120,13 @@ const REDO_ACTION := &"build_redo"
 const SAVE_ACTION := &"build_save"
 const DELETE_ACTION := &"build_delete"
 const DUPLICATE_ACTION := &"build_duplicate"
+## Skalieren (#136): + / − (auch Ziffernblock).
+const SCALE_UP_ACTION := &"build_scale_up"
+const SCALE_DOWN_ACTION := &"build_scale_down"
+const NOT_SCALABLE := "Skalieren nur für Objekte unter Buildings und Props."
+const SCALE_LIMIT := "Größe nur von %s bis %s."
+const CLAMPED_TO_ZONE := "An der Gebietsgrenze geklemmt."
+const NOT_A_NUMBER := "Keine Zahl: „%s“."
 ## Sammelknoten für neue Objekte aus dem Katalog (#106).
 const PROPS := &"Props"
 const CATALOG_DATA: AssetCatalogData = preload("res://data/world/asset_katalog.tres")
@@ -489,6 +496,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_camera.block_actions_for(event)
 		get_viewport().set_input_as_handled()
 		return
+	# + / − (#136): Größe des ausgewählten Objekts, in allen Werkzeugen.
+	if event.is_action_pressed(SCALE_UP_ACTION, true) or event.is_action_pressed(SCALE_DOWN_ACTION, true):
+		scale_selected(1 if event.is_action_pressed(SCALE_UP_ACTION, true) else -1)
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed(DELETE_ACTION, false, true):
 		# Seit #146 darf das Werkzeug zuerst (Wegpunkt löschen).
 		if _active_tool == null or not _active_tool.handle_delete():
@@ -536,8 +548,13 @@ func info_text() -> String:
 		if _active_tool is BuildRouteTool:
 			pass
 		elif BuildSelection.can_duplicate(_selected):
-			lines.append("%s löscht · %s kopiert" % [InputLabels.shortcut_for_action(DELETE_ACTION),
-					InputLabels.shortcut_for_action(DUPLICATE_ACTION)])
+			var keys := "%s löscht · %s kopiert" % [InputLabels.shortcut_for_action(DELETE_ACTION),
+					InputLabels.shortcut_for_action(DUPLICATE_ACTION)]
+			# Skalieren (#136).
+			if BuildSelection.can_scale(_selected):
+				keys += " · %s/%s Größe" % [InputLabels.shortcut_for_action(SCALE_UP_ACTION),
+						InputLabels.shortcut_for_action(SCALE_DOWN_ACTION)]
+			lines.append(keys)
 		elif BuildSelection.can_delete(_selected):
 			lines.append("%s löscht · %s" % [InputLabels.shortcut_for_action(DELETE_ACTION), NO_COPY_FIXED_POINTS])
 	if _notice != "" and Time.get_ticks_msec() < _notice_until_msec:
@@ -675,7 +692,10 @@ func commit_value(node: Node3D, before: Dictionary, after: Dictionary, merge := 
 	var zone_path := BuildSelection.zone_path_of(node)
 	var node_path := BuildSelection.node_path_of(node)
 	changes.note_base(zone_path, node_path, before)
-	history.add_step("%s bewegen" % node.name, apply_transform_value.bind(zone_path, node_path, after),
+	# Nur die Größe geändert (#136): „… skalieren“.
+	var moved := not BuildChanges.values_equal(before, BuildChanges.make_value(after["x"], after["z"], after["yaw"]))
+	history.add_step(("%s bewegen" if moved else "%s skalieren") % node.name,
+			apply_transform_value.bind(zone_path, node_path, after),
 			apply_transform_value.bind(zone_path, node_path, before),
 			"%s|%s" % [zone_path, node_path] if merge else "")
 
@@ -709,6 +729,37 @@ func rotate_selected(steps: int) -> bool:
 	after["yaw"] = wrapf(float(before["yaw"]) - steps * deg_to_rad(settings.rotate_step_deg), -PI, PI)
 	commit_value(node, before, after, true)
 	return true
+
+
+## Ausgewähltes Objekt um steps Schritte (settings.scale_step) größer
+## (positiv) bzw. kleiner machen (#136), gleichmäßig, auf scale_min …
+## scale_max begrenzt. Eine ungleichmäßige Skalierung wird dabei auf ihren
+## Mittelwert ± Schritt vereinheitlicht. Tastenfolgen auf dasselbe Objekt
+## werden ein Schritt im Verlauf (wie Pfeiltasten und R). false (mit
+## Hinweis) bei Objekten, die nicht skaliert werden dürfen, und an der Grenze.
+func scale_selected(steps: int) -> bool:
+	var node := get_selected()
+	if node == null or steps == 0:
+		return false
+	if not BuildSelection.can_scale(node):
+		show_notice(NOT_SCALABLE)
+		return false
+	var before := BuildSelection.get_value(node)
+	var current := float(before["scale"])
+	var target := clamp_scale(snappedf(current + steps * settings.scale_step, 0.0001))
+	if absf(target - current) <= BuildChanges.EPSILON:
+		show_notice(scale_limit_text())
+		return false
+	var after := before.duplicate()
+	after["scale"] = target
+	commit_value(node, before, after, true)
+	return true
+
+
+## „Größe nur von 0,25 bis 4,00.“
+func scale_limit_text() -> String:
+	return SCALE_LIMIT % [BuildSelection.format_fixed(settings.scale_min, 2),
+			BuildSelection.format_fixed(settings.scale_max, 2)]
 
 
 ## Blickrichtung der aktiven Kamera, auf die nächste Weltachse gerastet
