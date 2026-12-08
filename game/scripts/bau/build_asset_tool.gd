@@ -14,6 +14,11 @@ extends BuildTool
 ## - Wie der übrige Bau-Modus nur allein im Editor-Start; es wird nichts
 ##   übertragen.
 ## - Esc hebt zuerst die Wahl in der Liste auf, dann endet der Bau-Modus.
+##
+## Seit #163 (W7b-1) zeigt die Ansicht „Vorhandene“ alle Katalog-Assets mit
+## „Wo benutzt?“ (BuildMode.get_asset_usage, beim Öffnen des Werkzeugs und
+## nach dem Speichern neu gelesen; ungespeicherte Exemplare aus
+## BuildMode.changes).
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_asset_manager.tscn")
 const CREATED := "Angelegt: %s"
@@ -30,11 +35,15 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if build_mode != null:
 		build_mode.catalog_reloaded.connect(_on_catalog_reloaded)
+		build_mode.saved.connect(_on_saved)
+		build_mode.changes.changed.connect(_on_changes_changed)
 
 
 func activate() -> void:
 	var panel := get_panel()
 	if panel != null:
+		# „Wo benutzt?“ beim Öffnen neu zählen (#163).
+		build_mode.rebuild_asset_usage()
 		panel.visible = true
 		panel.refresh()
 
@@ -52,6 +61,8 @@ func get_panel() -> BuildAssetPanel:
 		build_mode.get_canvas_layer().add_child(_panel)
 		_panel.set_hint(controls_text())
 		_panel.create_requested.connect(create)
+		_panel.usage_provider = build_mode.get_asset_usage
+		_panel.unsaved_provider = build_mode.changes.unsaved_scene_counts
 		_setup_panel()
 	return _panel
 
@@ -86,13 +97,30 @@ func create(form: Dictionary = {}) -> Dictionary:
 
 
 func handle_cancel() -> bool:
-	if _panel != null and _panel.get_chosen() != "":
+	if _panel == null:
+		return false
+	if _panel.get_view() == BuildAssetPanel.VIEW_LIST:
+		if _panel.get_chosen_asset() != "":
+			_panel.choose_asset("")
+			return true
+		return false
+	if _panel.get_chosen() != "":
 		_panel.choose("")
 		return true
 	return false
 
 
 func get_info_text() -> String:
+	if _panel != null and _panel.get_view() == BuildAssetPanel.VIEW_LIST:
+		var item := _panel.get_chosen_item()
+		if item.is_empty():
+			return "Asset aus der Liste wählen"
+		var usage := build_mode.get_asset_usage()
+		var path := String(item["path"])
+		var zones := usage.zones_of(path).size()
+		var used := "%d× in %d %s" % [usage.total(path), zones, "Gebiet" if zones == 1 else "Gebieten"] \
+				if zones > 0 else BuildAssetPanel.USED_NOWHERE
+		return "%s: %s · %s" % [BuildAssetPanel.asset_kind_text(item), item["name"], used]
 	if _panel == null or _panel.get_chosen() == "":
 		return "Modell aus %s wählen" % BuildSaver.display_path(build_mode.catalog_data.inbox_dir if build_mode != null else "")
 	return "Modell: %s · %s" % [_panel.get_chosen().get_file(), _panel.get_file_text()]
@@ -111,3 +139,16 @@ func _setup_panel() -> void:
 
 func _on_catalog_reloaded() -> void:
 	_setup_panel()
+
+
+## Nach dem Speichern zählt „Wo benutzt?“ den neuen Stand (#163).
+func _on_saved(_report: Dictionary) -> void:
+	if _panel != null and _panel.visible:
+		_panel.refresh_assets()
+
+
+## Rückgängig/Wiederholen bei offenem Asset-Manager: ungespeicherte
+## Exemplare und Sperrgrund nachführen (#163).
+func _on_changes_changed() -> void:
+	if _panel != null and _panel.visible:
+		_panel.update_detail()

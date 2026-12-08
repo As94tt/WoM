@@ -13,6 +13,8 @@ const REAL_ZONES := "res://scenes/world/zones"
 const ZAUN := "res://assets/welt/zaeune/zaun.tscn"
 const HOUSE := "res://scenes/world/props/house.tscn"
 const POST := "res://scenes/world/props/placeholder_post.tscn"
+const DUMMY := "res://assets/models/training_dummy/training_dummy.glb"
+const REAL_ROOT := "res://assets/welt"
 
 var _zone_hashes: Dictionary = {}
 
@@ -68,8 +70,8 @@ static func with_instances(text: String, scene: String, count: int, id := "99_ex
 
 
 ## Kopien aller Gebiets-Szenen unter DIR/sub, Zäune in Dorf (3) und
-## Wolfswiese (2).
-func _zones(sub: String) -> String:
+## Wolfswiese (2); extra: Dateiname → [Szene, Anzahl] weitere Exemplare.
+func _zones(sub: String, extra := {}) -> String:
 	var dir := DIR.path_join(sub)
 	_remove_dir(dir)
 	for f in DirAccess.get_files_at(REAL_ZONES):
@@ -78,8 +80,16 @@ func _zones(sub: String) -> String:
 			text = with_instances(text, ZAUN, 3)
 		elif f == "wolfswiese.tscn":
 			text = with_instances(text, ZAUN, 2)
+		elif extra.has(f):
+			text = with_instances(text, extra[f][0], extra[f][1], "98_extra")
 		_write(dir.path_join(f), text)
 	return dir
+
+
+## Wrapper-Szene wie aus dem Asset-Manager (Modell: training_dummy.glb).
+static func wrapper_text(node_name: String, display_name: String, ground_snap := true) -> String:
+	var box := AssetWrapper.collision_box(AABB(Vector3(-0.5, 0, -0.5), Vector3.ONE))
+	return AssetWrapper.scene_text(DUMMY, "", node_name, AssetWrapper.COLLISION_BOX, box, ground_snap, 0.5, display_name)
 
 
 func test_zaehlen_im_text() -> void:
@@ -173,3 +183,144 @@ func test_verweise_in_anderen_dateien() -> void:
 	var without := AssetUsage.find_references(target, PackedStringArray([dir, dir]),
 			PackedStringArray([dir.path_join("daten/katalog.tres")]))
 	check_equal(without, PackedStringArray([dir.path_join("welt/zaeune/gruppe.tscn")]), "ausgenommene Datei, doppelte Wurzel")
+
+
+func test_wrapper_erkennen() -> void:
+	var dir := DIR.path_join("erkennen")
+	_remove_dir(dir)
+	var ok := dir.path_join("puppe.tscn")
+	_write(ok, wrapper_text("Puppe", "Puppe"))
+	check(AssetWrapper.is_wrapper(ok), "Wrapper mit Boden-Andocken und Kiste")
+	check_equal(AssetWrapper.wrapper_model(ok), DUMMY, "Modell des Wrappers")
+	var plain := dir.path_join("schlicht.tscn")
+	_write(plain, AssetWrapper.scene_text(DUMMY, "", "Schlicht", AssetWrapper.COLLISION_NONE, AABB(), false, 0.0,
+			"Schlicht", "Neue Kategorie"))
+	check(AssetWrapper.is_wrapper(plain), "ohne Skript und Kollision, mit Kategoriename")
+	var unnamed := dir.path_join("ohne_name.tscn")
+	_write(unnamed, AssetWrapper.scene_text(DUMMY, "", "OhneName", AssetWrapper.COLLISION_NONE, AABB(), false))
+	check(not AssetWrapper.is_wrapper(unnamed), "ohne Metadatum anzeigename: Handszene")
+	var extra := dir.path_join("extra.tscn")
+	_write(extra, wrapper_text("Extra", "Extra") + "\n[node name=\"Licht\" type=\"OmniLight3D\" parent=\".\"]\n")
+	check(not AssetWrapper.is_wrapper(extra), "weiterer Knoten: Handszene")
+	var other_script := dir.path_join("skript.tscn")
+	_write(other_script, wrapper_text("Skript", "Skript").replace(AssetWrapper.GROUND_SNAP_SCRIPT,
+			"res://scripts/world/world_zone.gd"))
+	check(not AssetWrapper.is_wrapper(other_script), "anderes Skript an der Wurzel: Handszene")
+	check(not AssetWrapper.is_wrapper(ZAUN), "Zaun (CSG, von Hand): Handszene")
+	check(not AssetWrapper.is_wrapper(HOUSE), "Haus (Prop): Handszene")
+	check(not AssetWrapper.is_wrapper(dir.path_join("gibt_es_nicht.tscn")), "fehlende Datei")
+
+
+## Zielordner unter DIR/sub/welt: Kopie des Zauns (Handszene), zwei Wrapper
+## „Puppe“ (puppen/puppe.tscn) und „Holzkiste“ (puppen/holzkiste.tscn).
+func _root(sub: String) -> String:
+	var root := DIR.path_join(sub).path_join("welt")
+	_write(root.path_join("zaeune/zaun.tscn"), FileAccess.get_file_as_string(ZAUN))
+	_write(root.path_join("puppen/puppe.tscn"), wrapper_text("Puppe", "Puppe"))
+	_write(root.path_join("puppen/holzkiste.tscn"), wrapper_text("Holzkiste", "Holzkiste"))
+	return root
+
+
+## Bau-Modus mit umgeleitetem Katalog (Zielordner, Eingangsordner und
+## Gebiets-Szenen unter DIR/sub) und den Werkzeugen „Auswahl“, „Objekte“ und
+## „Assets“. Die Gebiets-Kopien enthalten den echten Zaun und die Puppe
+## (1× im Trainingsgelände).
+func _mode(sub: String) -> BuildMode:
+	_remove_dir(DIR.path_join(sub))
+	var root := _root(sub)
+	var mode := BuildMode.new()
+	mode.editor_check = func() -> bool: return true
+	mode.online_check = func() -> bool: return false
+	var data := AssetCatalogData.new()
+	data.root_dir = root
+	data.inbox_dir = DIR.path_join(sub).path_join("modelle")
+	data.zones_dir = _zones(sub + "/zonen", {"training.tscn": [root.path_join("puppen/puppe.tscn"), 1]})
+	data.preview_cache_dir = DIR.path_join("vorschau")
+	var entry := AssetCatalogEntry.new()
+	entry.scene = HOUSE
+	entry.category = &"gebaeude"
+	entry.display_name = "Haus"
+	data.entries = [entry]
+	mode.catalog_data = data
+	mode.saver.backup_dir = DIR.path_join(sub).path_join("sicherung")
+	tree.root.add_child(mode)
+	mode.register_tool(BuildSelectTool.new())
+	mode.register_tool(BuildPlaceTool.new())
+	mode.register_tool(BuildAssetTool.new())
+	mode.start()
+	return mode
+
+
+func test_werkzeug_liste_und_wo_benutzt() -> void:
+	var mode := _mode("liste")
+	var root := mode.catalog_data.root_dir
+	var zaun := root.path_join("zaeune/zaun.tscn")
+	var puppe := root.path_join("puppen/puppe.tscn")
+	var kiste := root.path_join("puppen/holzkiste.tscn")
+	# Der Zaun der Kopie heißt anders als in den Gebieten: für „Wo benutzt?“
+	# zählt der echte Pfad, die Kopie ist nirgends gesetzt.
+	mode.select_tool(&"assets")
+	var tool := mode.get_active_tool() as BuildAssetTool
+	var panel := tool.get_panel()
+	check_equal(panel.get_view(), BuildAssetPanel.VIEW_NEW, "Start in „Neues Asset“")
+	panel.get_view_button(BuildAssetPanel.VIEW_LIST).pressed.emit()
+	check_equal(panel.get_view(), BuildAssetPanel.VIEW_LIST, "Ansicht „Vorhandene“")
+	check(panel.get_hint_text() == BuildAssetPanel.LIST_HINT, "Bedienzeile der Liste")
+	var listed := panel.get_listed_assets()
+	check_equal(listed, PackedStringArray([HOUSE, kiste, puppe, zaun]), "alle Katalog-Assets nach Name")
+	var item := mode.get_catalog().find(puppe)
+	check(item.get("wrapper", false) and not item.get("entry", true), "Puppe: Wrapper")
+	check(not mode.get_catalog().find(zaun).get("wrapper", true), "Zaun: Handszene")
+	check(mode.get_catalog().find(HOUSE).get("entry", false), "Haus: Handeintrag")
+	check_equal(BuildAssetPanel.asset_info_text(item, 1), "Wrapper · 1× gesetzt", "zweite Zeile Wrapper")
+	check_equal(BuildAssetPanel.asset_info_text(mode.get_catalog().find(zaun), 0), "Handszene · nirgends gesetzt",
+			"zweite Zeile Handszene")
+	var button := panel.get_asset_button(HOUSE)
+	check(button.theme_type_variation == &"ListEntryButton" and button.focus_mode == Control.FOCUS_NONE,
+			"ListEntryButton ohne Fokus")
+	# Haus: 6× im Startdorf, Handeintrag.
+	button.button_pressed = true
+	check_equal(panel.get_chosen_asset(), HOUSE, "Haus gewählt")
+	check_equal(panel.get_usage_text(), "Startdorf: 6", "Wo benutzt: je Gebiet")
+	check_equal(panel.get_usage_sum_text(), "Zusammen 6 in 1 Gebiet (gespeicherter Stand).", "Summe")
+	check(panel.get_detail_kind_text().begins_with("Handszene · scenes/world/props/house.tscn · Katalog-Eintrag · von Hand gebaut"),
+			"Art: %s" % panel.get_detail_kind_text())
+	check_equal(tool.get_info_text(), "Handszene: Haus · 6× in 1 Gebiet", "Infofeld")
+	# Puppe: Wrapper, 1× im Trainingsgelände.
+	panel.choose_asset(puppe)
+	check_equal(panel.get_usage_text(), "Trainingsgelände: 1", "Puppe im Trainingsgelände")
+	check_equal(panel.get_detail_kind_text(), "Wrapper · %s · Modell %s" % [puppe, BuildSaver.display_path(DUMMY)],
+			"Art und Modell des Wrappers")
+	# Holzkiste: nirgends.
+	panel.choose_asset(kiste)
+	check_equal(panel.get_usage_text(), BuildAssetPanel.NOT_USED, "Holzkiste nirgends gesetzt")
+	check_equal(panel.get_usage_sum_text(), "", "keine Summe")
+	check_equal(tool.get_info_text(), "Wrapper: Holzkiste · nirgends gesetzt", "Infofeld ohne Verwendung")
+	# Ungespeichert gesetzt (wie das Werkzeug „Objekte“): +1 / −0.
+	var dorf := mode.catalog_data.zones_dir.path_join("dorf.tscn")
+	mode.changes.note_added(dorf, "Props/Holzkiste", {"scene": kiste, "parent": "Props", "name": "Holzkiste",
+			"transform": Transform3D.IDENTITY})
+	check_equal(panel.get_unsaved_usage_text(), "Ungespeichert: +1 / −0", "ungespeicherte Exemplare")
+	check_equal(panel.get_usage_text(), BuildAssetPanel.NOT_USED, "gezählt wird der gespeicherte Stand")
+	mode.changes.note_removed(dorf, "Props/Holzkiste", {"scene": kiste})
+	check_equal(panel.get_unsaved_usage_text(), "", "wieder weg")
+	# Zaun in den Gebieten (echter Pfad): 3 + 2.
+	check_equal(BuildAssetPanel.usage_lines(mode.get_asset_usage(), ZAUN), "Startdorf: 3\nWolfswiese: 2", "Zaun je Gebiet")
+	check_equal(BuildAssetPanel.usage_sum_text(mode.get_asset_usage(), ZAUN),
+			"Zusammen 5 in 2 Gebieten (gespeicherter Stand).", "Zaun: Summe")
+	# Neu zählen beim Öffnen des Werkzeugs: Holzkiste jetzt 2× in einer Kopie.
+	var training := mode.catalog_data.zones_dir.path_join("training.tscn")
+	_write(training, with_instances(FileAccess.get_file_as_string(training), kiste, 2, "97_kiste"))
+	check_equal(mode.get_asset_usage().total(kiste), 0, "Index zwischengespeichert")
+	mode.select_tool(&"auswahl")
+	mode.select_tool(&"assets")
+	check_equal(panel.get_view(), BuildAssetPanel.VIEW_LIST, "Ansicht bleibt")
+	check_equal(panel.get_chosen_asset(), kiste, "Wahl bleibt")
+	check_equal(panel.get_usage_text(), "Trainingsgelände: 2", "nach dem Öffnen neu gezählt")
+	check_equal(BuildAssetPanel.asset_info_text(mode.get_catalog().find(kiste), 2), "Wrapper · 2× gesetzt", "Liste")
+	# Esc hebt erst die Wahl auf.
+	check(tool.handle_cancel(), "Esc: Wahl aufheben")
+	check_equal(panel.get_chosen_asset(), "", "keine Wahl")
+	check(not tool.handle_cancel(), "zweites Esc: Bau-Modus endet")
+	mode.stop()
+	mode.free()

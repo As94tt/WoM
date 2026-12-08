@@ -360,6 +360,61 @@ static func create(form: Dictionary, root_dir: String, catalog: AssetCatalog = n
 	return {"ok": true, "path": path, "error": ""}
 
 
+# --- Wrapper erkennen und löschen (#163, W7b-1) -------------------------------------
+
+## Ist die Szene ein Wrapper aus dem Asset-Manager? Erkannt an der Struktur
+## (Antwort 1 in #163): Wurzel Node3D (ohne Skript oder mit ground_snap.gd)
+## mit Metadatum META_DISPLAY_NAME (optional META_CATEGORY_NAME), Kind
+## MODEL_NODE als Instanz einer .glb und optional COLLISION_NODE
+## (StaticBody3D) mit SHAPE_NODE (CollisionShape3D), sonst nichts. Alles
+## andere ist eine Handszene (von Hand gebaut).
+static func is_wrapper(scene_path: String) -> bool:
+	return wrapper_model(scene_path) != ""
+
+
+## .glb eines Wrappers oder "" (keine Wrapper-Szene).
+static func wrapper_model(scene_path: String) -> String:
+	if not scene_path.ends_with(".tscn") or not ResourceLoader.exists(scene_path, "PackedScene"):
+		return ""
+	var scene := ResourceLoader.load(scene_path, "PackedScene") as PackedScene
+	if scene == null:
+		return ""
+	var state := scene.get_state()
+	if state.get_node_count() < 2 or state.get_node_type(0) != "Node3D" or state.get_node_instance(0) != null:
+		return ""
+	var has_name := false
+	for i in state.get_node_property_count(0):
+		var property := state.get_node_property_name(0, i)
+		var value: Variant = state.get_node_property_value(0, i)
+		if property == "metadata/" + META_DISPLAY_NAME:
+			has_name = String(value) != ""
+		elif property == "script":
+			if not (value is Script and (value as Script).resource_path == GROUND_SNAP_SCRIPT):
+				return ""
+		elif property != "metadata/" + META_CATEGORY_NAME:
+			return ""
+	if not has_name:
+		return ""
+	var model := ""
+	var has_body := false
+	var has_shape := false
+	for i in range(1, state.get_node_count()):
+		var path := String(state.get_node_path(i)).trim_prefix("./")
+		var instance := state.get_node_instance(i)
+		if path == MODEL_NODE and instance != null and instance.resource_path.get_extension().to_lower() == "glb":
+			model = instance.resource_path
+		elif path == COLLISION_NODE and instance == null and state.get_node_type(i) == "StaticBody3D":
+			has_body = true
+		elif path == COLLISION_NODE + "/" + SHAPE_NODE and instance == null \
+				and state.get_node_type(i) == "CollisionShape3D":
+			has_shape = true
+		else:
+			return ""
+	if has_shape and not has_body:
+		return ""
+	return model
+
+
 ## uid der .glb im laufenden Spiel bekannt machen (ein im Spiel neu
 ## importiertes Modell kennt die UID-Tabelle des Prozesses noch nicht).
 static func _register_uid(uid: String, path: String) -> void:

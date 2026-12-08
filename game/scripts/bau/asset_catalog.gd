@@ -12,7 +12,9 @@ extends RefCounted
 ## Ein Eintrag ist ein Dictionary {"path": Szenenpfad, "category": Ordner,
 ## "name": Anzeigename, "node_name": Knotenname beim Setzen (Dateiname in
 ## PascalCase), "collision": Kollision auf der Ebene „Welt“ (sonst Hinweis
-## „ohne Kollision“)}.
+## „ohne Kollision“), seit #163 "entry": Handeintrag aus entries, "wrapper":
+## Wrapper-Szene aus dem Asset-Manager (AssetWrapper.is_wrapper; sonst
+## Handszene)}.
 ##
 ## Seit #162 tragen Wrapper-Szenen aus dem Asset-Manager ihren Anzeigenamen
 ## (und bei einer neuen Kategorie deren Namen) als Metadaten an der Wurzel
@@ -148,18 +150,18 @@ func _scan() -> void:
 			for path in _scenes_in(data.root_dir.path_join(dir)):
 				if not seen.has(path):
 					seen[path] = true
-					_items.append(_make_item(path, StringName(dir), ""))
+					_items.append(_make_item(path, StringName(dir), "", false))
 	for entry in data.entries:
 		if entry == null or entry.scene == "" or seen.has(entry.scene) or not ResourceLoader.exists(entry.scene):
 			continue
 		seen[entry.scene] = true
-		_items.append(_make_item(entry.scene, entry.category, entry.display_name))
+		_items.append(_make_item(entry.scene, entry.category, entry.display_name, true))
 	_items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return String(a["name"]).naturalnocasecmp_to(String(b["name"])) < 0)
 	_build_categories()
 
 
-func _make_item(path: String, category: StringName, display_name: String) -> Dictionary:
+func _make_item(path: String, category: StringName, display_name: String, from_entry: bool) -> Dictionary:
 	if display_name == "":
 		display_name = scene_root_meta(path, AssetWrapper.META_DISPLAY_NAME)
 	var label := scene_root_meta(path, AssetWrapper.META_CATEGORY_NAME)
@@ -167,7 +169,8 @@ func _make_item(path: String, category: StringName, display_name: String) -> Dic
 		_category_labels[category] = label
 	return {"path": path, "category": category,
 			"name": display_name if display_name != "" else display_name_for(path),
-			"node_name": node_name_for(path), "collision": scene_has_world_collision(path)}
+			"node_name": node_name_for(path), "collision": scene_has_world_collision(path),
+			"entry": from_entry, "wrapper": not from_entry and AssetWrapper.is_wrapper(path)}
 
 
 ## Alle Szenen unter dir (rekursiv), sortiert. In exportierten Spielen heißen

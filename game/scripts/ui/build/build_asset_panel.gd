@@ -5,24 +5,61 @@ extends PanelContainer
 ## gewählt ist. Werkzeug, kein Teil des Spiel-Interfaces (UI-Styleguide,
 ## „Bau-Modus: Asset-Manager“).
 ##
-## Aufbau (ButtonList): Titel „Assets“, Zeile mit dem Eingangsordner, Liste
-## der noch nicht eingebundenen .glb als ListEntryButtons (Dateiname, zweite
-## Zeile Pfad bzw. „Noch nicht importiert – …“; nicht importierte sind
-## deaktiviert), darunter das Formular: Name (LineEdit), Kategorie
-## (OptionButton mit den vorhandenen Ordnern und „Neue Kategorie …“, dann ein
-## LineEdit für den Namen), Kollision („Kiste“ / „keine“ als ChoiceButtons),
-## Schalter „Auf den Boden setzen“, die Zieldatei, der Grund, warum
-## „Anlegen“ gesperrt ist (ErrorText), und der Button „Anlegen“.
+## Aufbau (ButtonList): Titel „Assets“, darunter (seit #163) zwei
+## ChoiceButtons „Neues Asset“ / „Vorhandene“, die zwischen zwei Ansichten
+## umschalten:
+##
+## „Neues Asset“ (#162): Zeile mit dem Eingangsordner, Liste der noch nicht
+## eingebundenen .glb als ListEntryButtons (Dateiname, zweite Zeile Pfad bzw.
+## „Noch nicht importiert – …“; nicht importierte sind deaktiviert), darunter
+## das Formular: Name (LineEdit), Kategorie (OptionButton mit den vorhandenen
+## Ordnern und „Neue Kategorie …“, dann ein LineEdit für den Namen),
+## Kollision („Kiste“ / „keine“ als ChoiceButtons), Schalter „Auf den Boden
+## setzen“, die Zieldatei, der Grund, warum „Anlegen“ gesperrt ist
+## (ErrorText), und der Button „Anlegen“.
+##
+## „Vorhandene“ (#163, W7b-1): alle Katalog-Assets (Wrapper, Handszenen und
+## Handeinträge) als ListEntryButtons mit Name und zweiter Zeile „Wrapper ·
+## 5× gesetzt“ bzw. „Handszene · nirgends gesetzt“. Darunter für das gewählte
+## Asset Name, Art und Datei, „Wo benutzt?“ (Anzahl je Gebiet aus dem Index
+## AssetUsage, Summe, ungespeicherte Exemplare aus BuildChanges), der Grund,
+## warum „Löschen“ gesperrt ist, und der Button „Löschen“.
+##
 ## Kommt das Spielfenster wieder in den Vordergrund (z. B. nachdem der
 ## Editor ein Modell eingelesen hat), wird die Liste neu eingelesen.
 
 ## „Anlegen“ gedrückt (Formular wie AssetWrapper.validate).
 signal create_requested(form: Dictionary)
+## „Löschen“ gedrückt (#163); das Werkzeug fragt nach und löscht.
+signal delete_requested(scene_path: String)
 
 const NEW_CATEGORY := "Neue Kategorie …"
 const EMPTY_TEXT := "Keine neuen Modelle in %s."
 const INBOX_TEXT := "Neue Modelle aus %s"
 const FILE_TEXT := "Datei: %s"
+## Ansichten (#163).
+const VIEW_NEW := &"neu"
+const VIEW_LIST := &"liste"
+const KIND_WRAPPER := "Wrapper"
+const KIND_HAND := "Handszene"
+const ENTRY_TEXT := "Katalog-Eintrag"
+const HAND_HINT := "von Hand gebaut – Form nur im Godot-Editor änderbar"
+const MODEL_TEXT := "Modell %s"
+const NOT_USED := "Nirgends gesetzt."
+const USED_NOWHERE := "nirgends gesetzt"
+const USED_TIMES := "%d× gesetzt"
+const ZONE_LINE := "%s: %d"
+const SUM_TEXT := "Zusammen %d in %d %s (gespeicherter Stand)."
+const UNSAVED_TEXT := "Ungespeichert: +%d / −%d"
+const COUNT_TEXT := "%d Assets (Wrapper und Handszenen)"
+const LIST_HINT := "Gezählt wird der gespeicherte Stand aller Gebiets-Szenen · Löschen nur für ungenutzte Wrapper, die .glb bleibt"
+
+## Index „Wo benutzt?“ (→ AssetUsage), vom Werkzeug gesetzt.
+var usage_provider: Callable = Callable()
+## Ungespeicherte Exemplare (scene_path → wie BuildChanges.unsaved_scene_counts).
+var unsaved_provider: Callable = Callable()
+## Grund, warum „Löschen“ gesperrt ist (scene_path → Text oder "").
+var delete_checker: Callable = Callable()
 
 var _inbox_dir := ""
 var _root_dir := ""
@@ -35,13 +72,27 @@ var _model_group := ButtonGroup.new()
 var _collision_group := ButtonGroup.new()
 ## .glb-Pfad → Button
 var _model_buttons: Dictionary = {}
+## Ansicht „Vorhandene“ (#163).
+var _view: StringName = VIEW_NEW
+var _view_group := ButtonGroup.new()
+var _asset_group := ButtonGroup.new()
+## Szenenpfad → Button
+var _asset_buttons: Dictionary = {}
+var _assets: Array[Dictionary] = []
+var _chosen_asset := ""
+var _new_hint := ""
 
 
 func _ready() -> void:
 	add_to_group(&"blocks_game_input")
 	_model_group.allow_unpress = true
+	_asset_group.allow_unpress = true
 	%BoxButton.button_group = _collision_group
 	%NoneButton.button_group = _collision_group
+	%NewViewButton.button_group = _view_group
+	%ListViewButton.button_group = _view_group
+	%NewViewButton.pressed.connect(func() -> void: set_view(VIEW_NEW))
+	%ListViewButton.pressed.connect(func() -> void: set_view(VIEW_LIST))
 	%BoxButton.toggled.connect(func(_on: bool) -> void: update_state())
 	%NoneButton.toggled.connect(func(_on: bool) -> void: update_state())
 	%GroundCheck.toggled.connect(func(_on: bool) -> void: update_state())
@@ -51,6 +102,10 @@ func _ready() -> void:
 	%NewCategoryEdit.text_submitted.connect(func(_text: String) -> void: %NewCategoryEdit.release_focus())
 	%CategoryOption.item_selected.connect(func(_index: int) -> void: _on_category_selected())
 	%CreateButton.pressed.connect(func() -> void: create_requested.emit(get_form()))
+	%DeleteButton.pressed.connect(func() -> void:
+		if _chosen_asset != "":
+			delete_requested.emit(_chosen_asset))
+	_apply_view()
 
 
 func _notification(what: int) -> void:
@@ -66,12 +121,18 @@ func setup(inbox_dir: String, root_dir: String, catalog: AssetCatalog) -> void:
 	refresh()
 
 
+## Bedienzeile der Ansicht „Neues Asset“.
 func set_hint(text: String) -> void:
-	%HintLabel.text = text
+	_new_hint = text
+	_apply_view()
+
+
+func get_hint_text() -> String:
+	return %HintLabel.text
 
 
 ## Liste und Kategorien neu einlesen; Wahl und Eingaben bleiben, soweit es
-## sie noch gibt.
+## sie noch gibt. Seit #163 auch die Liste der vorhandenen Assets.
 func refresh() -> void:
 	_models = AssetWrapper.list_models(_inbox_dir, _root_dir) if _inbox_dir != "" else []
 	%InboxLabel.text = INBOX_TEXT % BuildSaver.display_path(_inbox_dir)
@@ -90,6 +151,7 @@ func refresh() -> void:
 	_build_categories()
 	_update_pressed()
 	update_state()
+	refresh_assets()
 
 
 ## Modell wählen (auch für Tests und die Tour); setzt den Namensvorschlag,
@@ -210,6 +272,216 @@ func update_state() -> void:
 	%CreateButton.disabled = error != ""
 
 
+# --- Ansicht „Vorhandene“ (#163) -----------------------------------------------------
+
+## Ansicht wählen: VIEW_NEW („Neues Asset“) oder VIEW_LIST („Vorhandene“).
+func set_view(view: StringName) -> void:
+	_view = VIEW_LIST if view == VIEW_LIST else VIEW_NEW
+	_apply_view()
+
+
+func get_view() -> StringName:
+	return _view
+
+
+func get_view_button(view: StringName) -> Button:
+	return %ListViewButton if view == VIEW_LIST else %NewViewButton
+
+
+## Liste der vorhandenen Assets neu aufbauen (Katalog und Index „Wo
+## benutzt?“); die Wahl bleibt, solange es das Asset noch gibt.
+func refresh_assets() -> void:
+	_assets.clear()
+	if _catalog != null:
+		_assets = _catalog.get_items()
+	var usage := get_usage()
+	for child in %Assets.get_children():
+		%Assets.remove_child(child)
+		child.queue_free()
+	_asset_buttons.clear()
+	for item in _assets:
+		var path := String(item["path"])
+		var button := _make_entry_button(String(item["name"]),
+				asset_info_text(item, usage.total(path) if usage != null else 0), BuildSaver.display_path(path),
+				_asset_group, 64)
+		button.set_meta(&"scene_path", path)
+		button.toggled.connect(_on_asset_toggled.bind(path))
+		%Assets.add_child(button)
+		_asset_buttons[path] = button
+	%AssetCountLabel.text = COUNT_TEXT % _assets.size()
+	if _chosen_asset != "" and not _asset_buttons.has(_chosen_asset):
+		_chosen_asset = ""
+	_update_assets_pressed()
+	update_detail()
+
+
+## Asset wählen (auch für Tests und die Tour); "" hebt die Wahl auf.
+func choose_asset(scene_path: String) -> void:
+	_chosen_asset = scene_path if _asset_buttons.has(scene_path) else ""
+	_update_assets_pressed()
+	update_detail()
+	if _chosen_asset != "":
+		(%AssetScroll as ScrollContainer).ensure_control_visible.call_deferred(_asset_buttons[_chosen_asset])
+
+
+func get_chosen_asset() -> String:
+	return _chosen_asset
+
+
+## Szenenpfade der Liste in Anzeigereihenfolge.
+func get_listed_assets() -> PackedStringArray:
+	var result := PackedStringArray()
+	for item in _assets:
+		result.append(item["path"])
+	return result
+
+
+func get_asset_button(scene_path: String) -> Button:
+	return _asset_buttons.get(scene_path)
+
+
+## Katalog-Eintrag des gewählten Assets oder {}.
+func get_chosen_item() -> Dictionary:
+	for item in _assets:
+		if item["path"] == _chosen_asset:
+			return item
+	return {}
+
+
+func get_usage() -> AssetUsage:
+	return usage_provider.call() as AssetUsage if usage_provider.is_valid() else null
+
+
+## Angaben zum gewählten Asset nachführen: Art, „Wo benutzt?“, ungespeicherte
+## Exemplare, Sperrgrund und „Löschen“.
+func update_detail() -> void:
+	var item := get_chosen_item()
+	%DetailBox.visible = not item.is_empty()
+	if item.is_empty():
+		%DeleteButton.disabled = true
+		return
+	var path := String(item["path"])
+	%DetailNameLabel.text = String(item["name"])
+	%DetailKindLabel.text = detail_kind_text(item, AssetWrapper.wrapper_model(path) if item.get("wrapper", false) else "")
+	var usage := get_usage()
+	%UsageLabel.text = usage_lines(usage, path)
+	%UsageSumLabel.text = usage_sum_text(usage, path)
+	%UsageSumLabel.visible = usage != null and usage.is_used(path)
+	var unsaved := unsaved_text(unsaved_provider.call(path) if unsaved_provider.is_valid() else {})
+	%UnsavedUsageLabel.text = unsaved
+	%UnsavedUsageLabel.visible = unsaved != ""
+	var error := String(delete_checker.call(path)) if delete_checker.is_valid() else ""
+	%DeleteErrorLabel.text = error
+	%DeleteErrorLabel.visible = error != ""
+	%DeleteButton.disabled = error != "" or not delete_checker.is_valid()
+
+
+func get_usage_text() -> String:
+	return %UsageLabel.text
+
+
+func get_usage_sum_text() -> String:
+	return %UsageSumLabel.text if %UsageSumLabel.visible else ""
+
+
+func get_unsaved_usage_text() -> String:
+	return %UnsavedUsageLabel.text if %UnsavedUsageLabel.visible else ""
+
+
+func get_detail_kind_text() -> String:
+	return %DetailKindLabel.text
+
+
+func get_delete_error_text() -> String:
+	return %DeleteErrorLabel.text if %DeleteErrorLabel.visible else ""
+
+
+func get_delete_button() -> Button:
+	return %DeleteButton
+
+
+## Art eines Katalog-Assets: „Wrapper“ oder „Handszene“.
+static func asset_kind_text(item: Dictionary) -> String:
+	return KIND_WRAPPER if item.get("wrapper", false) else KIND_HAND
+
+
+## Zweite Zeile eines Eintrags: „Wrapper · 5× gesetzt“, „Handszene ·
+## nirgends gesetzt“.
+static func asset_info_text(item: Dictionary, total: int) -> String:
+	return "%s · %s" % [asset_kind_text(item), USED_TIMES % total if total > 0 else USED_NOWHERE]
+
+
+## Art und Datei des gewählten Assets: „Wrapper · assets/welt/zaeune/zaun.tscn
+## · Modell assets/modelle/zaun.glb“ bzw. „Handszene · scenes/world/props/
+## house.tscn · Katalog-Eintrag · von Hand gebaut – …“.
+static func detail_kind_text(item: Dictionary, model: String) -> String:
+	var parts := PackedStringArray([asset_kind_text(item), BuildSaver.display_path(String(item["path"]))])
+	if item.get("wrapper", false):
+		if model != "":
+			parts.append(MODEL_TEXT % BuildSaver.display_path(model))
+	else:
+		if item.get("entry", false):
+			parts.append(ENTRY_TEXT)
+		parts.append(HAND_HINT)
+	return " · ".join(parts)
+
+
+## „Wo benutzt?“: eine Zeile je Gebiet („Startdorf: 3“) oder „Nirgends
+## gesetzt.“.
+static func usage_lines(usage: AssetUsage, scene_path: String) -> String:
+	if usage == null or not usage.is_used(scene_path):
+		return NOT_USED
+	var lines := PackedStringArray()
+	var zones := usage.zones_of(scene_path)
+	for zone_path: String in zones:
+		lines.append(ZONE_LINE % [usage.zone_name(zone_path), zones[zone_path]])
+	return "\n".join(lines)
+
+
+## „Zusammen 5 in 2 Gebieten (gespeicherter Stand).“ oder "".
+static func usage_sum_text(usage: AssetUsage, scene_path: String) -> String:
+	if usage == null or not usage.is_used(scene_path):
+		return ""
+	var zones := usage.zones_of(scene_path).size()
+	return SUM_TEXT % [usage.total(scene_path), zones, "Gebiet" if zones == 1 else "Gebieten"]
+
+
+## „Ungespeichert: +2 / −1“ aus BuildChanges.unsaved_scene_counts, "" ohne.
+static func unsaved_text(counts: Dictionary) -> String:
+	var added := 0
+	var removed := 0
+	for zone_path: String in counts:
+		added += int(counts[zone_path].get("added", 0))
+		removed += int(counts[zone_path].get("removed", 0))
+	if added == 0 and removed == 0:
+		return ""
+	return UNSAVED_TEXT % [added, removed]
+
+
+func _apply_view() -> void:
+	if not is_node_ready():
+		return
+	%NewBox.visible = _view == VIEW_NEW
+	%ListBox.visible = _view == VIEW_LIST
+	%NewViewButton.set_pressed_no_signal(_view == VIEW_NEW)
+	%ListViewButton.set_pressed_no_signal(_view == VIEW_LIST)
+	%HintLabel.text = LIST_HINT if _view == VIEW_LIST else _new_hint
+
+
+func _on_asset_toggled(on: bool, scene_path: String) -> void:
+	if on:
+		choose_asset(scene_path)
+	elif _chosen_asset == scene_path:
+		choose_asset("")
+
+
+func _update_assets_pressed() -> void:
+	for path: String in _asset_buttons:
+		(_asset_buttons[path] as Button).set_pressed_no_signal(path == _chosen_asset)
+
+
+# --- Hilfen ---------------------------------------------------------------------------
+
 func _build_categories() -> void:
 	var option: OptionButton = %CategoryOption
 	var previous := ""
@@ -239,15 +511,23 @@ func _on_category_selected() -> void:
 
 
 func _make_model_button(model: Dictionary) -> Button:
+	var button := _make_entry_button(String(model["file"]), model_info_text(model),
+			BuildSaver.display_path(model["path"]), _model_group, 64 if model["imported"] else 88)
+	button.disabled = not model["imported"]
+	button.set_meta(&"glb_path", model["path"])
+	button.toggled.connect(_on_model_toggled.bind(String(model["path"])))
+	return button
+
+
+## Umschaltbarer ListEntryButton mit Titel und Hinweiszeile (ohne Bild).
+func _make_entry_button(title_text: String, info_text: String, tooltip: String, group: ButtonGroup,
+		height: int) -> Button:
 	var button := Button.new()
 	button.theme_type_variation = &"ListEntryButton"
 	button.toggle_mode = true
-	button.button_group = _model_group
+	button.button_group = group
 	button.focus_mode = Control.FOCUS_NONE
-	button.disabled = not model["imported"]
-	button.tooltip_text = BuildSaver.display_path(model["path"])
-	button.set_meta(&"glb_path", model["path"])
-	button.toggled.connect(_on_model_toggled.bind(String(model["path"])))
+	button.tooltip_text = tooltip
 	var margin := MarginContainer.new()
 	margin.theme_type_variation = &"ListEntryMargin"
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -259,17 +539,17 @@ func _make_model_button(model: Dictionary) -> Button:
 	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(texts)
 	var title := Label.new()
-	title.text = model["file"]
+	title.text = title_text
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texts.add_child(title)
 	var info := Label.new()
 	info.theme_type_variation = &"SmallHintText"
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.text = model_info_text(model)
+	info.text = info_text
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texts.add_child(info)
-	# Höhe nach dem Inhalt (die Hinweiszeile bricht um).
-	button.custom_minimum_size = Vector2(0, 64 if model["imported"] else 88)
+	# Höhe nach dem Inhalt (die Hinweiszeile kann umbrechen).
+	button.custom_minimum_size = Vector2(0, height)
 	return button
 
 

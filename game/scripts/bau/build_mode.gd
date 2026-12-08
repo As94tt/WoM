@@ -111,6 +111,12 @@ extends Node
 ## (Signal catalog_reloaded), damit das neue Asset ohne Neustart im Werkzeug
 ## „Objekte“ erscheint. catalog_data ist der Datensatz des Katalogs (Tour:
 ## umgeleiteter Zielordner unter user://).
+##
+## Seit #163 (W7b-1) hält BuildMode den Index „Wo benutzt?“ des
+## Asset-Managers (get_asset_usage: AssetUsage über die Gebiets-Szenen unter
+## catalog_data.zones_dir, gelesen über saver.path_resolver). Er wird beim
+## ersten Aufruf aufgebaut, nach erfolgreichem Speichern verworfen und mit
+## rebuild_asset_usage neu gelesen (Öffnen des Werkzeugs „Assets“, Löschen).
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -252,6 +258,8 @@ var _save_report_until_msec := 0
 var _leave_dialog: MessageDialog = null
 var _leave_callback := Callable()
 var _catalog: AssetCatalog = null
+## Index „Wo benutzt?“ (#163); null = beim nächsten Aufruf neu lesen.
+var _asset_usage: AssetUsage = null
 var _thumbnails: AssetThumbnails = null
 var _notice := ""
 var _notice_until_msec := 0
@@ -1316,6 +1324,20 @@ func reload_catalog() -> AssetCatalog:
 	return _catalog
 
 
+## „Wo benutzt?“ (#163): Index über die Gebiets-Szenen (gespeicherter Stand,
+## beim ersten Aufruf gelesen).
+func get_asset_usage() -> AssetUsage:
+	if _asset_usage == null:
+		_asset_usage = AssetUsage.scan(catalog_data.zones_dir, saver.path_resolver)
+	return _asset_usage
+
+
+## Index „Wo benutzt?“ neu lesen (#163).
+func rebuild_asset_usage() -> AssetUsage:
+	_asset_usage = null
+	return get_asset_usage()
+
+
 ## Vorschaubilder des Katalogs (Zwischenspeicher unter user://).
 func get_thumbnails() -> AssetThumbnails:
 	return _thumbnails
@@ -2313,6 +2335,9 @@ func _save_all(report: Dictionary, lines: PackedStringArray) -> void:
 	for zone_path in zones:
 		changes.mark_saved(zone_path)
 	report["saved"] = tables.size() + zones_saved
+	# „Wo benutzt?“ (#163) zählt den gespeicherten Stand: neu lesen.
+	if zones_saved > 0:
+		_asset_usage = null
 	lines.append_array(saved_lines)
 	if not tables.is_empty() and table_saver.reload():
 		lines.append(TABLES_RELOADED)
