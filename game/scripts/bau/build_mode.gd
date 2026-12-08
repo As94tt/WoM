@@ -85,6 +85,14 @@ extends Node
 ## Stand der Route je Bereich. Ein Bereich mit genau einem Wegpunkt sperrt
 ## das Speichern (Prüfzeile ROUTE_INCOMPLETE_LINE). Die Route wirkt erst
 ## nach Speichern und Neustart.
+##
+## Seit #155 hat BuildMode ein Raster (Taste G, Aktion „build_grid_toggle“,
+## Standard aus, nur für diese Sitzung): Solange es an ist, rasten Ziehen im
+## Werkzeug „Auswahl“, die Pfeiltasten (nudge_selected: Sprung zum nächsten
+## Rasterpunkt in Pfeilrichtung) und das Setzen im Werkzeug „Objekte“ die
+## Welt-X/Z der Objektposition auf Vielfache von settings.grid_step. Nicht
+## gerastet werden Zahlenfeld, Kopier-Versatz und Radius-Griff. Das Infofeld
+## nennt „Raster 1 m“ in der Kamerazeile.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -106,6 +114,8 @@ signal row_applied(table: String, key: String)
 signal check_changed
 ## Verlaufsschritt hat die Wegpunkte eines Spawnbereichs gesetzt (#146).
 signal route_applied(zone_path: String, node_path: String)
+## Raster ein- oder ausgeschaltet (#155).
+signal grid_changed(on: bool)
 
 const TOGGLE_ACTION := &"toggle_build_mode"
 ## Esc beendet den Bau-Modus (das Spielmenü öffnet dort nicht).
@@ -123,6 +133,8 @@ const DUPLICATE_ACTION := &"build_duplicate"
 ## Skalieren (#136): + / − (auch Ziffernblock).
 const SCALE_UP_ACTION := &"build_scale_up"
 const SCALE_DOWN_ACTION := &"build_scale_down"
+## Raster ein/aus (#155), Taste G.
+const GRID_ACTION := &"build_grid_toggle"
 const NOT_SCALABLE := "Skalieren nur für Objekte unter Buildings und Props."
 const SCALE_LIMIT := "Größe nur von %s bis %s."
 const CLAMPED_TO_ZONE := "An der Gebietsgrenze geklemmt."
@@ -218,6 +230,8 @@ var _catalog: AssetCatalog = null
 var _thumbnails: AssetThumbnails = null
 var _notice := ""
 var _notice_until_msec := 0
+## Raster (#155): nur diese Sitzung, bleibt bei Werkzeugwechsel und Aus/Ein.
+var _grid := false
 
 
 ## Der Bau-Modus der aktuellen Szene oder null (Release-Build, keine Welt).
@@ -507,6 +521,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		scale_selected(1 if event.is_action_pressed(SCALE_UP_ACTION, true) else -1)
 		get_viewport().set_input_as_handled()
 		return
+	# G (#155): Raster ein/aus, in allen Werkzeugen.
+	if event.is_action_pressed(GRID_ACTION, false, true):
+		toggle_grid()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed(DELETE_ACTION, false, true):
 		# Seit #146 darf das Werkzeug zuerst (Wegpunkt löschen).
 		if _active_tool == null or not _active_tool.handle_delete():
@@ -558,6 +577,8 @@ func info_sections() -> Dictionary:
 	var lines: PackedStringArray = ["Kamera: %s / %s / %s · Blick %d° · Tempo %s m/s" % [
 			StatFormat.number(p.x, 1), StatFormat.number(p.y, 1), StatFormat.number(p.z, 1),
 			roundi(rad_to_deg(_camera.yaw)), StatFormat.number(_camera.speed, 1)]]
+	if _grid:
+		lines[0] = lines[0] + " · " + grid_text()
 	if _active_tool != null:
 		var tool_info := _active_tool.get_info_text()
 		lines.append("Werkzeug: %s%s" % [_active_tool.title, " · " + tool_info if tool_info != "" else ""])
@@ -779,15 +800,21 @@ func commit_value(node: Node3D, before: Dictionary, after: Dictionary, merge := 
 
 ## Ausgewähltes Objekt um einen Schritt verschieben; direction relativ zur
 ## Kamera (x rechts, y vorwärts), gerastet auf die nächste Weltachse. Ein
-## Schritt über die Gebietsgrenze hinaus wird ignoriert (false).
+## Schritt über die Gebietsgrenze hinaus wird ignoriert (false). Bei
+## eingeschaltetem Raster (#155) springt das Objekt in Pfeilrichtung zum
+## nächsten Rasterpunkt (strikt voraus); die andere Achse bleibt.
 func nudge_selected(direction: Vector2) -> bool:
 	var node := get_selected()
 	if node == null or direction == Vector2.ZERO:
 		return false
 	var forward := camera_forward_axis()
 	var right := Vector2(-forward.y, forward.x)
-	var delta := (right * direction.x + forward * direction.y) * settings.nudge_step
-	var target := Vector2(node.global_position.x, node.global_position.z) + delta
+	var axis := right * direction.x + forward * direction.y
+	var here := Vector2(node.global_position.x, node.global_position.z)
+	var target := here + axis * settings.nudge_step
+	if _grid:
+		target = Vector2(BuildSelection.grid_next(here.x, axis.x, settings.grid_step),
+				BuildSelection.grid_next(here.y, axis.y, settings.grid_step))
 	var zone := BuildSelection.zone_of(node)
 	if zone != null and not _rect_contains(zone.get_rect(), target):
 		return false
@@ -831,6 +858,42 @@ func scale_selected(steps: int) -> bool:
 	after["scale"] = target
 	commit_value(node, before, after, true)
 	return true
+
+
+# --- Raster (#155) ------------------------------------------------------------
+
+func is_grid_on() -> bool:
+	return _grid
+
+
+## Raster ein- oder ausschalten (nur diese Sitzung).
+func set_grid(on: bool) -> void:
+	if _grid == on:
+		return
+	_grid = on
+	grid_changed.emit(on)
+	if _active:
+		_update_info()
+
+
+func toggle_grid() -> void:
+	set_grid(not _grid)
+
+
+## „Raster 1 m“ (Teil der Kamerazeile im Infofeld, solange das Raster an ist).
+func grid_text() -> String:
+	return "Raster %s m" % grid_step_text()
+
+
+## Rasterschritt als Zahl, z. B. „1“ oder „0,5“.
+func grid_step_text() -> String:
+	var step := settings.grid_step
+	return StatFormat.number(step, 0 if is_equal_approx(step, roundf(step)) else 1)
+
+
+## Welt-XZ auf das Raster, wenn es an ist (sonst unverändert).
+func grid_snap(world_xz: Vector2) -> Vector2:
+	return BuildSelection.snap_to_grid(world_xz, settings.grid_step) if _grid else world_xz
 
 
 ## „Größe nur von 0,25 bis 4,00.“

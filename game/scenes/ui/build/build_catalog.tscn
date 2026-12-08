@@ -35,6 +35,25 @@ layout_mode = 2
 theme_type_variation = &"ChoiceGrid"
 columns = 3
 
+[node name="RandomRow" type="VBoxContainer" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ButtonList"
+
+[node name="RandomYawCheck" type="CheckButton" parent="Rows/RandomRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "Zufällige Drehung"
+
+[node name="RandomScaleCheck" type="CheckButton" parent="Rows/RandomRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "Zufällige Größe"
+
 [node name="Scroll" type="ScrollContainer" parent="Rows"]
 unique_name_in_owner = true
 layout_mode = 2

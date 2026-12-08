@@ -34,3 +34,6 @@ spawn_preview_radius = 0.4
 scale_step = 0.1
 scale_min = 0.25
 scale_max = 4.0
+grid_step = 1.0
+random_scale_min = 0.8
+random_scale_max = 1.25

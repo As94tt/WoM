@@ -68,3 +68,11 @@ extends Resource
 @export var scale_step: float = 0.1
 @export var scale_min: float = 0.25
 @export var scale_max: float = 4.0
+## Raster (#155): Schrittweite in Metern. Gerastet wird die Welt-X/Z der
+## Objektposition beim Ziehen, mit den Pfeiltasten und beim Setzen (Taste G).
+@export var grid_step: float = 1.0
+## Zufällige Größe beim Setzen (#155): kleinster und größter Faktor,
+## gleichverteilt, zusätzlich auf scale_min … scale_max begrenzt.
+## Graubox-Platzhalter, keine endgültige Festlegung.
+@export var random_scale_min: float = 0.8
+@export var random_scale_max: float = 1.25

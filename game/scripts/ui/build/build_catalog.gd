@@ -5,7 +5,9 @@ extends PanelContainer
 ## kein Teil des Spiel-Interfaces (UI-Styleguide, „Bau-Modus“).
 ##
 ## Aufbau (ButtonList): Titel „Katalog“, Suchfeld, Kategorien als
-## ChoiceButtons („Alle“ und je Kategorie mit Anzahl), darunter die
+## ChoiceButtons („Alle“ und je Kategorie mit Anzahl), seit #155 die Schalter
+## „Zufällige Drehung“ und „Zufällige Größe“ (CheckButtons untereinander,
+## ButtonList, Standard aus, ohne Fokus), darunter die
 ## Einträge als ListEntryButtons mit Vorschaubild (64 px), Name und einer
 ## Zeile „Kategorie“ bzw. „Kategorie · ohne Kollision“; ganz unten die
 ## Bedienung. Ein Klick wählt einen Eintrag (item_chosen), ein zweiter Klick
@@ -13,6 +15,9 @@ extends PanelContainer
 
 signal item_chosen(scene_path: String)
 signal item_cleared
+## Schalter „Zufällige Drehung“ bzw. „Zufällige Größe“ umgelegt (#155).
+signal random_yaw_toggled(on: bool)
+signal random_scale_toggled(on: bool)
 
 const THUMB_SIZE := 64
 const ALL := &""
@@ -33,6 +38,8 @@ func _ready() -> void:
 	_item_group.allow_unpress = true
 	%SearchEdit.text_changed.connect(func(_text: String) -> void: refresh())
 	%SearchEdit.text_submitted.connect(func(_text: String) -> void: %SearchEdit.release_focus())
+	%RandomYawCheck.toggled.connect(func(on: bool) -> void: random_yaw_toggled.emit(on))
+	%RandomScaleCheck.toggled.connect(func(on: bool) -> void: random_scale_toggled.emit(on))
 
 
 func setup(catalog: AssetCatalog, thumbnails: AssetThumbnails) -> void:
@@ -46,6 +53,20 @@ func setup(catalog: AssetCatalog, thumbnails: AssetThumbnails) -> void:
 
 func set_hint(text: String) -> void:
 	%HintLabel.text = text
+
+
+## Stand der Zufall-Schalter (#155) ohne Signal.
+func set_random(yaw_on: bool, scale_on: bool) -> void:
+	%RandomYawCheck.set_pressed_no_signal(yaw_on)
+	%RandomScaleCheck.set_pressed_no_signal(scale_on)
+
+
+func get_random_yaw_check() -> CheckButton:
+	return %RandomYawCheck
+
+
+func get_random_scale_check() -> CheckButton:
+	return %RandomScaleCheck
 
 
 ## Kategorie wählen (&"" = alle).
