@@ -26,14 +26,24 @@ extends RefCounted
 ##   (Spawner, Punkte, NPCs …) behalten ihre Größe, rücken aber mit (Hinweis).
 ##   Verletzte ein Objekt scale_min/scale_max oder verließe es sein Gebiet,
 ##   wird der ganze Schritt abgelehnt. merge_key „gruppe-groesse|…“.
+## - Gruppe kopieren (#159, Strg+D): was BuildSelection.can_duplicate erlaubt,
+##   ohne Spawner („Spawner einzeln kopieren“, eigene Zeile in
+##   spawngruppen.csv je Kopie). Die Gruppe wird starr um copy_offset nach
+##   Kamera-rechts versetzt, der Versatz an den Gebietsgrenzen begrenzt; ohne
+##   Platz keine Kopie. Ein Schritt („3 Objekte kopieren“); danach sind nur
+##   die Kopien gewählt (Anker = Kopie des Ankers), Rückgängig wählt wieder
+##   die Originale.
 ## Rein lokal, kein RPC (der Bau-Modus gibt es nur offline).
 
-const GROUP_SINGLE_ONLY := "Drehen, Größe und Kopieren nur bei einem Objekt."
 const LEAVES_ZONE := "Gruppe würde das Gebiet verlassen: nichts geändert."
 const KEEP_SIZE_ONE := "1 Objekt behält seine Größe."
 const KEEP_SIZE_MANY := "%d Objekte behalten ihre Größe."
 const NOT_DELETED := "%d von %d nicht gelöscht: %s."
 const SPAWNER_SINGLE := "Spawner einzeln löschen"
+const NOT_COPIED := "%d von %d nicht kopiert: %s."
+const SPAWNER_COPY_SINGLE := "Spawner einzeln kopieren"
+const NOTHING_COPYABLE := "Nichts kopiert: %s."
+const NO_ROOM := "Kein Platz im Gebiet: nichts kopiert."
 const ONLY_BUILDINGS_PROPS := "nur Objekte unter Buildings und Props"
 const NOTHING_DELETABLE := "Nichts gelöscht: %s."
 ## So viele Namen nennt die Auswahlzeile, danach „und 2 weitere“.
@@ -328,6 +338,72 @@ func delete() -> bool:
 	return true
 
 
+# --- Kopieren (#159) -----------------------------------------------------------------
+
+## Gewählte Objekte kopieren, soweit erlaubt (ohne Spawner); ein Schritt im
+## Verlauf, danach sind nur die Kopien gewählt. Rückgabe: Kopie des Ankers
+## (bzw. die letzte Kopie) oder null (mit Hinweis), wenn nichts kopiert wurde.
+func duplicate() -> Node3D:
+	var nodes := get_nodes()
+	var anchor := mode.get_selected()
+	var copyable: Array[Node3D] = []
+	var reasons := PackedStringArray()
+	for node in nodes:
+		var reason := ""
+		if BuildSelection.is_spawn_area(node):
+			reason = SPAWNER_COPY_SINGLE
+		elif not BuildSelection.can_duplicate(node):
+			reason = ONLY_BUILDINGS_PROPS
+		if reason != "":
+			if not reasons.has(reason):
+				reasons.append(reason)
+			continue
+		copyable.append(node)
+	if copyable.is_empty():
+		mode.show_notice(NOTHING_COPYABLE % "; ".join(reasons))
+		return null
+	var points: Array[Vector2] = []
+	var rects: Array[Rect2] = []
+	for node in copyable:
+		points.append(_xz(node))
+		rects.append(BuildSelection.zone_of(node).get_rect())
+	var delta := clamp_delta(points, rects, mode.copy_direction() * mode.settings.copy_offset)
+	if delta.length() <= BuildChanges.EPSILON:
+		mode.show_notice(NO_ROOM)
+		return null
+	# Kopien (Namen auch untereinander eindeutig) und die bisherige Auswahl.
+	var adds: Array[Dictionary] = []
+	var removes: Array[Dictionary] = []
+	var taken := {}
+	var copy_anchor := copyable.size() - 1
+	for i in copyable.size():
+		var node := copyable[i]
+		var zone_path := BuildSelection.zone_path_of(node)
+		var parent := String(node.get_parent().name)
+		var key := "%s|%s" % [zone_path, parent]
+		var names: PackedStringArray = taken.get(key, PackedStringArray())
+		var entry := mode.copy_entry(node, points[i] + delta, names)
+		names.append(String(entry["name"]))
+		taken[key] = names
+		adds.append({"zone_path": zone_path, "entry": entry})
+		removes.append({"zone_path": zone_path, "node_path": "%s/%s" % [parent, entry["name"]]})
+		if node == anchor:
+			copy_anchor = i
+	var originals: Array[Dictionary] = []
+	var original_anchor := -1
+	for node in nodes:
+		if node == anchor:
+			original_anchor = originals.size()
+		originals.append({"zone_path": BuildSelection.zone_path_of(node), "node_path": BuildSelection.node_path_of(node)})
+	mode.history.add_step(step_name(adds.size(), "kopieren", String(copyable[0].name)),
+			mode.apply_group_add.bind(adds, copy_anchor),
+			mode.apply_group_remove.bind(removes, originals, original_anchor))
+	if copyable.size() < nodes.size():
+		mode.show_notice(NOT_COPIED % [nodes.size() - copyable.size(), nodes.size(), "; ".join(reasons)])
+	var entry: Dictionary = adds[copy_anchor]["entry"]
+	return mode.find_zone_node(adds[copy_anchor]["zone_path"], "%s/%s" % [entry["parent"], entry["name"]])
+
+
 # --- Anzeige ------------------------------------------------------------------------
 
 ## Name eines Verlaufsschritts: „Zaun bewegen“ (ein Objekt) bzw.
@@ -347,13 +423,15 @@ static func names_text(names: PackedStringArray) -> String:
 ## Zeilen fürs Infofeld bei einer Gruppe: Auswahlzeile „Auswahl: 3 Objekte
 ## · Zaun, Zaun2, Baum · Wolfswiese“ (mehrere Gebiete: „Gebiete:
 ## Wolfswiese, Startdorf“), danach der Neustart-Hinweis (falls ein Objekt
-## ihn braucht) und die Tastenzeile (nur Gruppenbefehle).
+## ihn braucht) und die Tastenzeile (nur Gruppenbefehle, keys_text).
 func describe() -> PackedStringArray:
 	var nodes := get_nodes()
 	var names := PackedStringArray()
 	var zones := PackedStringArray()
 	var restart := false
 	var deletable := false
+	var copyable := false
+	var scalable := false
 	for node in nodes:
 		names.append(String(node.name))
 		var zone := BuildSelection.zone_of(node)
@@ -362,13 +440,30 @@ func describe() -> PackedStringArray:
 			zones.append(zone_name)
 		restart = restart or BuildSelection.needs_restart_hint(node)
 		deletable = deletable or (BuildSelection.can_delete(node) and not BuildSelection.is_spawn_area(node))
+		copyable = copyable or (BuildSelection.can_duplicate(node) and not BuildSelection.is_spawn_area(node))
+		scalable = scalable or BuildSelection.can_scale(node)
 	var where := zones[0] if zones.size() == 1 else "Gebiete: %s" % ", ".join(zones)
 	var lines: PackedStringArray = ["Auswahl: %d Objekte · %s · %s" % [nodes.size(), names_text(names), where]]
 	if restart:
 		lines.append(BuildSelection.RESTART_HINT)
-	if deletable:
-		lines.append("%s löscht" % InputLabels.shortcut_for_action(BuildMode.DELETE_ACTION))
+	lines.append(keys_text(deletable, copyable, scalable))
 	return lines
+
+
+## Tastenzeile einer Gruppe (#159): „R/Umschalt+R drehen um die Mitte ·
+## +/− Größe · Strg+D kopiert · Entf löscht“, nur was für die Auswahl gilt.
+static func keys_text(deletable: bool, copyable: bool, scalable: bool) -> String:
+	var keys: PackedStringArray = ["%s/%s drehen um die Mitte" % [
+			InputLabels.shortcut_for_action(BuildSelectTool.ACTION_ROTATE_RIGHT),
+			InputLabels.shortcut_for_action(BuildSelectTool.ACTION_ROTATE_LEFT)]]
+	if scalable:
+		keys.append("%s/%s Größe" % [InputLabels.shortcut_for_action(BuildMode.SCALE_UP_ACTION),
+				InputLabels.shortcut_for_action(BuildMode.SCALE_DOWN_ACTION)])
+	if copyable:
+		keys.append("%s kopiert" % InputLabels.shortcut_for_action(BuildMode.DUPLICATE_ACTION))
+	if deletable:
+		keys.append("%s löscht" % InputLabels.shortcut_for_action(BuildMode.DELETE_ACTION))
+	return " · ".join(keys)
 
 
 ## Auswählbare Knoten aus nodes, deren Weltposition auf dem Bildschirm im

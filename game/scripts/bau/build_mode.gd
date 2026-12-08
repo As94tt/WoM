@@ -1365,15 +1365,18 @@ func zone_at(world_xz: Vector2) -> WorldZone:
 
 ## Name für ein neues Objekt: Szenenname in PascalCase, bei Doppelten mit
 ## Zahl („Zaun“, „Zaun2“, …). Belegt sind die Kinder des Sammelknotens und
-## Namen, die noch gelöscht in der Datei stehen.
-func unique_name(zone: Node, parent: String, scene_path: String) -> String:
-	return unique_node_name(zone, parent, AssetCatalog.node_name_for(scene_path))
+## Namen, die noch gelöscht in der Datei stehen; seit #159 auch extra_taken
+## (Namen der übrigen Kopien einer Gruppe, die es noch nicht gibt).
+func unique_name(zone: Node, parent: String, scene_path: String,
+		extra_taken := PackedStringArray()) -> String:
+	return unique_node_name(zone, parent, AssetCatalog.node_name_for(scene_path), extra_taken)
 
 
 ## Freier Knotenname im Sammelknoten parent: base, sonst base2, base3 …
 ## (#139: auch für Spawner, z. B. „WolfJung“, „Woelfe2“).
-func unique_node_name(zone: Node, parent: String, base: String) -> String:
+func unique_node_name(zone: Node, parent: String, base: String, extra_taken := PackedStringArray()) -> String:
 	var taken := changes.removed_names(zone.scene_file_path, parent)
+	taken.append_array(extra_taken)
 	var holder := zone.get_node_or_null(NodePath(parent))
 	if holder != null:
 		for child in holder.get_children():
@@ -1436,79 +1439,90 @@ func delete_selected() -> bool:
 ## Ausgewähltes Objekt kopieren: gleiche Szene, Drehung und Skalierung,
 ## settings.copy_offset Meter nach Kamera-rechts (an der Gebietsgrenze
 ## geklemmt), Höhe = Gelände, im selben Sammelknoten. Die Kopie ist danach
-## ausgewählt.
+## ausgewählt. Seit #159 kopiert es eine Gruppe (BuildMultiSelection.duplicate;
+## Rückgabe: die Kopie des Ankers).
 func duplicate_selected() -> Node3D:
 	var node := get_selected()
 	if node == null:
 		return null
-	if _group_single_only():
-		return null
+	if is_multi_selected():
+		return _multi.duplicate()
 	if not BuildSelection.can_delete(node):
 		show_notice(NOT_DELETABLE)
 		return null
 	if not BuildSelection.can_duplicate(node):
 		show_notice(NO_COPY_FIXED_POINTS)
 		return null
-	var zone := BuildSelection.zone_of(node)
 	var xz := _copy_target(node)
-	var parent := String(node.get_parent().name)
-	var world := Vector3(xz.x, ground_height(xz.x, xz.y), xz.y)
 	if BuildSelection.is_spawn_area(node):
-		return _duplicate_spawner(node as EnemySpawnArea, world)
-	var entry := {"scene": node.scene_file_path, "parent": parent,
-			"name": unique_name(zone, parent, node.scene_file_path),
-			"transform": Transform3D(node.transform.basis, _to_parent_local(zone, parent, world))}
-	return _add_step("%s kopieren" % node.name, zone.scene_file_path, entry)
+		return _duplicate_spawner(node as EnemySpawnArea, Vector3(xz.x, ground_height(xz.x, xz.y), xz.y))
+	return _add_step("%s kopieren" % node.name, BuildSelection.zone_path_of(node), copy_entry(node, xz))
 
 
 ## Welt-XZ der Kopie: settings.copy_offset Meter nach Kamera-rechts, an der
 ## Gebietsgrenze geklemmt.
 func _copy_target(node: Node3D) -> Vector2:
 	var zone := BuildSelection.zone_of(node)
+	var target := Vector2(node.global_position.x, node.global_position.z) + copy_direction() * settings.copy_offset
+	return BuildSelection.clamp_to_rect(zone.get_rect(), target)
+
+
+## Kamera-rechts in Welt-XZ, Länge 1 (Richtung einer Kopie; ohne Kamera +X).
+func copy_direction() -> Vector2:
 	var camera := get_viewport().get_camera_3d()
-	var right := Vector3(camera.global_basis.x.x, 0.0, camera.global_basis.x.z) if camera != null else Vector3.RIGHT
-	right = right.normalized() if right.length() > 0.001 else Vector3.RIGHT
-	var target := node.global_position + right * settings.copy_offset
-	return BuildSelection.clamp_to_rect(zone.get_rect(), Vector2(target.x, target.z))
+	var right := Vector2(camera.global_basis.x.x, camera.global_basis.x.z) if camera != null else Vector2.RIGHT
+	return right.normalized() if right.length() > 0.001 else Vector2.RIGHT
 
 
-## Gruppe (#156; Drehen, Größe, Kopieren folgen in #159): Hinweis und true,
-## solange mehrere Objekte gewählt sind.
-func _group_single_only() -> bool:
-	if not is_multi_selected():
-		return false
-	show_notice(BuildMultiSelection.GROUP_SINGLE_ONLY)
-	return true
+## Neues Objekt aus einem vorhandenen (#159, Gruppe kopieren): gleiche Szene,
+## gleicher Sammelknoten, Drehung und Skalierung, an Welt-XZ world_xz (Höhe =
+## Gelände), Name frei auch gegenüber extra_taken. Eintrag für _apply_add.
+func copy_entry(node: Node3D, world_xz: Vector2, extra_taken := PackedStringArray()) -> Dictionary:
+	var zone := BuildSelection.zone_of(node)
+	var parent := String(node.get_parent().name)
+	var world := Vector3(world_xz.x, ground_height(world_xz.x, world_xz.y), world_xz.y)
+	return {"scene": node.scene_file_path, "parent": parent,
+			"name": unique_name(zone, parent, node.scene_file_path, extra_taken),
+			"transform": Transform3D(node.transform.basis, _to_parent_local(zone, parent, world))}
 
 
 ## Gruppenschritt „löschen“ (#156): removes = [{"zone_path", "node_path"}]
-## verschwinden, danach ist kept (gleiche Form, die nicht gelöschten) gewählt.
-func apply_group_remove(removes: Array[Dictionary], kept: Array[Dictionary]) -> void:
+## verschwinden, danach ist kept (gleiche Form, die nicht gelöschten) gewählt;
+## Anker kept[anchor_index] (seit #159, Rückgängig von Kopieren; -1 = letzter).
+func apply_group_remove(removes: Array[Dictionary], kept: Array[Dictionary], anchor_index := -1) -> void:
 	for entry in removes:
 		_apply_remove(entry["zone_path"], entry["node_path"])
 	var nodes: Array[Node3D] = []
-	for entry in kept:
-		var node := find_zone_node(entry["zone_path"], entry["node_path"])
+	var anchor: Node3D = null
+	for i in kept.size():
+		var node := find_zone_node(kept[i]["zone_path"], kept[i]["node_path"])
 		if node != null:
 			nodes.append(node)
+			if i == anchor_index:
+				anchor = node
 	if _active:
-		select_nodes(nodes)
+		select_nodes(nodes, anchor)
 	_update_info()
 
 
 ## Gruppenschritt „erscheint“ (#156, Rückgängig von Löschen): adds =
 ## [{"zone_path", "entry"}]; die wiederhergestellten Objekte sind danach
-## die Auswahl.
-func apply_group_add(adds: Array[Dictionary]) -> void:
+## die Auswahl, Anker adds[anchor_index] (seit #159, Gruppe kopieren; -1 =
+## letztes).
+func apply_group_add(adds: Array[Dictionary], anchor_index := -1) -> void:
 	var nodes: Array[Node3D] = []
-	for add in adds:
+	var anchor: Node3D = null
+	for i in adds.size():
+		var add := adds[i]
 		_apply_add(add["zone_path"], add["entry"])
 		var entry: Dictionary = add["entry"]
 		var node := find_zone_node(add["zone_path"], "%s/%s" % [entry["parent"], entry["name"]])
 		if node != null:
 			nodes.append(node)
+			if i == anchor_index:
+				anchor = node
 	if _active:
-		select_nodes(nodes)
+		select_nodes(nodes, anchor)
 	_update_info()
 
 
