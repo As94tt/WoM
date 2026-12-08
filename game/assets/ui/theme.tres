@@ -1320,6 +1320,17 @@ corner_radius_top_right = 6
 corner_radius_bottom_right = 6
 corner_radius_bottom_left = 6
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_build_selection_frame"]
+bg_color = Color(1, 1, 1, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_build_selection_frame_border"]
+draw_center = false
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 1)
+
 [resource]
 default_font_size = 16
 ButtonRow/base_type = &"HBoxContainer"
@@ -1869,3 +1880,7 @@ MouseCursor/icons/unavailable_48 = ExtResource("t_cursors_unavailable_48")
 MouseCursor/constants/hotspot_32 = 2
 MouseCursor/constants/hotspot_48 = 3
 MouseCursor/constants/large_from_height = 1440
+BuildSelectionFrame/base_type = &"Panel"
+BuildSelectionFrame/styles/panel = SubResource("StyleBoxFlat_build_selection_frame")
+BuildSelectionFrameBorder/base_type = &"Panel"
+BuildSelectionFrameBorder/styles/panel = SubResource("StyleBoxFlat_build_selection_frame_border")

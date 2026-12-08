@@ -12,8 +12,11 @@ extends Resource
 @export var rotate_step_deg: float = 15.0
 ## Ab dieser Mausbewegung (Pixel) ist ein Klick ein Ziehen.
 @export var drag_threshold_px: float = 4.0
-## Umriss um das ausgewählte Objekt.
+## Umriss um das ausgewählte Objekt; seit #156 auch Farbe des Aufziehrahmens
+## (Rand voll, Fläche mit selection_frame_alpha).
 @export var highlight_color: Color = Color(1, 1, 1, 1)
+## Deckkraft der Fläche des Aufziehrahmens (#156, 0 … 1). Graubox-Platzhalter.
+@export_range(0.0, 1.0) var selection_frame_alpha: float = 0.15
 ## Zusätzlicher Rand des Umrisses um die Hüllbox, in Metern.
 @export var highlight_margin: float = 0.15
 ## Markierung unsichtbarer Punkte (Teleport, Start, Wiedereinstieg, NPC).

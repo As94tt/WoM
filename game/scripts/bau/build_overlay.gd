@@ -20,6 +20,9 @@ extends Node3D
 ##   Wegpunkten (Label3D), bei nur einem Wegpunkt (noch keine Route) ein
 ##   kleiner Kreis um ihn, und im Werkzeug „Route“ der aktive Wegpunkt hell
 ##   (die übrigen Kreise der Route dann dunkel),
+## - seit #156 bei einer Mehrfachauswahl ein Umriss je gewähltem Objekt
+##   (set_group; die Kreise gewählter Spawnbereiche hell, aber kein
+##   Radius-Griff und keine Wegpunkt-Nummern),
 ## folgt den Knoten jedes Bild (auch nach Verschieben, Drehen, Rückgängig)
 ## und hängt nie an den Knoten der Gebiets-Szene selbst. Farben und Größen aus
 ## BuildEditSettings (Daten), keine UI-Farben.
@@ -34,6 +37,11 @@ var settings: BuildEditSettings = null
 var _selected: Node3D = null
 var _selected_box := AABB()
 var _highlight: MeshInstance3D = null
+## Mehrfachauswahl (#156): gewählte Knoten, ihre Hüllboxen (lokal) und je
+## ein Umriss (gleiche Linien und Farbe wie _highlight).
+var _group: Array[Node3D] = []
+var _group_boxes: Dictionary = {}
+var _group_highlights: Array[MeshInstance3D] = []
 var _placement: MeshInstance3D = null
 var _placement_material: StandardMaterial3D = null
 ## Markierung → Knoten
@@ -297,7 +305,7 @@ func _update_rings() -> void:
 			ring.visible = alive and area.is_visible_in_tree()
 			if not ring.visible:
 				continue
-			var bright := selected
+			var bright := selected or (alive and _group.has(area))
 			if selected and _active_route_point >= 0 and area.has_route():
 				bright = i == _active_route_point
 			ring.material_override = _ring_selected_material if bright else _ring_material
@@ -350,13 +358,46 @@ func get_placement_transform() -> Transform3D:
 	return _placement.global_transform if _placement != null else Transform3D.IDENTITY
 
 
-## Umriss um node zeigen (null = keiner).
+## Umriss um node zeigen (null = keiner); beendet eine Mehrfachauswahl.
 func set_selected(node: Node3D) -> void:
 	_selected = node
 	if node != null:
 		_selected_box = BuildSelection.local_visual_aabb(node)
+	_group.clear()
+	_group_boxes.clear()
 	_update_highlight()
 	_update_rings()
+
+
+## Mehrfachauswahl (#156): ein Umriss je Knoten, kein Radius-Griff, keine
+## Wegpunkt-Nummern.
+func set_group(nodes: Array[Node3D]) -> void:
+	_selected = null
+	_group = nodes.duplicate()
+	_group_boxes.clear()
+	for node in _group:
+		_group_boxes[node] = BuildSelection.local_visual_aabb(node)
+	while _group_highlights.size() < _group.size():
+		var instance := MeshInstance3D.new()
+		instance.name = "GroupHighlight%d" % (_group_highlights.size() + 1)
+		instance.mesh = _highlight.mesh
+		instance.layers = _dev_layer()
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		instance.material_override = _highlight.material_override
+		instance.visible = false
+		add_child(instance)
+		_group_highlights.append(instance)
+	_update_highlight()
+	_update_rings()
+
+
+## Anzahl sichtbarer Umrisse (Einzel- und Gruppenauswahl, #156).
+func get_highlight_count() -> int:
+	var count := 1 if _highlight != null and _highlight.visible else 0
+	for instance in _group_highlights:
+		if instance.visible:
+			count += 1
+	return count
 
 
 ## Markierungen für alle Knoten ohne sichtbares Mesh anlegen.
@@ -390,7 +431,7 @@ func get_marker_for(node: Node3D) -> Node3D:
 
 
 func is_highlight_visible() -> bool:
-	return _highlight != null and _highlight.visible
+	return get_highlight_count() > 0
 
 
 func _process(_delta: float) -> void:
@@ -402,6 +443,16 @@ func _process(_delta: float) -> void:
 func _update_highlight() -> void:
 	if _highlight == null:
 		return
+	# Mehrfachauswahl (#156): ein Umriss je Knoten.
+	for i in _group_highlights.size():
+		var item: Variant = _group[i] if i < _group.size() else null
+		var alive := is_instance_valid(item) and (item as Node3D).is_inside_tree()
+		_group_highlights[i].visible = alive
+		if alive:
+			var node := item as Node3D
+			if (_group_boxes.get(node, AABB()) as AABB).size == Vector3.ZERO:
+				_group_boxes[node] = BuildSelection.local_visual_aabb(node)
+			_place_outline(_group_highlights[i], node, _group_boxes[node])
 	if _selected == null or not is_instance_valid(_selected) or not _selected.is_inside_tree():
 		_highlight.visible = false
 		return
@@ -409,17 +460,22 @@ func _update_highlight() -> void:
 	# später: solange neu messen.
 	if _selected_box.size == Vector3.ZERO:
 		_selected_box = BuildSelection.local_visual_aabb(_selected)
-	var box := _selected_box
-	var frame := _selected.global_transform
+	_place_outline(_highlight, _selected, _selected_box)
+	_highlight.visible = true
+
+
+## Umriss instance um node legen (box = lokale Hüllbox, Größe null:
+## unsichtbarer Punkt, dann um seine Markierung).
+func _place_outline(instance: MeshInstance3D, node: Node3D, box: AABB) -> void:
+	var frame := node.global_transform
 	if box.size == Vector3.ZERO:
 		# Unsichtbarer Punkt: Umriss um seine Markierung (bei Spawnbereichen
 		# nicht um die ganze Kreisfläche, #107).
-		var marker_box := BuildSelection.marker_box(_selected, settings)
+		var marker_box := BuildSelection.marker_box(node, settings)
 		box = AABB(Vector3.ZERO - marker_box.size * 0.5, marker_box.size)
 		frame = Transform3D(Basis(Vector3.UP, BuildSelection.yaw_of(frame.basis)), marker_box.get_center())
 	var size := box.size + Vector3.ONE * settings.highlight_margin * 2.0
-	_highlight.global_transform = frame * Transform3D(Basis.from_scale(size), box.get_center())
-	_highlight.visible = true
+	instance.global_transform = frame * Transform3D(Basis.from_scale(size), box.get_center())
 
 
 func _update_markers() -> void:
