@@ -836,6 +836,10 @@ func _start_return() -> void:
 	_no_path_time = 0.0
 	_return_time = 0.0
 	_patrol_walking = false
+	# Keine Verfolgung mehr: Sonst bliebe er am Ende des Rückwegs stehen (beim
+	# Verfolgen hält _move dort nicht an) und würde erst nach _return_limit
+	# an das Ziel gesetzt.
+	_chase = null
 	# Ziel (#145): nächster Wegpunkt der Route, sonst der Ausgangspunkt.
 	_return_index = nearest_route_index(_enemy.global_position)
 	_return_target = route[_return_index] if _return_index >= 0 else home
