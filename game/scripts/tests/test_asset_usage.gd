@@ -17,16 +17,26 @@ const DUMMY := "res://assets/models/training_dummy/training_dummy.glb"
 const REAL_ROOT := "res://assets/welt"
 
 var _zone_hashes: Dictionary = {}
+var _asset_hashes: Dictionary = {}
 
 
 func before_all() -> void:
 	_zone_hashes = _hashes(REAL_ZONES)
+	_asset_hashes = _asset_hashes_now()
 	_remove_dir(DIR)
 
 
 func after_all() -> void:
 	_remove_dir(DIR)
 	check_equal(_hashes(REAL_ZONES), _zone_hashes, "echte Gebiets-Szenen unverändert")
+	check_equal(_asset_hashes_now(), _asset_hashes, "assets/welt/ unverändert")
+
+
+func _asset_hashes_now() -> Dictionary:
+	var result := {}
+	for scene in AssetWrapper.scenes_in(REAL_ROOT):
+		result[scene] = FileAccess.get_md5(scene)
+	return result
 
 
 func _hashes(dir: String) -> Dictionary:
@@ -322,5 +332,112 @@ func test_werkzeug_liste_und_wo_benutzt() -> void:
 	check(tool.handle_cancel(), "Esc: Wahl aufheben")
 	check_equal(panel.get_chosen_asset(), "", "keine Wahl")
 	check(not tool.handle_cancel(), "zweites Esc: Bau-Modus endet")
+	mode.stop()
+	mode.free()
+
+func test_loeschen() -> void:
+	var mode := _mode("loeschen")
+	var root := mode.catalog_data.root_dir
+	var zaun := root.path_join("zaeune/zaun.tscn")
+	var puppe := root.path_join("puppen/puppe.tscn")
+	var kiste := root.path_join("puppen/holzkiste.tscn")
+	# Einzelner Wrapper in eigener Kategorie mit eigener .glb (Kopie mit
+	# .import ohne uid) im Eingangsordner.
+	var inbox := mode.catalog_data.inbox_dir
+	var glb := inbox.path_join("einzel.glb")
+	_write(glb, "")
+	var f := FileAccess.open(glb, FileAccess.WRITE)
+	f.store_buffer(FileAccess.get_file_as_bytes(DUMMY))
+	f.close()
+	var import_lines := PackedStringArray()
+	for line in FileAccess.get_file_as_string(DUMMY + ".import").split("\n"):
+		if not line.begins_with("uid="):
+			import_lines.append(line)
+	_write(glb + ".import", "\n".join(import_lines))
+	var einzel := root.path_join("einzeln/einzel.tscn")
+	_write(einzel, AssetWrapper.scene_text(glb, "", "Einzel", AssetWrapper.COLLISION_NONE, AABB(), true, 0.0, "Einzel",
+			"Einzeln"))
+	mode.reload_catalog()
+	mode.select_tool(&"assets")
+	var tool := mode.get_active_tool() as BuildAssetTool
+	var panel := tool.get_panel()
+	panel.set_view(BuildAssetPanel.VIEW_LIST)
+	check(AssetWrapper.is_wrapper(einzel), "Einzel ist ein Wrapper")
+	check(AssetWrapper.list_models(inbox, root).is_empty(), "eingebundene .glb nicht unter „Neues Asset“")
+	# Gesperrt: Handszene, Handeintrag, benutzt.
+	panel.choose_asset(zaun)
+	check_equal(panel.get_delete_error_text(), AssetWrapper.HAND_SCENE_NOT_DELETABLE, "Handszene: gesperrt")
+	check(panel.get_delete_button().disabled, "Löschen aus")
+	panel.choose_asset(HOUSE)
+	check_equal(panel.get_delete_error_text(), AssetWrapper.HAND_SCENE_NOT_DELETABLE, "Handeintrag: gesperrt")
+	panel.choose_asset(puppe)
+	check_equal(panel.get_delete_error_text(), "Gesetzt in Trainingsgelände (1): Löschen gesperrt.", "benutzt: gesperrt")
+	var used := tool.delete(puppe)
+	check(not used["ok"] and FileAccess.file_exists(puppe), "benutzter Wrapper bleibt")
+	# Frei: ungenutzter Wrapper.
+	panel.choose_asset(kiste)
+	check_equal(panel.get_delete_error_text(), "", "Holzkiste: kein Sperrgrund")
+	check(not panel.get_delete_button().disabled, "Löschen frei")
+	# Ungespeicherte Änderungen sperren.
+	var dorf := mode.catalog_data.zones_dir.path_join("dorf.tscn")
+	mode.changes.note_added(dorf, "Props/Zaun", {"scene": ZAUN, "parent": "Props", "name": "Zaun",
+			"transform": Transform3D.IDENTITY})
+	check_equal(panel.get_delete_error_text(), AssetWrapper.SAVE_FIRST, "erst speichern")
+	check(panel.get_delete_button().disabled, "Löschen aus, solange ungespeichert")
+	var unsaved := tool.delete(kiste)
+	check(not unsaved["ok"] and unsaved["error"] == AssetWrapper.SAVE_FIRST and FileAccess.file_exists(kiste),
+			"nichts gelöscht")
+	mode.changes.note_removed(dorf, "Props/Zaun", {"scene": ZAUN})
+	check_equal(panel.get_delete_error_text(), "", "wieder frei")
+	# Sitzung sperrt.
+	mode.online_check = func() -> bool: return true
+	panel.update_detail()
+	check_equal(panel.get_delete_error_text(), BuildMode.BLOCKED_MESSAGE, "nur ohne Sitzung")
+	mode.online_check = func() -> bool: return false
+	# Verweis aus einer anderen Szene sperrt (Textsuche).
+	var group := root.path_join("gruppen/gruppe.tscn")
+	_write(group, "[gd_scene format=3]\n\n[ext_resource type=\"PackedScene\" path=\"%s\" id=\"1\"]\n\n[node name=\"Gruppe\" type=\"Node3D\"]\n" % kiste)
+	mode.select_tool(&"auswahl")
+	mode.select_tool(&"assets")
+	panel.choose_asset(kiste)
+	check_equal(panel.get_delete_error_text(), AssetWrapper.REFERENCED % group, "Verweis in anderer Szene")
+	DirAccess.remove_absolute(group)
+	DirAccess.remove_absolute(group.get_base_dir())
+	mode.select_tool(&"auswahl")
+	mode.select_tool(&"assets")
+	panel.choose_asset(kiste)
+	check_equal(panel.get_delete_error_text(), "", "Verweis entfernt: frei")
+	# Löschen mit Rückfrage: Abbrechen lässt die Datei stehen.
+	var text := FileAccess.get_file_as_string(kiste)
+	panel.get_delete_button().pressed.emit()
+	var dialog := tool.get_delete_dialog()
+	check(dialog != null and dialog.visible, "Rückfrage offen")
+	var message := (dialog.get_node(^"%MessageLabel") as Label).text
+	check(message.begins_with("„Holzkiste“ löschen?") and message.contains("training_dummy.glb bleibt"),
+			"Frage nennt Asset und .glb: %s" % message)
+	(dialog.get_node(^"%CancelButton") as Button).pressed.emit()
+	check(FileAccess.file_exists(kiste) and not dialog.visible, "Abbrechen: nichts gelöscht")
+	panel.get_delete_button().pressed.emit()
+	(dialog.get_node(^"%ConfirmButton") as Button).pressed.emit()
+	check(not FileAccess.file_exists(kiste), "Wrapper-.tscn gelöscht")
+	check(FileAccess.file_exists(DUMMY), ".glb bleibt")
+	check(DirAccess.dir_exists_absolute(root.path_join("puppen")), "Kategorie mit Puppe bleibt")
+	var backups := mode.saver.list_backups("holzkiste")
+	check_equal(backups.size(), 1, "eine Sicherung")
+	if backups.size() == 1:
+		check_equal(FileAccess.get_file_as_string(mode.saver.backup_dir.path_join(backups[0])), text, "Sicherung = alte Fassung")
+	check(not panel.get_listed_assets().has(kiste), "nicht mehr in der Liste")
+	check(mode.get_catalog().find(kiste).is_empty(), "nicht mehr im Katalog")
+	check_equal(panel.get_chosen_asset(), "", "Wahl aufgehoben")
+	check(mode.get_toolbar().get_info().contains("Gelöscht: %s" % kiste), "Hinweis im Infofeld")
+	# Letzter Wrapper einer Kategorie: Ordner weg, .glb wieder unter „Neues Asset“.
+	panel.choose_asset(einzel)
+	check_equal(panel.get_delete_error_text(), "", "Einzel frei")
+	var result := tool.delete(einzel)
+	check(result["ok"] and result["model"] == glb, "gelöscht, Modell %s" % result.get("model"))
+	check(not DirAccess.dir_exists_absolute(root.path_join("einzeln")), "leerer Kategorie-Ordner entfernt")
+	check(FileAccess.file_exists(glb), "eigene .glb bleibt im Eingangsordner")
+	check(panel.get_listed_models().has(glb), ".glb wieder unter „Neues Asset“")
+	check_equal(mode.get_catalog().category_name(&"einzeln"), "einzeln", "Kategorie verschwunden")
 	mode.stop()
 	mode.free()

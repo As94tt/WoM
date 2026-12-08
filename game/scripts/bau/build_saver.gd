@@ -263,6 +263,12 @@ static func scene_state_value(state: SceneState, node_path: String) -> Dictionar
 	return {}
 
 
+## Fassung einer Datei vor dem Löschen sichern (#163, Asset-Manager), wie
+## beim Speichern unter backup_dir. Pfad der Sicherung oder "".
+func backup(file: String, old_text: String) -> String:
+	return _backup(file, old_text)
+
+
 ## Alte Fassung sichern, älteste über backup_keep löschen. Pfad oder "".
 func _backup(file: String, old_text: String) -> String:
 	if DirAccess.make_dir_recursive_absolute(backup_dir) != OK and not DirAccess.dir_exists_absolute(backup_dir):

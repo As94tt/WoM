@@ -54,6 +54,14 @@ const ID_TAKEN := "ID „%s“ gibt es schon (%s): nichts angelegt."
 const MODEL_USED := "Modell ist bereits eingebunden (%s)."
 const NO_MESH := "Modell hat keine sichtbaren Meshes: keine Kiste möglich, Kollision „keine“ wählen."
 const NOT_LOADABLE := "Modell lässt sich nicht laden: %s"
+## Löschen (#163).
+const HAND_SCENE_NOT_DELETABLE := "Handszene: nur Wrapper lassen sich hier löschen (Datei von Hand löschen)."
+const SAVE_FIRST := "Erst speichern: Löschen geht nur ohne ungespeicherte Änderungen."
+const IN_USE := "Gesetzt in %s: Löschen gesperrt."
+const REFERENCED := "Verwendet in %s: Löschen gesperrt."
+const NOT_FOUND := "Datei %s gibt es nicht."
+const BACKUP_FAILED := "Sicherung in %s nicht möglich: nichts gelöscht."
+const REMOVE_FAILED := "Datei %s nicht gelöscht (%s)."
 
 
 ## ID aus einem Namen: klein, ä→ae, ö→oe, ü→ue, ß→ss, alles außer a–z und
@@ -413,6 +421,82 @@ static func wrapper_model(scene_path: String) -> String:
 	if has_shape and not has_body:
 		return ""
 	return model
+
+
+## Grund, warum der Wrapper nicht gelöscht werden darf, oder "". Gesperrt
+## (Antworten in #163): Handszenen und alles außerhalb von root_dir, solange
+## der Bau-Modus ungespeicherte Änderungen hat (unsaved), wenn die Szene in
+## einem Gebiet steht (usage) oder eine andere .tscn/.tres unter roots auf
+## sie verweist.
+static func delete_error(scene_path: String, root_dir: String, usage: AssetUsage, unsaved: bool,
+		roots: PackedStringArray) -> String:
+	var error := delete_precheck(scene_path, root_dir, usage, unsaved)
+	if error != "":
+		return error
+	return references_error(AssetUsage.find_references(scene_path, roots))
+
+
+## Die schnellen Prüfungen von delete_error (ohne Textsuche in allen Dateien).
+static func delete_precheck(scene_path: String, root_dir: String, usage: AssetUsage, unsaved: bool) -> String:
+	if not FileAccess.file_exists(scene_path):
+		return NOT_FOUND % BuildSaver.display_path(scene_path)
+	if not scene_path.begins_with(root_dir.trim_suffix("/") + "/") or not is_wrapper(scene_path):
+		return HAND_SCENE_NOT_DELETABLE
+	if unsaved:
+		return SAVE_FIRST
+	if usage != null and usage.is_used(scene_path):
+		return IN_USE % usage_text(usage, scene_path)
+	return ""
+
+
+## Sperrgrund aus den Verweisen in anderen Dateien oder "".
+static func references_error(references: PackedStringArray) -> String:
+	if references.is_empty():
+		return ""
+	var shown := PackedStringArray()
+	for file in references:
+		shown.append(BuildSaver.display_path(file))
+	return REFERENCED % ", ".join(shown)
+
+
+## „Startdorf (3), Wolfswiese (2)“.
+static func usage_text(usage: AssetUsage, scene_path: String) -> String:
+	var parts := PackedStringArray()
+	var zones := usage.zones_of(scene_path)
+	for zone_path: String in zones:
+		parts.append("%s (%d)" % [usage.zone_name(zone_path), zones[zone_path]])
+	return ", ".join(parts)
+
+
+## Wrapper löschen (#163): erst alle Prüfungen wie delete_error, dann die
+## alte Fassung über saver sichern (BuildSaver.backup, user://bau_sicherung),
+## dann die .tscn entfernen. Die .glb im Eingangsordner bleibt (sie
+## erscheint wieder unter „Neues Asset anlegen“). Ein leerer Kategorie-Ordner
+## wird mit entfernt. Ergebnis {"ok": bool, "path", "model": .glb, "backup":
+## Sicherung oder "", "error": Grund oder ""}.
+static func delete(scene_path: String, root_dir: String, usage: AssetUsage, unsaved: bool,
+		roots: PackedStringArray, saver: BuildSaver) -> Dictionary:
+	var result := {"ok": false, "path": scene_path, "model": "", "backup": "", "error": ""}
+	var error := delete_error(scene_path, root_dir, usage, unsaved, roots)
+	if error != "":
+		result["error"] = error
+		return result
+	result["model"] = wrapper_model(scene_path)
+	var backup := saver.backup(scene_path, FileAccess.get_file_as_string(scene_path))
+	if backup == "":
+		result["error"] = BACKUP_FAILED % BuildSaver.display_path(saver.backup_dir)
+		return result
+	result["backup"] = backup
+	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(scene_path))
+	if err != OK:
+		result["error"] = REMOVE_FAILED % [BuildSaver.display_path(scene_path), error_string(err)]
+		return result
+	var dir := scene_path.get_base_dir()
+	if dir.begins_with(root_dir.trim_suffix("/") + "/") and DirAccess.get_files_at(dir).is_empty() \
+			and DirAccess.get_directories_at(dir).is_empty():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(dir))
+	result["ok"] = true
+	return result
 
 
 ## uid der .glb im laufenden Spiel bekannt machen (ein im Spiel neu
