@@ -320,8 +320,16 @@ func choose_asset(scene_path: String) -> void:
 	_chosen_asset = scene_path if _asset_buttons.has(scene_path) else ""
 	_update_assets_pressed()
 	update_detail()
-	if _chosen_asset != "":
-		(%AssetScroll as ScrollContainer).ensure_control_visible.call_deferred(_asset_buttons[_chosen_asset])
+	# Gewähltes Asset sichtbar machen, sobald die Liste neu angeordnet ist
+	# (die Angaben darunter verkleinern sie).
+	if _chosen_asset != "" and is_inside_tree() \
+			and not get_tree().process_frame.is_connected(_scroll_to_chosen):
+		get_tree().process_frame.connect(_scroll_to_chosen, CONNECT_ONE_SHOT)
+
+
+func _scroll_to_chosen() -> void:
+	if _asset_buttons.has(_chosen_asset):
+		(%AssetScroll as ScrollContainer).ensure_control_visible(_asset_buttons[_chosen_asset])
 
 
 func get_chosen_asset() -> String:
