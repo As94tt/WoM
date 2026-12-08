@@ -483,6 +483,16 @@ extends Node
 ##                                        Stand nach dem Speichern (in eine Kopie
 ##                                        unter user://bau_tour/). Dateien
 ##                                        bau136_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-raster-zufall
+##                                        Raster und Zufall beim Setzen (#155)
+##                                        auf der Wolfswiese (offline,
+##                                        Bau-Modus): Katalog mit beiden
+##                                        Schaltern, zufällig gedrehte und
+##                                        große Bäume und Steine, Zäune auf
+##                                        dem Raster, gerastetes Verschieben
+##                                        und Pfeiltasten, Speichern (in eine
+##                                        Kopie unter user://bau_tour/).
+##                                        Dateien bau155_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -548,6 +558,7 @@ const ARG_ROUTE := "--ui-screenshots-route"
 const ARG_ROUTE_COMFORT := "--ui-screenshots-route-komfort"
 const ARG_SPAWNER_PREVIEW := "--ui-screenshots-spawner-vorschau"
 const ARG_SCALE := "--ui-screenshots-skalieren"
+const ARG_GRID_RANDOM := "--ui-screenshots-raster-zufall"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -621,6 +632,7 @@ var _route_tour := false
 var _route_comfort_tour := false
 var _spawner_preview_tour := false
 var _scale_tour := false
+var _grid_random_tour := false
 var _is_client := false
 
 
@@ -692,6 +704,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var route_comfort := false
 	var spawner_preview := false
 	var scaling := false
+	var grid_random := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -814,6 +827,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			route_comfort = true
 		elif arg == ARG_SCALE:
 			scaling = true
+		elif arg == ARG_GRID_RANDOM:
+			grid_random = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -884,6 +899,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._route_comfort_tour = route_comfort and hud
 	node._spawner_preview_tour = spawner_preview and hud
 	node._scale_tour = scaling and hud
+	node._grid_random_tour = grid_random and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -891,7 +907,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _scale_tour:
+	if _grid_random_tour:
+		_run_grid_random_tour()
+	elif _scale_tour:
 		_run_scale_tour()
 	elif _spawner_preview_tour:
 		_run_spawner_preview_tour()
@@ -9864,6 +9882,159 @@ func _run_scale_tour() -> void:
 	for i in lines.size() - 1:
 		if lines[i].begins_with("[node name=\"House2\" "):
 			print("Probe: Kopie dorf.tscn – %s | %s" % [lines[i], lines[i + 1]])
+	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- Raster und Zufall beim Setzen (#155) -------------------------------------------------
+
+func _grid_random_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau155_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand im Log („Probe:“): Raster, Schalter, nächstes Objekt, Auswahl, Infofeld.
+func _grid_random_log(label: String, mode: BuildMode, tool: BuildPlaceTool) -> void:
+	var node := mode.get_selected()
+	print("Probe: %s – Raster %s, Zufall Drehung %s / Größe %s, nächstes Objekt %d° × %s, Auswahl %s %s, Verlauf %d „%s“, Infofeld „%s“" % [
+			label, mode.is_grid_on(), tool.is_random_yaw(), tool.is_random_scale(),
+			roundi(rad_to_deg(tool.get_yaw())), BuildSelection.format_fixed(tool.get_scale(), 2),
+			BuildSelection.node_path_of(node) if node != null else "–",
+			"Welt %s, Wert %s" % [node.global_position, BuildSelection.get_value(node)] if node != null else "",
+			mode.history.undo_count(), mode.history.get_undo_name(), mode.get_toolbar().get_info().replace("\n", " | ")])
+
+
+## Gesetztes Objekt im Log: Name, Welt-XZ, Drehung, Größe.
+func _grid_random_placed(node: Node3D) -> void:
+	if node == null:
+		print("Probe: nichts gesetzt")
+		return
+	print("Probe: gesetzt %s bei %s / %s, Drehung %d°, Größe %s" % [node.name,
+			BuildSelection.format_fixed(node.global_position.x, 2), BuildSelection.format_fixed(node.global_position.z, 2),
+			roundi(rad_to_deg(BuildSelection.yaw_of(node.transform.basis))),
+			BuildSelection.format_fixed(BuildSelection.scale_of(node.transform.basis), 2)])
+
+
+## Bildschirmfoto-Tour (#155) auf der Wolfswiese: Katalog mit beiden
+## Zufall-Schaltern und Vorschau, mehrere zufällig gedrehte und große Bäume
+## und Steine, Zäune mit Raster in einer Reihe, gerastetes Verschieben und
+## Pfeiltasten im Werkzeug „Auswahl“, Speichern (nur in eine Kopie unter
+## user://bau_tour/).
+func _run_grid_random_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var meadow: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Wolfswiese":
+			meadow = zone
+	if mode == null or meadow == null:
+		push_error("UiScreenshots: Bau-Modus oder Wolfswiese fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	_build_redirect_saves(mode)
+	mode.select_tool(&"objekte")
+	var tool := mode.get_active_tool() as BuildPlaceTool
+	tool.rng.seed = 155
+	var at := func(x: float, z: float) -> Vector3:
+		var p := meadow.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	var center: Vector3 = at.call(-41, 25)
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(-8, 24, 20))
+	mode.clear_selection()
+	var camera := mode.get_camera()
+	# Vorschaubilder abwarten (zur Laufzeit gerendert).
+	var catalog := mode.get_catalog()
+	var thumbs := mode.get_thumbnails()
+	for i in 60:
+		var missing := 0
+		for item in catalog.get_items():
+			if thumbs.get_thumbnail(item["path"]) == null:
+				missing += 1
+		if missing == 0:
+			break
+		await _wait(0.25)
+	tool.get_panel().refresh()
+	var baum := "res://assets/welt/baeume/baum_klein.tscn"
+	var stein := "res://assets/welt/steine/stein.tscn"
+	var zaun := "res://assets/welt/zaeune/zaun.tscn"
+	var click_at := func(x: float, z: float) -> Node3D:
+		return tool.click(camera.unproject_position(at.call(x, z)))
+	# 1. Katalog mit beiden Schaltern an, Baum gewählt, Vorschau gewürfelt.
+	tool.get_panel().get_random_yaw_check().button_pressed = true
+	tool.get_panel().get_random_scale_check().button_pressed = true
+	tool.choose(baum)
+	tool.update_mouse(camera.unproject_position(at.call(-46, 30)))
+	await _wait(0.6)
+	tool.update_mouse(camera.unproject_position(at.call(-46, 30)))
+	await _wait(0.3)
+	_grid_random_log("Tour Schalter an", mode, tool)
+	await _shot(_grid_random_name("01_katalog_schalter_vorschau"))
+	# 2. Fünf Bäume und vier Steine, zufällig gedreht und groß.
+	for p: Vector2 in [Vector2(-46, 30), Vector2(-42, 27), Vector2(-37, 29), Vector2(-33, 26), Vector2(-49, 26)]:
+		_grid_random_placed(click_at.call(p.x, p.y))
+	tool.choose(stein)
+	for p: Vector2 in [Vector2(-44, 34), Vector2(-40, 32), Vector2(-36, 34), Vector2(-31, 31)]:
+		_grid_random_placed(click_at.call(p.x, p.y))
+	tool.update_mouse(camera.unproject_position(at.call(-28, 28)))
+	await _wait(0.6)
+	_grid_random_log("Tour zufällig gesetzt", mode, tool)
+	await _shot(_grid_random_name("02_zufaellig_gesetzt"))
+	# 3. Zufall aus, Raster an (G): fünf Zäune in einer Reihe, leicht neben
+	# dem Raster geklickt – sie rasten trotzdem auf ganze Meter ein.
+	tool.get_panel().get_random_yaw_check().button_pressed = false
+	tool.get_panel().get_random_scale_check().button_pressed = false
+	var g := InputEventKey.new()
+	g.physical_keycode = KEY_G
+	g.keycode = KEY_G
+	g.pressed = true
+	mode._unhandled_input(g)
+	tool.choose(zaun)
+	tool.rotate_preview(roundi(rad_to_deg(tool.get_yaw()) / BuildMode.EDIT_SETTINGS.rotate_step_deg))
+	for i in 5:
+		_grid_random_placed(click_at.call(-47.3 + i * 3.0 + 0.15 * (i % 3), 39.4 - 0.2 * (i % 2)))
+	tool.update_mouse(camera.unproject_position(at.call(-30.4, 40.3)))
+	await _wait(0.6)
+	_grid_random_log("Tour Raster gesetzt", mode, tool)
+	await _shot(_grid_random_name("03_raster_zaeune"))
+	# 4. Werkzeug „Auswahl“: Stein gerastet verschieben (wie beim Ziehen) und
+	# mit Pfeil rechts zum nächsten Rasterpunkt.
+	tool.clear_choice()
+	mode.select_tool(&"auswahl")
+	var rock := meadow.get_node_or_null(^"Props/Stein2") as Node3D
+	if rock != null:
+		mode.select_node(rock)
+		var before := BuildSelection.get_value(rock)
+		var target := rock.global_position + Vector3(2.3, 0, 1.6)
+		mode.preview_value(rock, BuildSelection.value_at_world(rock, mode.grid_snap(Vector2(target.x, target.z))))
+		mode.commit_value(rock, before, BuildSelection.get_value(rock))
+		mode.nudge_selected(Vector2(1, 0))
+	await _wait(0.6)
+	_grid_random_log("Tour Raster Auswahl", mode, tool)
+	await _shot(_grid_random_name("04_raster_auswahl"))
+	# 5. Speichern (Kopie): Größen und Drehungen in der Datei.
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
+	var copy: String = mode.saver.path_resolver.call(meadow.scene_file_path)
+	var lines := FileAccess.get_file_as_string(copy).split("\n")
+	for i in lines.size() - 1:
+		if lines[i].begins_with("[node name=\"") and lines[i].contains("parent=\"Props\""):
+			print("Probe: Kopie – %s | %s" % [lines[i], lines[i + 1]])
+	await _wait(0.6)
+	_grid_random_log("Tour gespeichert", mode, tool)
+	await _shot(_grid_random_name("05_gespeichert"))
 	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
 	mode.stop()
 	mode.changes.clear()

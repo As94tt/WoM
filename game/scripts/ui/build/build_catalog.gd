@@ -6,8 +6,8 @@ extends PanelContainer
 ##
 ## Aufbau (ButtonList): Titel „Katalog“, Suchfeld, Kategorien als
 ## ChoiceButtons („Alle“ und je Kategorie mit Anzahl), seit #155 die Schalter
-## „Zufällige Drehung“ und „Zufällige Größe“ (CheckButtons in einer
-## ButtonRow, Standard aus, ohne Fokus), darunter die
+## „Zufällige Drehung“ und „Zufällige Größe“ (CheckButtons untereinander,
+## ButtonList, Standard aus, ohne Fokus), darunter die
 ## Einträge als ListEntryButtons mit Vorschaubild (64 px), Name und einer
 ## Zeile „Kategorie“ bzw. „Kategorie · ohne Kollision“; ganz unten die
 ## Bedienung. Ein Klick wählt einen Eintrag (item_chosen), ein zweiter Klick
