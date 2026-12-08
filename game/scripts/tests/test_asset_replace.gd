@@ -250,3 +250,155 @@ func test_pruefung_im_text() -> void:
 	check(not found.has("Buildings/Haus") and not blocked.has("Buildings/Haus"), "anderes Asset zählt nicht")
 	check_equal(AssetReplace.preview_text(1, 1), "1 Exemplar in 1 Gebiet wird ersetzt.", "Vorschau Einzahl")
 	check_equal(AssetReplace.preview_text(5, 2), "5 Exemplare in 2 Gebieten werden ersetzt.", "Vorschau Mehrzahl")
+
+
+# --- Vorschau und Sperrgründe -------------------------------------------------------------
+
+func test_vorschau_und_sperren() -> void:
+	_setup("vorschau")
+	var zaun := _asset("zaeune/zaun.tscn")
+	var puppe := _asset("puppen/puppe.tscn")
+	var plan := _mode.replace_plan(zaun, puppe)
+	check(plan["ok"], "Zaun → Puppe möglich: %s" % [plan["errors"]])
+	check_equal(plan["count"], 6, "4 im Startdorf, 2 auf der Wolfswiese")
+	check_equal(plan["text"], "6 Exemplare in 2 Gebieten werden ersetzt.", "Vorschau")
+	var one := _mode.replace_plan(zaun, puppe, _zone_path("wiese.tscn"))
+	check_equal(one["text"], "2 Exemplare in 1 Gebiet werden ersetzt.", "nur Wolfswiese")
+	check_equal(_mode.replace_plan(zaun, HOUSE)["count"], 6, "Handeintrag als Ziel erlaubt")
+	check(_mode.replace_plan(puppe, zaun)["ok"], "Wrapper → Handszene erlaubt")
+	check_equal(_mode.replace_plan(zaun, "")["errors"], PackedStringArray([AssetReplace.NO_TARGET]), "ohne Ziel")
+	check_equal(_mode.replace_plan(zaun, zaun)["errors"], PackedStringArray([AssetReplace.SAME_ASSET]), "Ziel = Quelle")
+	check_equal(_mode.replace_plan(zaun, REAL_ZAUN)["errors"],
+			PackedStringArray([AssetReplace.NOT_IN_CATALOG % BuildSaver.display_path(REAL_ZAUN)]), "Ziel nicht im Katalog")
+	check_equal(_mode.replace_plan(_asset("puppen/holzkiste.tscn"), puppe)["errors"],
+			PackedStringArray([AssetReplace.NOT_USED]), "Quelle nirgends gesetzt")
+	check_equal(_mode.replace_plan(puppe, zaun, _zone_path("dorf.tscn"))["errors"],
+			PackedStringArray([AssetReplace.NOT_USED_IN_ZONE % "Startdorf"]), "im gewählten Gebiet nicht gesetzt")
+	# Ungespeicherte Änderung sperrt.
+	_mode.place_scene(puppe, Vector2(20, 20), 0.0)
+	check_equal(_mode.replace_plan(zaun, puppe)["errors"], PackedStringArray([AssetReplace.SAVE_FIRST]), "erst speichern")
+	var refused := _mode.replace_asset(zaun, puppe)
+	check(not refused["ok"] and _children("dorf.tscn", "Props").get("Zaun") == zaun, "nichts ausgetauscht")
+	_mode.undo()
+	check(_mode.replace_plan(zaun, puppe)["ok"], "nach Rückgängig wieder frei")
+	# Sitzung sperrt.
+	_mode.online_check = func() -> bool: return true
+	check_equal(_mode.replace_plan(zaun, puppe)["errors"], PackedStringArray([BuildMode.BLOCKED_MESSAGE]), "nur ohne Sitzung")
+	_mode.online_check = func() -> bool: return false
+	# Exemplar mit Zusatzeigenschaft: Abbruch mit Fundstelle, nichts geändert.
+	var wiese := _zone_path("wiese.tscn")
+	var text := FileAccess.get_file_as_string(wiese)
+	_write(wiese, text.replace("transform = %s" % _t(-7, 0, 2), "transform = %s\nvisible = false" % _t(-7, 0, 2)))
+	_mode.rebuild_asset_usage()
+	var blocked := _mode.replace_plan(zaun, puppe)
+	check_equal(blocked["errors"], PackedStringArray(["Nicht austauschbar, nichts geändert (1 Fundstelle):",
+			"Wolfswiese: Props/Zaun2 – eigene Eigenschaften (visible)"]), "Liste der Fundstellen")
+	check(_mode.replace_plan(zaun, puppe, _zone_path("dorf.tscn"))["ok"], "nur Startdorf bleibt möglich")
+	var history_before := _mode.history.can_redo()
+	var aborted := _mode.replace_asset(zaun, puppe)
+	check(not aborted["ok"], "Tausch abgebrochen")
+	check_equal(_children("wiese.tscn", "Props"), {"Puppe": puppe, "Zaun": zaun, "Zaun2": zaun}, "Welt unverändert")
+	check(not _mode.has_unsaved(), "keine Änderung")
+	check(_mode.history.can_redo() == history_before, "kein neuer Schritt")
+	_write(wiese, text)
+	# Gebiet mit Treffern, aber nicht geladen: Abbruch.
+	_write(_zone_path("fern.tscn"), zone_text("Fern", "res://data/zones/gibt_es_nicht.tres", {"3_zaun": zaun}, [["Zaun", "Props", "3_zaun", ""]]))
+	_mode.rebuild_asset_usage()
+	check_equal(_mode.replace_plan(zaun, puppe)["errors"], PackedStringArray([AssetReplace.ZONE_NOT_LOADED % "fern"]),
+			"Gebiet nicht geladen")
+	check(_mode.replace_plan(zaun, puppe, _zone_path("dorf.tscn"))["ok"], "ein geladenes Gebiet geht")
+	DirAccess.remove_absolute(_zone_path("fern.tscn"))
+	_mode.rebuild_asset_usage()
+	check(_mode.replace_plan(zaun, puppe)["ok"], "wieder frei")
+	_teardown()
+
+
+# --- Tauschen, Rückgängig, Speichern --------------------------------------------------------
+
+func test_austauschen_rueckgaengig_speichern() -> void:
+	_setup("tauschen")
+	var zaun := _asset("zaeune/zaun.tscn")
+	var puppe := _asset("puppen/puppe.tscn")
+	var dorf := _zone_path("dorf.tscn")
+	var wiese := _zone_path("wiese.tscn")
+	var file_transforms := {}
+	for zone_path in [dorf, wiese]:
+		for entry: Dictionary in AssetReplace.scan_text(FileAccess.get_file_as_string(zone_path), zaun)["found"]:
+			file_transforms["%s|%s" % [zone_path.get_file(), entry["node_path"]]] = entry["transform"]
+	var result := _mode.replace_asset(zaun, puppe)
+	check(result["ok"], "ausgetauscht: %s" % [result["errors"]])
+	check_equal(result.get("step"), "Zaun → Puppe (6 Objekte in 2 Gebieten)", "Name des Schritts")
+	check_equal(_children("dorf.tscn", "Props"), {"Puppe": puppe, "Puppe2": puppe, "Puppe3": puppe},
+			"Startdorf/Props: frische Namen aus dem Ziel")
+	check_equal(_children("dorf.tscn", "Buildings"), {"House": HOUSE, "Puppe": puppe}, "Startdorf/Buildings: eigener Zähler")
+	check_equal(_children("wiese.tscn", "Props"), {"Puppe": puppe, "Puppe2": puppe, "Puppe3": puppe},
+			"Wolfswiese: vorhandene Puppe bleibt, neue zählen weiter")
+	var pairs := {"dorf.tscn|Props/Zaun": "Props/Puppe", "dorf.tscn|Props/Zaun2": "Props/Puppe2",
+			"dorf.tscn|Props/Zaun3": "Props/Puppe3", "dorf.tscn|Buildings/Wachzaun": "Buildings/Puppe",
+			"wiese.tscn|Props/Zaun": "Props/Puppe2", "wiese.tscn|Props/Zaun2": "Props/Puppe3"}
+	for key: String in pairs:
+		var node := _mode.find_zone_node(_zone_path(key.get_slice("|", 0)), pairs[key])
+		check(node != null and _transforms_near(node.transform, file_transforms[key]),
+				"%s → %s: Position samt Höhe, Drehung und Größe" % [key, pairs[key]])
+	check_equal(_mode.get_selection().size(), 6, "die neuen Exemplare sind gewählt")
+	check(_mode.has_unsaved(), "ungespeichert")
+	check_equal(_mode.replace_plan(puppe, zaun)["errors"], PackedStringArray([AssetReplace.SAVE_FIRST]),
+			"nach dem Tausch gesperrt bis zum Speichern")
+	check(_mode.get_toolbar().get_info().contains("Höhe prüfen"), "Hinweis: Höhe prüfen")
+	# Rückgängig: alte Namen, Asset und Transform.
+	check(_mode.undo(), "Rückgängig")
+	check_equal(_children("dorf.tscn", "Props"), {"Zaun": zaun, "Zaun2": zaun, "Zaun3": zaun}, "Zäune zurück")
+	check_equal(_children("dorf.tscn", "Buildings"), {"House": HOUSE, "Wachzaun": zaun}, "Wachzaun zurück")
+	check_equal(_children("wiese.tscn", "Props"), {"Puppe": puppe, "Zaun": zaun, "Zaun2": zaun}, "Wiese zurück")
+	var back := _mode.find_zone_node(dorf, "Props/Zaun2")
+	check(back != null and _transforms_near(back.transform, file_transforms["dorf.tscn|Props/Zaun2"]), "Transform zurück")
+	check(not _mode.has_unsaved(), "nach Rückgängig nichts ungespeichert")
+	check(_mode.redo(), "Wiederholen")
+	check_equal(_children("dorf.tscn", "Props"), {"Puppe": puppe, "Puppe2": puppe, "Puppe3": puppe}, "wieder getauscht")
+	# Speichern über save/_save_all.
+	var report := _mode.save()
+	check(report["ok"] and report["saved"] == 2, "gespeichert: %s" % " | ".join(report["lines"]))
+	check(not _mode.has_unsaved(), "danach sauber")
+	for zone_path in [dorf, wiese]:
+		var text := FileAccess.get_file_as_string(zone_path)
+		check(not text.contains(zaun), "%s: kein Zaun mehr (auch keine ext_resource-Zeile)" % zone_path.get_file())
+		check_equal(AssetUsage.count_instances(text).get(puppe, 0), 4 if zone_path == dorf else 3,
+				"%s: Puppen in der Datei" % zone_path.get_file())
+	var saved_transforms := {}
+	for zone_path in [dorf, wiese]:
+		for entry: Dictionary in AssetReplace.scan_text(FileAccess.get_file_as_string(zone_path), puppe)["found"]:
+			saved_transforms["%s|%s" % [zone_path.get_file(), entry["node_path"]]] = entry["transform"]
+	for key: String in pairs:
+		var saved_key := "%s|%s" % [key.get_slice("|", 0), pairs[key]]
+		check(saved_transforms.has(saved_key) and _transforms_near(saved_transforms[saved_key], file_transforms[key]),
+				"%s in der Datei mit altem Transform" % saved_key)
+	# Index neu: Zaun nirgends, Puppe 7×.
+	var usage := _mode.get_asset_usage()
+	check_equal(usage.total(zaun), 0, "Index: Zaun nirgends")
+	check_equal(usage.total(puppe), 7, "Index: Puppe 4 + 3")
+	# „Neustart“: Datei frisch laden.
+	var fresh := (ResourceLoader.load(dorf, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene).instantiate()
+	var names := {}
+	for child in fresh.get_node("Props").get_children():
+		names[String(child.name)] = child.scene_file_path
+	check_equal(names, {"Puppe": puppe, "Puppe2": puppe, "Puppe3": puppe}, "nach Neuladen überall die Puppe")
+	fresh.free()
+	# Zurücktauschen nach dem Speichern wieder möglich; Puppe → Zaun.
+	var back_plan := _mode.replace_plan(puppe, zaun)
+	check(back_plan["ok"] and back_plan["count"] == 7, "Rücktausch möglich: %s" % back_plan["text"])
+	_teardown()
+
+
+func test_ein_gebiet() -> void:
+	_setup("ein_gebiet")
+	var zaun := _asset("zaeune/zaun.tscn")
+	var kiste := _asset("puppen/holzkiste.tscn")
+	var result := _mode.replace_asset(zaun, kiste, _zone_path("wiese.tscn"))
+	check(result["ok"], "nur Wolfswiese")
+	check_equal(result.get("step"), "Zaun → Holzkiste (2 Objekte in 1 Gebiet)", "Schritt")
+	check_equal(_children("wiese.tscn", "Props").values().count(kiste), 2, "Wiese: 2 Holzkisten")
+	check_equal(_children("dorf.tscn", "Props"), {"Zaun": zaun, "Zaun2": zaun, "Zaun3": zaun}, "Startdorf unverändert")
+	var report := _mode.save()
+	check(report["ok"] and report["saved"] == 1, "nur die Wolfswiese gespeichert")
+	check_equal(_mode.get_asset_usage().zones_of(zaun).keys(), [_zone_path("dorf.tscn")], "Zaun nur noch im Startdorf")
+	_teardown()
