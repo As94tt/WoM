@@ -57,3 +57,9 @@ extends Resource
 ## Nummern der Wegpunkte (#146): feste Bildschirmgröße (Label3D.fixed_size),
 ## Pixelgröße wie beim KI-Overlay.
 @export var route_label_pixel_size: float = 0.0012
+## Spawner-Vorschau (#142): höchstens so viele Kapseln je Vorschau und ihre
+## Größe in Metern (Höhe wie die Spielerkapsel). Graubox-Platzhalter, keine
+## endgültige Festlegung.
+@export var spawn_preview_max: int = 50
+@export var spawn_preview_height: float = 2.0
+@export var spawn_preview_radius: float = 0.4

@@ -28,3 +28,6 @@ route_max_points = 16
 route_min_distance = 1.0
 route_segment_pick_width = 1.0
 route_label_pixel_size = 0.0012
+spawn_preview_max = 50
+spawn_preview_height = 2.0
+spawn_preview_radius = 0.4

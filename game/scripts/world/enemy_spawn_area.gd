@@ -118,47 +118,57 @@ func get_route_positions() -> PackedVector3Array:
 	return result
 
 
+## Spaltenwerte der Spawngruppe (#142): values, wenn angegeben (Spawner-
+## Vorschau mit dem ungespeicherten Stand), sonst die geladene Zeile; {} wenn
+## sie fehlt.
+func group_values(values: Variant = null) -> Dictionary:
+	if values is Dictionary:
+		return values
+	var row := get_group_row()
+	return row.values if row != null else {}
+
+
 ## Läuft die Patrouille als Kolonne (#148)? Route und Spawngruppe mit
-## gemeinsamer_angriff = ja.
-func is_column() -> bool:
+## gemeinsamer_angriff = ja. values: siehe group_values (#142).
+func is_column(values: Variant = null) -> bool:
 	if not has_route():
 		return false
-	var row := get_group_row()
-	return row != null and bool(row.get_value("gemeinsamer_angriff", false))
+	return bool(group_values(values).get("gemeinsamer_angriff", false))
 
 
 ## Wegpunkt, an dem Platz index beginnt (#145): index mod Anzahl; bei einer
-## Kolonne (#148) immer der erste.
-func route_start_index(index: int) -> int:
+## Kolonne (#148) immer der erste. values: siehe group_values (#142).
+func route_start_index(index: int, values: Variant = null) -> int:
 	var count := get_route_points().size()
-	if count == 0 or is_column():
+	if count == 0 or is_column(values):
 		return 0
 	return posmod(index, count)
 
 
 ## Anzahl gleichzeitiger Gegner (ohne zusätzlichen seltenen Gegner): je
-## festem Punkt einer, sonst „anzahl“ der Gruppe.
-func get_slot_count() -> int:
+## festem Punkt einer, sonst „anzahl“ der Gruppe (0, wenn sie fehlt).
+## values: siehe group_values (#142).
+func get_slot_count(values: Variant = null) -> int:
+	var group := group_values(values)
 	if has_route():
-		var group := get_group_row()
-		return maxi(1, int(group.get_value("anzahl", 1))) if group != null else 0
+		return maxi(1, int(group.get("anzahl", 1))) if not group.is_empty() else 0
 	var points := get_fixed_points()
 	if not points.is_empty():
 		return points.size()
 	if radius <= 0.0:
 		return 1
-	var row := get_group_row()
-	return maxi(1, int(row.get_value("anzahl", 1))) if row != null else 0
+	return maxi(1, int(group.get("anzahl", 1))) if not group.is_empty() else 0
 
 
 ## Stelle für Platz index (feste Punkte) bzw. ein zufälliger Punkt im Kreis
 ## (waagerecht, Höhe dieses Knotens; der Manager setzt ihn auf den Boden).
 ## Mit Route (#145): Wegpunkt index mod Anzahl, Blick zum nächsten Wegpunkt.
 ## Kolonne (#148): erster Wegpunkt, seitlich bis COLUMN_SPAWN_SPREAD versetzt.
-func get_spawn_point(index: int, rng: RandomNumberGenerator) -> Transform3D:
+## values: Gruppenwerte für die Kolonne, siehe group_values (#142).
+func get_spawn_point(index: int, rng: RandomNumberGenerator, values: Variant = null) -> Transform3D:
 	var route := get_route_positions()
 	if route.size() >= 2:
-		var start := route_start_index(index)
+		var start := route_start_index(index, values)
 		var next := start + 1
 		if next >= route.size():
 			next = 0 if route_modus == RouteMode.RUNDLAUF else start - 1
@@ -166,7 +176,7 @@ func get_spawn_point(index: int, rng: RandomNumberGenerator) -> Transform3D:
 		var dir := route[next] - from
 		var flat := Vector2(dir.x, dir.z)
 		var yaw := atan2(-dir.x, -dir.z) if flat.length() > 0.001 else 0.0
-		if is_column() and flat.length() > 0.001:
+		if is_column(values) and flat.length() > 0.001:
 			var side := Vector2(-flat.y, flat.x).normalized() * rng.randf_range(-COLUMN_SPAWN_SPREAD, COLUMN_SPAWN_SPREAD)
 			from += Vector3(side.x, 0.0, side.y)
 		return Transform3D(Basis(Vector3.UP, yaw), from)

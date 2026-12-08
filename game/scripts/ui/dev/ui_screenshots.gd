@@ -466,6 +466,15 @@ extends Node
 ##                                        entfernt; jeweils in eine Kopie unter
 ##                                        user://bau_tour/ gespeichert. Dateien
 ##                                        bau151_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-spawner-vorschau
+##                                        Spawner-Vorschau (#142) im
+##                                        Banditenlager (offline, Bau-Modus):
+##                                        Vorschau an Gruppe1 (Kreis), an der
+##                                        Patrouille (Kolonne), neue Vorschau
+##                                        nach geänderter Anzahl, Meldung ohne
+##                                        Gegner (nachgestellt). Nichts wird
+##                                        gespeichert. Dateien
+##                                        bau142_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -529,6 +538,7 @@ const ARG_COLUMN := "--ui-screenshots-kolonne"
 const ARG_COLUMN_PROBE := "--ui-screenshots-kolonne-probe"
 const ARG_ROUTE := "--ui-screenshots-route"
 const ARG_ROUTE_COMFORT := "--ui-screenshots-route-komfort"
+const ARG_SPAWNER_PREVIEW := "--ui-screenshots-spawner-vorschau"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -600,6 +610,7 @@ var _column_tour := false
 var _column_probe := false
 var _route_tour := false
 var _route_comfort_tour := false
+var _spawner_preview_tour := false
 var _is_client := false
 
 
@@ -669,6 +680,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var column_probe := false
 	var route := false
 	var route_comfort := false
+	var spawner_preview := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -789,6 +801,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			route = true
 		elif arg == ARG_ROUTE_COMFORT:
 			route_comfort = true
+		elif arg == ARG_SPAWNER_PREVIEW:
+			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -855,6 +869,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._column_probe = column_probe and (hud or join)
 	node._route_tour = route and hud
 	node._route_comfort_tour = route_comfort and hud
+	node._spawner_preview_tour = spawner_preview and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -862,7 +877,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _route_comfort_tour:
+	if _spawner_preview_tour:
+		_run_spawner_preview_tour()
+	elif _route_comfort_tour:
 		_run_route_comfort_tour()
 	elif _route_tour:
 		_run_route_tour()
@@ -9633,6 +9650,99 @@ func _run_route_comfort_tour() -> void:
 	print("Probe: gespeichert (entfernt) %s – %s" % [report["ok"], report["lines"]])
 	_route_comfort_copy_log("entfernt")
 	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- Spawner-Vorschau (#142) ---------------------------------------------------------
+
+func _spawner_preview_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau142_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand der Vorschau im Log („Probe:“): Bereich, Kapseln mit Label und
+## Stelle, Zeile des Zeit-Seltenen, Button, Hinweis, Infofeld.
+func _spawner_preview_log(label: String, mode: BuildMode) -> void:
+	var editor := mode.get_spawner_editor()
+	var preview := editor.get_preview()
+	var panel := editor.get_panel()
+	var capsules := PackedStringArray()
+	for entry in preview.get_entries():
+		var at: Transform3D = entry["transform"]
+		capsules.append("%s @ (%.1f, %.1f, %.1f)" % [entry["text"], at.origin.x, at.origin.y, at.origin.z])
+	var area := editor.get_area()
+	print("Probe: %s – Bereich %s, %d Kapseln [%s], Zeit-Selten „%s“, Button aktiv %s, Hinweis „%s“, Infofeld „%s“" % [
+			label, BuildSelection.node_path_of(area) if area != null else "–", capsules.size(),
+			"; ".join(capsules), panel.get_preview_rare_text(), not panel.get_preview_button().disabled,
+			panel.get_preview_hint(), mode.info_text().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#142): Spawner-Vorschau im Banditenlager (Kreis,
+## Kolonne, geänderte Anzahl, Meldung ohne Gegner). Speichert nichts.
+func _run_spawner_preview_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var camp := _zone(&"banditenlager")
+	if mode == null or camp == null:
+		push_error("UiScreenshots: Bau-Modus oder Banditenlager fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	var table_hashes := _build_table_hashes()
+	_build_redirect_saves(mode)
+	var editor := mode.get_spawner_editor()
+	var panel := editor.get_panel()
+	var preview := editor.get_preview()
+	# 1. Gruppe1 (Kreis, Radius 7): Vorschau mit drei Banditen.
+	var group := camp.get_node(^"Enemies/Gruppe1") as EnemySpawnArea
+	mode.select_node(group)
+	_build_look(mode, group.global_position + Vector3(0, 0, -5), Vector3(-3, 18, 18))
+	panel.get_preview_button().pressed.emit()
+	await _wait(0.6)
+	_spawner_preview_log("Tour Kreis", mode)
+	await _shot(_spawner_preview_name("01_vorschau_kreis"))
+	# 2. Patrouille (Route, Kolonne): alle am ersten Wegpunkt.
+	var patrol := camp.get_node(^"Enemies/Patrouille") as EnemySpawnArea
+	mode.select_node(patrol)
+	var first := patrol.get_route_positions()[0] if patrol.has_route() else patrol.global_position
+	_build_look(mode, first + Vector3(0, 0, -2), Vector3(-4, 7, 10))
+	panel.get_preview_button().pressed.emit()
+	await _wait(0.6)
+	_spawner_preview_log("Tour Patrouille", mode)
+	await _shot(_spawner_preview_name("02_vorschau_patrouille"))
+	# 3. Gruppe1: Anzahl 3 → 6 und Stufe 7–8 (ungespeichert), Vorschau weg,
+	# neue Vorschau mit den neuen Werten.
+	mode.select_node(group)
+	(panel.get_field("anzahl") as TableTextField).enter_text("6")
+	(panel.get_field("stufe_max") as TableTextField).enter_text("8")
+	(panel.get_field("stufe_min") as TableTextField).enter_text("7")
+	print("Probe: nach der Änderung %d Kapseln" % preview.get_capsule_count())
+	panel.get_preview_button().pressed.emit()
+	_build_look(mode, group.global_position + Vector3(0, 0, -5), Vector3(-3, 18, 18))
+	await _wait(0.6)
+	_spawner_preview_log("Tour geänderte Werte", mode)
+	await _shot(_spawner_preview_name("03_neue_vorschau_geaenderte_werte"))
+	# 4. Meldung ohne Gegner (fehlende IDs nachgestellt, die Datenprüfung
+	# ließe sie nicht zu).
+	preview.enemy_row = func(_id: StringName) -> TableRow: return null
+	panel.get_preview_button().pressed.emit()
+	await _wait(0.6)
+	_spawner_preview_log("Tour ohne Gegner", mode)
+	await _shot(_spawner_preview_name("04_meldung_ohne_gegner"))
+	print("Probe: echte Gebiets-Szenen unverändert %s, Tabellen unverändert %s" % [
+			_build_zone_hashes() == hashes, _build_table_hashes() == table_hashes])
 	mode.stop()
 	mode.changes.clear()
 	get_tree().quit()
