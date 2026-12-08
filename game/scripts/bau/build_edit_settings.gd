@@ -63,3 +63,8 @@ extends Resource
 @export var spawn_preview_max: int = 50
 @export var spawn_preview_height: float = 2.0
 @export var spawn_preview_radius: float = 0.4
+## Skalieren (#136): Schritt der Tasten +/− und kleinster bzw. größter
+## gleichmäßiger Größenfaktor (auch fürs Zahlenfeld „Größe“).
+@export var scale_step: float = 0.1
+@export var scale_min: float = 0.25
+@export var scale_max: float = 4.0

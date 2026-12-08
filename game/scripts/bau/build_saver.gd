@@ -245,7 +245,7 @@ static func _state_has_node(state: SceneState, node_path: String) -> bool:
 	return false
 
 
-## Wert {x, z, yaw} eines Knotens aus einem SceneState oder {} (fehlt).
+## Wert {x, z, yaw, scale} eines Knotens aus einem SceneState oder {} (fehlt).
 static func scene_state_value(state: SceneState, node_path: String) -> Dictionary:
 	for idx in state.get_node_count():
 		var path := String(state.get_node_path(idx)).trim_prefix("./")
@@ -258,7 +258,8 @@ static func scene_state_value(state: SceneState, node_path: String) -> Dictionar
 				t = state.get_node_property_value(idx, p)
 			elif prop == &"position":
 				t.origin = state.get_node_property_value(idx, p)
-		return BuildChanges.make_value(t.origin.x, t.origin.z, BuildSelection.yaw_of(t.basis))
+		return BuildChanges.make_value(t.origin.x, t.origin.z, BuildSelection.yaw_of(t.basis),
+				BuildSelection.scale_of(t.basis))
 	return {}
 
 

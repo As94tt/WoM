@@ -18,7 +18,8 @@ extends RefCounted
 ## Klickbereich ist ein Würfel um diese Markierung.
 ##
 ## Werte: Position X/Z und Drehung um die Hochachse in den lokalen
-## Koordinaten des Elternknotens (siehe BuildChanges). Die Höhe bleibt, wie
+## Koordinaten des Elternknotens, seit #136 der gleichmäßige Größenfaktor
+## (siehe BuildChanges; skalierbar nur nach can_scale). Die Höhe bleibt, wie
 ## sie ist; Knoten mit Geländeanpassung (GroundSnap, PlaceholderPost mit
 ## snap_to_ground, GatherNode) setzen sie nach einer Bewegung neu.
 
@@ -41,6 +42,9 @@ const SKIP_NAMES: Array[StringName] = [&"Area", &"LootSparkle", &"DebugArea"]
 ## nach Speichern und Neustart folgen.
 const RESTART_HINT := "Navigation, Karte und NPCs erst nach Speichern und Neustart."
 const RESTART_COLLECTIONS: Array[StringName] = [&"Buildings", &"Npcs", &"Props"]
+## Achslängen, die weniger als das voneinander abweichen, gelten als
+## gleichmäßige Skalierung (#136).
+const UNIFORM_TOLERANCE := 0.001
 
 
 ## Gebiet, zu dessen Szene node gehört, oder null.
@@ -118,17 +122,53 @@ static func yaw_of(basis: Basis) -> float:
 	return atan2(basis.z.x, basis.z.z)
 
 
-## Wert {x, z, yaw} des Knotens in den Koordinaten seines Elternknotens.
+## Gleichmäßiger Größenfaktor einer Basis (#136): Mittel der drei
+## Achslängen (bei ungleichmäßiger Skalierung also der Mittelwert).
+static func scale_of(basis: Basis) -> float:
+	var s := basis.get_scale().abs()
+	return (s.x + s.y + s.z) / 3.0
+
+
+## Alle drei Achsen gleich lang (#136)? Sonst zeigt das Zahlenfeld „–“.
+static func is_uniform_scale(basis: Basis) -> bool:
+	var s := basis.get_scale().abs()
+	return maxf(s.x, maxf(s.y, s.z)) - minf(s.x, minf(s.y, s.z)) <= UNIFORM_TOLERANCE
+
+
+## Basis mit dem gleichmäßigen Größenfaktor target (#136): Drehung und
+## Neigung bleiben. Eine ungleichmäßige Skalierung wird dabei vereinheitlicht.
+static func with_scale(basis: Basis, target: float) -> Basis:
+	var current := scale_of(basis)
+	if is_uniform_scale(basis) and current > 0.000001:
+		return basis * (target / current)
+	return basis.orthonormalized() * target
+
+
+## Darf skaliert werden (#136)? Nur Szenen-Instanzen unter Buildings und
+## Props (wie Löschen und Kopieren, ohne Spawnbereiche); Punkte, NPCs,
+## Sammelobjekte, Platzhalter und Spawner bleiben bei Faktor 1.
+static func can_scale(node: Node) -> bool:
+	return is_selectable(node) and node.scene_file_path != "" \
+			and DELETABLE_COLLECTIONS.has(node.get_parent().name)
+
+
+## Wert {x, z, yaw, scale} des Knotens in den Koordinaten seines
+## Elternknotens (scale seit #136).
 static func get_value(node: Node3D) -> Dictionary:
-	return BuildChanges.make_value(node.position.x, node.position.z, yaw_of(node.transform.basis))
+	return BuildChanges.make_value(node.position.x, node.position.z, yaw_of(node.transform.basis),
+			scale_of(node.transform.basis))
 
 
-## Wert setzen: X/Z, Drehung um die Hochachse (Skalierung und Neigung
-## bleiben), danach die Höhe ans Gelände anpassen, wo der Knoten das tut.
+## Wert setzen: X/Z, Drehung um die Hochachse (Neigung bleibt), seit #136 der
+## Größenfaktor (nur wenn der Wert einen hat und er sich ändert; eine
+## ungleichmäßige Skalierung bleibt sonst unangetastet), danach die Höhe ans
+## Gelände anpassen, wo der Knoten das tut.
 static func apply_value(node: Node3D, value: Dictionary) -> void:
 	var t := node.transform
 	var delta := angle_difference(yaw_of(t.basis), float(value["yaw"]))
 	t.basis = Basis(Vector3.UP, delta) * t.basis
+	if value.has("scale") and absf(scale_of(t.basis) - float(value["scale"])) > BuildChanges.EPSILON:
+		t.basis = with_scale(t.basis, float(value["scale"]))
 	t.origin.x = float(value["x"])
 	t.origin.z = float(value["z"])
 	node.transform = t
@@ -177,7 +217,7 @@ static func value_at_world(node: Node3D, world_xz: Vector2) -> Dictionary:
 	if zone != null:
 		world_xz = clamp_to_rect(zone.get_rect(), world_xz)
 	var local := world_to_local_xz(node, world_xz)
-	return BuildChanges.make_value(local.x, local.y, yaw_of(node.transform.basis))
+	return BuildChanges.make_value(local.x, local.y, yaw_of(node.transform.basis), scale_of(node.transform.basis))
 
 
 ## Hüllbox der sichtbaren Meshes in den Koordinaten von node; Größe null,

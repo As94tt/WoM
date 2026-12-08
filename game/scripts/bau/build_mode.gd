@@ -1047,11 +1047,12 @@ func unique_node_name(zone: Node, parent: String, base: String) -> String:
 	return "%s%d" % [base, n]
 
 
-## Szene an Welt-X/Z setzen (Höhe = Gelände, Drehung yaw um die Hochachse)
-## in Props des Gebiets an dieser Stelle. Ein Schritt im Verlauf; das neue
-## Objekt ist danach ausgewählt. null (mit Hinweis), wenn der Punkt in
-## keinem Gebiet liegt oder die Szene fehlt.
-func place_scene(scene_path: String, world_xz: Vector2, yaw: float) -> Node3D:
+## Szene an Welt-X/Z setzen (Höhe = Gelände, Drehung yaw um die Hochachse,
+## seit #136 gleichmäßiger Größenfaktor scale, auf scale_min … scale_max
+## begrenzt) in Props des Gebiets an dieser Stelle. Ein Schritt im Verlauf;
+## das neue Objekt ist danach ausgewählt. null (mit Hinweis), wenn der Punkt
+## in keinem Gebiet liegt oder die Szene fehlt.
+func place_scene(scene_path: String, world_xz: Vector2, yaw: float, scale := 1.0) -> Node3D:
 	var zone := zone_at(world_xz)
 	if zone == null:
 		show_notice(OUTSIDE_ZONES)
@@ -1062,8 +1063,13 @@ func place_scene(scene_path: String, world_xz: Vector2, yaw: float) -> Node3D:
 		return null
 	var world := Vector3(world_xz.x, ground_height(world_xz.x, world_xz.y), world_xz.y)
 	var entry := {"scene": scene_path, "parent": String(PROPS), "name": unique_name(zone, PROPS, scene_path),
-			"transform": Transform3D(Basis(Vector3.UP, yaw), _to_parent_local(zone, PROPS, world))}
+			"transform": Transform3D(Basis(Vector3.UP, yaw) * clamp_scale(scale), _to_parent_local(zone, PROPS, world))}
 	return _add_step("%s setzen" % entry["name"], zone.scene_file_path, entry)
+
+
+## Größenfaktor auf settings.scale_min … scale_max begrenzt (#136).
+func clamp_scale(scale: float) -> float:
+	return clampf(scale, settings.scale_min, settings.scale_max)
 
 
 ## Ausgewähltes Objekt löschen (nur Instanzen unter Buildings/Props, sonst
