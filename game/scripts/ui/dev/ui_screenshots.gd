@@ -457,6 +457,15 @@ extends Node
 ##                                        eine Kopie unter user://bau_tour/
 ##                                        gespeichert. Dateien
 ##                                        bau146_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-route-komfort
+##                                        Werkzeug „Route“ (#151) im Banditenlager
+##                                        (offline, Bau-Modus): Klick auf die
+##                                        Linie der Patrouille fügt einen
+##                                        Wegpunkt ein, Panel mit „Früher“,
+##                                        „Später“ und „Route entfernen“, Route
+##                                        entfernt; jeweils in eine Kopie unter
+##                                        user://bau_tour/ gespeichert. Dateien
+##                                        bau151_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -519,6 +528,7 @@ const ARG_PATROL_PROBE := "--ui-screenshots-patrouille-probe"
 const ARG_COLUMN := "--ui-screenshots-kolonne"
 const ARG_COLUMN_PROBE := "--ui-screenshots-kolonne-probe"
 const ARG_ROUTE := "--ui-screenshots-route"
+const ARG_ROUTE_COMFORT := "--ui-screenshots-route-komfort"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -589,6 +599,7 @@ var _patrol_probe := false
 var _column_tour := false
 var _column_probe := false
 var _route_tour := false
+var _route_comfort_tour := false
 var _is_client := false
 
 
@@ -657,6 +668,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var column := false
 	var column_probe := false
 	var route := false
+	var route_comfort := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -775,6 +787,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			column_probe = true
 		elif arg == ARG_ROUTE:
 			route = true
+		elif arg == ARG_ROUTE_COMFORT:
+			route_comfort = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -840,6 +854,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._column_tour = column and hud
 	node._column_probe = column_probe and (hud or join)
 	node._route_tour = route and hud
+	node._route_comfort_tour = route_comfort and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -847,7 +862,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _route_tour:
+	if _route_comfort_tour:
+		_run_route_comfort_tour()
+	elif _route_tour:
 		_run_route_tour()
 	elif _column_probe:
 		if _is_client:
@@ -9523,6 +9540,98 @@ func _run_route_tour() -> void:
 	await _wait(0.6)
 	_route_log("Tour gespeichert", mode)
 	await _shot(_route_name("05_gespeichert"))
+	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- Werkzeug „Route“: Einfügen, Reihenfolge, Route entfernen (#151) ----------------
+
+func _route_comfort_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau151_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Wegpunkte der Kopie banditenlager.tscn unter user://bau_tour/ im Log.
+func _route_comfort_copy_log(label: String) -> void:
+	var copy := BUILD_TOUR_DIR.path_join("scenes/world/zones/banditenlager.tscn")
+	var lines := PackedStringArray()
+	for line in FileAccess.get_file_as_string(copy).split("\n"):
+		if line.contains("Patrouille/Route") or line.contains("route_modus") or line.contains("name=\"Route\""):
+			lines.append(line)
+	print("Probe: %s – Kopie banditenlager.tscn: %s" % [label, " | ".join(lines)])
+
+
+## Bildschirmfoto-Tour (#151): an der Patrouille im Banditenlager einen
+## Wegpunkt per Klick auf die Linie einfügen, mit „Später“ umsortieren und die
+## Route entfernen; jeweils speichern (nur in Kopien unter user://bau_tour/).
+func _run_route_comfort_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var camp := _zone(&"banditenlager")
+	if mode == null or camp == null:
+		push_error("UiScreenshots: Bau-Modus oder Banditenlager fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	_build_redirect_saves(mode)
+	mode.select_tool(&"route")
+	var tool := mode.get_active_tool() as BuildRouteTool
+	var patrol := camp.get_node(^"Enemies/Patrouille") as EnemySpawnArea
+	mode.select_node(patrol)
+	_build_look(mode, patrol.global_position, Vector3(-30, 60, 30))
+	await _wait(0.6)
+	# 1. Klick auf die Linie Sued → Nord (echter Klick über die Kamera).
+	var markers := BuildSelection.route_markers(patrol)
+	var on_line := BuildSelection.marker_position(markers[0]).lerp(BuildSelection.marker_position(markers[1]), 0.3)
+	var screen := get_viewport().get_camera_3d().unproject_position(on_line + Vector3.UP * 0.1)
+	print("Probe: Linie unter dem Klick – %s" % [tool.pick_segment(screen)])
+	tool.press(screen)
+	tool.release(screen)
+	# Eingefügten Punkt zur Seite ziehen, damit die neue Ecke sichtbar ist.
+	var inserted := tool.get_active_point()
+	var side := BuildSelection.marker_position(BuildSelection.route_markers(patrol)[inserted])
+	tool.move_point_to(inserted, Vector2(side.x + 12, side.z))
+	await _wait(0.6)
+	_route_log("Tour eingefügt", mode)
+	await _shot(_route_comfort_name("01_eingefuegt"))
+	var report := mode.save()
+	print("Probe: gespeichert (eingefügt) %s – %s" % [report["ok"], report["lines"]])
+	_route_comfort_copy_log("eingefügt")
+	# 2. Panel: Wegpunkt 2 aktiv, „Später“ gedrückt (Nummer 3).
+	var panel := mode.get_spawner_editor().get_panel()
+	panel.get_later_button().pressed.emit()
+	await _wait(0.6)
+	print("Probe: Früher frei %s, Später frei %s, Route entfernen sichtbar %s, Verlauf „%s“" % [
+			not panel.get_earlier_button().disabled, not panel.get_later_button().disabled,
+			panel.is_route_edit_visible(), mode.history.get_undo_name()])
+	_route_log("Tour später", mode)
+	await _shot(_route_comfort_name("02_panel_frueher_spaeter"))
+	report = mode.save()
+	print("Probe: gespeichert (umsortiert) %s – %s" % [report["ok"], report["lines"]])
+	_route_comfort_copy_log("umsortiert")
+	# 3. „Route entfernen“: wieder ein Kreis.
+	panel.get_remove_route_button().pressed.emit()
+	await _wait(0.6)
+	print("Probe: Route entfernt – Route-Knoten %s, Radius-Griff %s, route_modus %d, Verlauf „%s“" % [
+			patrol.get_route_node() != null, BuildSelection.has_radius_handle(patrol), patrol.route_modus,
+			mode.history.get_undo_name()])
+	_route_log("Tour entfernt", mode)
+	await _shot(_route_comfort_name("03_route_entfernt"))
+	report = mode.save()
+	print("Probe: gespeichert (entfernt) %s – %s" % [report["ok"], report["lines"]])
+	_route_comfort_copy_log("entfernt")
 	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
 	mode.stop()
 	mode.changes.clear()
