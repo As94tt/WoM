@@ -260,6 +260,7 @@ func _ready() -> void:
 	_toolbar.visible = false
 	_toolbar.close_requested.connect(stop)
 	_toolbar.tool_selected.connect(select_tool)
+	_toolbar.value_handler = set_field_value
 	_overlay = BuildOverlay.new()
 	_overlay.settings = settings
 	_overlay.visible = false
@@ -468,6 +469,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not _active:
 		return
+	# Tippen in ein Textfeld (#136: Zahlenfeld, Suchfeld des Katalogs):
+	# Tasten ohne Strg (Pfeile, R, +/−, Entf) wirken nicht auf die Welt.
+	if event is InputEventKey and not (event as InputEventKey).is_command_or_control_pressed() \
+			and get_viewport().gui_get_focus_owner() is LineEdit and not event.is_action_pressed(CANCEL_ACTION):
+		return
 	if event.is_action_pressed(CANCEL_ACTION) and not event.is_echo():
 		if _active_tool == null or not _active_tool.handle_cancel():
 			stop()
@@ -535,6 +541,19 @@ func _on_players_changed() -> void:
 
 ## Infofeld: Kameraposition, Tempo, gewähltes Werkzeug und dessen Zeile.
 func info_text() -> String:
+	var sections := info_sections()
+	var lines: PackedStringArray = sections["head"]
+	if sections["values"] != "":
+		lines.append(sections["values"])
+	lines.append_array(sections["tail"])
+	return "\n".join(lines)
+
+
+## Infofeld in drei Teilen (#136): {"head": Zeilen bis zur Auswahlzeile,
+## "values": Zeile „X … · Z … · Drehung … · Größe …“ (ohne Auswahl ""),
+## "tail": die übrigen Zeilen}. In der Werkzeugleiste steht an der Stelle
+## von "values" das Zahlenfeld.
+func info_sections() -> Dictionary:
 	var p := _camera.global_position if _camera.is_inside_tree() else _camera.position
 	var lines: PackedStringArray = ["Kamera: %s / %s / %s · Blick %d° · Tempo %s m/s" % [
 			StatFormat.number(p.x, 1), StatFormat.number(p.y, 1), StatFormat.number(p.z, 1),
@@ -542,8 +561,14 @@ func info_text() -> String:
 	if _active_tool != null:
 		var tool_info := _active_tool.get_info_text()
 		lines.append("Werkzeug: %s%s" % [_active_tool.title, " · " + tool_info if tool_info != "" else ""])
+	var head := lines
+	var values := ""
+	lines = PackedStringArray()
 	if is_instance_valid(_selected):
-		lines.append_array(BuildSelection.describe(_selected))
+		var described := BuildSelection.describe(_selected)
+		head.append(described[0])
+		values = described[1]
+		lines.append_array(described.slice(2))
 		# Im Werkzeug „Route“ (#146) löscht Entf Wegpunkte, nicht den Spawner.
 		if _active_tool is BuildRouteTool:
 			pass
@@ -563,11 +588,63 @@ func info_text() -> String:
 	if changes.has_dirty():
 		lines.append(unsaved_text())
 	lines.append_array(get_save_report())
-	return "\n".join(lines)
+	return {"head": head, "values": values, "tail": lines}
 
 
 func _update_info() -> void:
-	_toolbar.set_info(info_text())
+	var sections := info_sections()
+	_toolbar.set_info("\n".join(sections["head"]), "\n".join(sections["tail"]))
+	# Zahlenfeld (#136): nur bei Auswahl; „Größe“ nur bei skalierbaren Objekten bedienbar.
+	var node := get_selected()
+	_toolbar.set_values(BuildSelection.value_texts(node) if node != null else {},
+			node != null and BuildSelection.can_scale(node))
+
+
+## Wert aus dem Zahlenfeld übernehmen (#136): field ist &"x", &"z", &"yaw"
+## (Grad) oder &"scale", text die Eingabe (Komma oder Punkt, „−“ oder „-“).
+## X/Z werden wie beim Ziehen an die Gebietsgrenze geklemmt, die Größe auf
+## scale_min … scale_max (jeweils mit Hinweis). Ein Schritt im Verlauf.
+## Rückgabe: "" (übernommen oder unverändert) oder die Fehlermeldung (auch
+## als Hinweis im Infofeld).
+func set_field_value(field: StringName, text: String) -> String:
+	var node := get_selected()
+	if node == null:
+		return ""
+	var number: Variant = BuildSelection.parse_number(text)
+	if number == null or not is_finite(number):
+		return _field_error(NOT_A_NUMBER % text.strip_edges())
+	var before := BuildSelection.get_value(node)
+	var after := before.duplicate()
+	match field:
+		&"x", &"z":
+			after[String(field)] = float(number)
+			var world := BuildSelection.local_to_world_xz(node, Vector2(after["x"], after["z"]))
+			var zone := BuildSelection.zone_of(node)
+			if zone != null and not _rect_contains(zone.get_rect(), world):
+				var local := BuildSelection.world_to_local_xz(node, BuildSelection.clamp_to_rect(zone.get_rect(), world))
+				after["x"] = local.x
+				after["z"] = local.y
+				show_notice(CLAMPED_TO_ZONE)
+		&"yaw":
+			after["yaw"] = wrapf(deg_to_rad(float(number)), -PI, PI)
+		&"scale":
+			if not BuildSelection.can_scale(node):
+				return _field_error(NOT_SCALABLE)
+			after["scale"] = clamp_scale(float(number))
+			if absf(float(after["scale"]) - float(number)) > BuildChanges.EPSILON:
+				show_notice(scale_limit_text())
+		_:
+			return ""
+	# Ein neuer Wert beginnt einen eigenen Schritt (keine Zusammenfassung mit Tasten).
+	history.break_merge()
+	commit_value(node, before, after)
+	_update_info()
+	return ""
+
+
+func _field_error(message: String) -> String:
+	show_notice(message)
+	return message
 
 
 func _show_message(message: String) -> void:

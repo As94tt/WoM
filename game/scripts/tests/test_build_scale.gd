@@ -509,3 +509,122 @@ func test_ungleichmaessig_vereinheitlichen() -> void:
 	check(BuildSelection.is_uniform_scale(big.transform.basis), "+ vereinheitlicht")
 	check_near(BuildSelection.scale_of(big.transform.basis), 4.0 / 3.0 + 0.1, 0.001, "auf Mittelwert + Schritt")
 	_teardown()
+
+
+# --- Zahlenfeld ----------------------------------------------------------------------
+
+func test_zahl_lesen_und_schreiben() -> void:
+	check_near(float(BuildSelection.parse_number("12,5")), 12.5, EPS, "Komma")
+	check_near(float(BuildSelection.parse_number(" -3.25 ")), -3.25, EPS, "Punkt, Leerzeichen")
+	check_near(float(BuildSelection.parse_number("−70,00")), -70.0, EPS, "typografisches Minus")
+	check_near(float(BuildSelection.parse_number("45°")), 45.0, EPS, "Gradzeichen")
+	check(BuildSelection.parse_number("abc") == null, "keine Zahl")
+	check(BuildSelection.parse_number("") == null, "leer")
+	check_equal(BuildSelection.format_fixed(-70.0, 2), "−70,00", "zwei Nachkommastellen, Minus")
+	check_equal(BuildSelection.format_fixed(10.0, 2), "10,00", "ganze Zahl mit ,00")
+	check_equal(BuildSelection.format_fixed(-0.001, 2), "0,00", "nie „−0,00“")
+	check_equal(BuildSelection.format_fixed(15.4, 0), "15", "ganze Grad")
+
+
+func test_zahlenfeld() -> void:
+	_setup("zahlenfeld")
+	var toolbar := _mode.get_toolbar()
+	check(not toolbar.is_value_row_visible(), "ohne Auswahl kein Zahlenfeld")
+	var big := _node("Buildings/BigTree")
+	_mode.select_node(big)
+	check(toolbar.is_value_row_visible(), "mit Auswahl sichtbar")
+	check_equal(toolbar.get_value_edit(&"x").text, "10,00", "X angezeigt")
+	check_equal(toolbar.get_value_edit(&"z").text, "−15,00", "Z angezeigt")
+	check_equal(toolbar.get_value_edit(&"yaw").text, "0", "Drehung angezeigt")
+	check_equal(toolbar.get_value_edit(&"scale").text, "1,00", "Größe angezeigt")
+	check(toolbar.get_value_edit(&"scale").editable, "Größe bedienbar")
+	check(toolbar.get_info().contains("Auswahl: BigTree"), "Auswahlzeile über dem Zahlenfeld")
+	var steps := _mode.history.undo_count()
+	# Enter übernimmt: je Feld ein Schritt.
+	check(toolbar.enter_value(&"x", "12,5"), "X übernommen")
+	check_near(big.position.x, 12.5, EPS, "X = 12,5")
+	check_equal(toolbar.get_value_edit(&"x").text, "12,50", "Feld zeigt den neuen Wert")
+	check(not toolbar.get_value_edit(&"x").has_focus(), "Enter gibt den Fokus an die Welt")
+	check(toolbar.enter_value(&"yaw", "-90"), "Drehung übernommen")
+	check_near(rad_to_deg(BuildSelection.yaw_of(big.transform.basis)), -90.0, 0.01, "Drehung −90°")
+	check(toolbar.enter_value(&"scale", "2"), "Größe übernommen")
+	check_near(BuildSelection.scale_of(big.transform.basis), 2.0, EPS, "Größe 2")
+	check_equal(_mode.history.get_undo_name(), "BigTree skalieren", "Schritt „skalieren“")
+	check_equal(_mode.history.undo_count(), steps + 3, "drei Eingaben = drei Schritte")
+	# Unverändert übernehmen: kein Schritt.
+	check(toolbar.enter_value(&"z", toolbar.get_value_edit(&"z").text), "unverändert ok")
+	check_equal(_mode.history.undo_count(), steps + 3, "unverändert: kein Schritt")
+	# Ungültig: rot, nichts übernommen, Esc stellt her.
+	check(not toolbar.enter_value(&"z", "abc"), "keine Zahl: nicht übernommen")
+	check_equal(toolbar.get_value_edit(&"z").theme_type_variation, TableField.INVALID_VARIATION, "rot markiert")
+	check(_mode.info_text().contains("Keine Zahl: „abc“."), "Hinweis im Infofeld")
+	check_near(big.position.z, -15.0, EPS, "Z unverändert")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	toolbar.get_value_edit(&"z").gui_input.emit(esc)
+	check_equal(toolbar.get_value_edit(&"z").text, "−15,00", "Esc: alter Wert")
+	check_equal(toolbar.get_value_edit(&"z").theme_type_variation, &"", "Esc: nicht mehr rot")
+	check(not toolbar.get_value_edit(&"z").has_focus(), "Esc: Fokus an die Welt")
+	check(_mode.is_active(), "Esc im Feld beendet den Bau-Modus nicht")
+	check(_mode.get_selected() == big, "Esc im Feld hebt die Auswahl nicht auf")
+	# Feld verlassen übernimmt.
+	var z_edit := toolbar.get_value_edit(&"z")
+	z_edit.grab_focus()
+	z_edit.text = "-10"
+	z_edit.release_focus()
+	check_near(big.position.z, -10.0, EPS, "Feld verlassen übernimmt")
+	# Ungültig und verlassen: verworfen.
+	z_edit.grab_focus()
+	z_edit.text = "x"
+	z_edit.release_focus()
+	check_near(big.position.z, -10.0, EPS, "ungültig verlassen: nichts übernommen")
+	check_equal(z_edit.text, "−10,00", "… und alter Wert angezeigt")
+	# Tasten im Feld wirken nicht auf die Welt (Pfeil hoch würde verschieben).
+	z_edit.grab_focus()
+	var up := InputEventKey.new()
+	up.physical_keycode = KEY_UP
+	up.keycode = KEY_UP
+	up.pressed = true
+	_mode._unhandled_input(up)
+	check_near(big.position.z, -10.0, EPS, "Pfeiltaste im Feld verschiebt nicht")
+	z_edit.release_focus()
+	# Gebietsgrenze und Größengrenzen.
+	check(toolbar.enter_value(&"x", "99999"), "X weit draußen")
+	var rect := _zone.get_rect()
+	check_near(big.global_position.x, rect.end.x, 0.01, "X an der Gebietsgrenze geklemmt")
+	check(_mode.info_text().contains(BuildMode.CLAMPED_TO_ZONE), "Hinweis „geklemmt“")
+	check(toolbar.enter_value(&"scale", "10"), "Größe 10")
+	check_near(BuildSelection.scale_of(big.transform.basis), 4.0, EPS, "auf 4 begrenzt")
+	check(_mode.info_text().contains("Größe nur von 0,25 bis 4,00."), "Hinweis Größengrenze")
+	# Rückgängig: Schritt für Schritt.
+	_mode.undo()
+	check_near(BuildSelection.scale_of(big.transform.basis), 2.0, EPS, "Rückgängig: Größe 2")
+	_mode.undo()
+	check_near(big.position.x, 12.5, EPS, "Rückgängig: X 12,5")
+	check_equal(toolbar.get_value_edit(&"x").text, "12,50", "Feld folgt dem Rückgängig")
+	# Speichern und neu laden.
+	var report := _mode.save()
+	check(report["ok"], "gespeichert: %s" % [report["lines"]])
+	var scene := ResourceLoader.load(_copy, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	var reloaded := scene.instantiate()
+	var saved := reloaded.get_node(^"Buildings/BigTree") as Node3D
+	check_near(saved.position.x, 12.5, 0.01, "neu geladen: X")
+	check_near(saved.position.z, -10.0, 0.01, "neu geladen: Z")
+	check_near(rad_to_deg(BuildSelection.yaw_of(saved.transform.basis)), -90.0, 0.01, "neu geladen: Drehung")
+	check_near(BuildSelection.scale_of(saved.transform.basis), 2.0, 0.001, "neu geladen: Größe")
+	reloaded.free()
+	# Nicht skalierbar: Größe ausgegraut.
+	var point: Node3D = null
+	for child in _node("Points").get_children():
+		if BuildSelection.is_selectable(child):
+			point = child
+			break
+	_mode.select_node(point)
+	check(not toolbar.get_value_edit(&"scale").editable, "Punkt: Größe ausgegraut")
+	check_equal(_mode.set_field_value(&"scale", "2"), BuildMode.NOT_SCALABLE, "Punkt: Größe abgelehnt")
+	_mode.select_node(null)
+	check(not toolbar.is_value_row_visible(), "Auswahl aufgehoben: Zahlenfeld weg")
+	_teardown()
+	_check_real_files_unchanged()
