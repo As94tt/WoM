@@ -15,10 +15,15 @@ extends RefCounted
 ## - Gruppe löschen: nur, was BuildSelection.can_delete erlaubt; Spawner
 ##   werden in Gruppen nicht mitgelöscht (sie dürfen aber mitverschoben
 ##   werden). Meldung „1 von 3 nicht gelöscht: …“; der Rest bleibt gewählt.
-## - Drehen, Größe und Kopieren der Gruppe folgen in W2b-4 (#159).
+## - Gruppe drehen (#159, W2b-4): R/Umschalt+R drehen alle Positionen um den
+##   gemeinsamen Mittelpunkt (Mittelwert der Positionen, nicht gerastet) und
+##   jedes Objekt um denselben Winkel; kein Nachrasten. Verließe ein Objekt
+##   sein Gebiet, wird der ganze Schritt abgelehnt (Hinweis). Tastenfolgen
+##   werden über merge_key („gruppe-drehen|…“) ein Schritt.
 ## Rein lokal, kein RPC (der Bau-Modus gibt es nur offline).
 
 const GROUP_SINGLE_ONLY := "Drehen, Größe und Kopieren nur bei einem Objekt."
+const LEAVES_ZONE := "Gruppe würde das Gebiet verlassen: nichts geändert."
 const NOT_DELETED := "%d von %d nicht gelöscht: %s."
 const SPAWNER_SINGLE := "Spawner einzeln löschen"
 const ONLY_BUILDINGS_PROPS := "nur Objekte unter Buildings und Props"
@@ -131,6 +136,15 @@ func nudge(direction: Vector2) -> bool:
 ## schon am Ziel). merge: Pfeiltastenfolgen zusammenfassen. false, wenn
 ## sich nichts geändert hat.
 func commit_move(start: Dictionary, merge := false) -> bool:
+	return commit_values(start, "bewegen", "gruppe|" if merge else "")
+
+
+## Änderung seit start (die Knoten stehen schon am Ziel) als ein Schritt
+## „3 Objekte <verb>“ im Verlauf (BuildMode.apply_group_values). merge_prefix
+## ≠ "": Tastenfolgen mit demselben Präfix und denselben Knoten werden ein
+## Schritt (eigener Präfix je Befehl, damit Drehen nicht mit Bewegen
+## verschmilzt). false (und Ausgangslage), wenn sich nichts geändert hat.
+func commit_values(start: Dictionary, verb: String, merge_prefix := "") -> bool:
 	var before: Array[Dictionary] = []
 	var after: Array[Dictionary] = []
 	var keys := PackedStringArray()
@@ -156,10 +170,10 @@ func commit_move(start: Dictionary, merge := false) -> bool:
 		restore(start)
 		return false
 	keys.sort()
-	mode.history.add_step(step_name(after.size(), "bewegen", String((start.keys()[0] as Node).name)),
+	mode.history.add_step(step_name(after.size(), verb, String((start.keys()[0] as Node).name)),
 			mode.apply_group_values.bind(after, anchor_index),
 			mode.apply_group_values.bind(before, anchor_index),
-			"gruppe|" + ",".join(keys) if merge else "")
+			merge_prefix + ",".join(keys) if merge_prefix != "" else "")
 	return true
 
 
@@ -179,6 +193,48 @@ func _clamp_to_zones(start: Dictionary, delta: Vector2) -> Vector2:
 		points.append(start[node]["world"])
 		rects.append(zone.get_rect())
 	return clamp_delta(points, rects, delta)
+
+
+# --- Drehen (#159) -------------------------------------------------------------------
+
+## Gruppe um steps Drehschritte (settings.rotate_step_deg; positiv = nach
+## rechts, im Uhrzeigersinn von oben) um den gemeinsamen Mittelpunkt drehen.
+## Ein Schritt im Verlauf; false (mit Hinweis), wenn ein Objekt sein Gebiet
+## verlassen würde.
+func rotate(steps: int) -> bool:
+	if steps == 0 or get_nodes().is_empty():
+		return false
+	var angle := -steps * deg_to_rad(mode.settings.rotate_step_deg)
+	var start := capture()
+	var targets := BuildGroupTransform.rotate_points(_points(start), BuildGroupTransform.center(_points(start)), angle)
+	if not BuildGroupTransform.all_inside(targets, _rects(start)):
+		mode.show_notice(LEAVES_ZONE)
+		return false
+	var i := 0
+	for node: Node3D in start:
+		var value := BuildSelection.value_at_world(node, targets[i])
+		value["yaw"] = wrapf(float(start[node]["value"]["yaw"]) + angle, -PI, PI)
+		value["scale"] = start[node]["value"]["scale"]
+		BuildSelection.apply_value(node, value)
+		i += 1
+	return commit_values(start, "drehen", "gruppe-drehen|")
+
+
+## Welt-XZ aller Knoten aus start (Reihenfolge wie start).
+func _points(start: Dictionary) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	for node: Variant in start:
+		result.append(start[node]["world"])
+	return result
+
+
+## Gebietsrechteck je Knoten aus start (ohne Gebiet: Rect2() = keine Grenze).
+func _rects(start: Dictionary) -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	for node: Variant in start:
+		var zone := BuildSelection.zone_of(node) if is_instance_valid(node) else null
+		result.append(zone.get_rect() if zone != null else Rect2())
+	return result
 
 
 # --- Löschen ------------------------------------------------------------------------

@@ -939,12 +939,13 @@ func nudge_target(node: Node3D, direction: Vector2) -> Vector2:
 
 ## Ausgewähltes Objekt um steps Drehschritte drehen (positiv = nach rechts,
 ## im Uhrzeigersinn von oben gesehen), relativ zur vorhandenen Drehung.
+## Seit #159 dreht es eine Gruppe um ihren Mittelpunkt (BuildMultiSelection.rotate).
 func rotate_selected(steps: int) -> bool:
 	var node := get_selected()
 	if node == null or steps == 0:
 		return false
-	if _group_single_only():
-		return false
+	if is_multi_selected():
+		return _multi.rotate(steps)
 	var before := BuildSelection.get_value(node)
 	var after := before.duplicate()
 	after["yaw"] = wrapf(float(before["yaw"]) - steps * deg_to_rad(settings.rotate_step_deg), -PI, PI)
