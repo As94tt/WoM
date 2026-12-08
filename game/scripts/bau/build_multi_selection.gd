@@ -1,0 +1,281 @@
+class_name BuildMultiSelection
+extends RefCounted
+## Mehrfachauswahl des Bau-Modus (Ticket #156, W2b-3). Gehört zu BuildMode
+## (BuildMode.get_selection, select_nodes, toggle_selected); BuildMode behält
+## den Anker (get_selected = zuletzt gewähltes bzw. angeklicktes Objekt).
+##
+## - Auswahlmenge: Reihenfolge der Wahl, ohne Doppelte, nur auswählbare
+##   Knoten; gelöschte oder entfernte Knoten fallen von selbst heraus.
+## - Gruppe verschieben (Ziehen, Pfeiltasten): Raster und Gebietsgrenze
+##   gelten für den Anker, alle anderen bekommen denselben Versatz. Der
+##   Versatz wird so begrenzt, dass kein Objekt sein Gebiet verlässt (die
+##   Gruppe bleibt starr). Ein Schritt im Verlauf („3 Objekte bewegen“,
+##   BuildMode.apply_group_values); Pfeiltasten werden über merge_key (die
+##   sortierten Knotenpfade) zusammengefasst.
+## - Gruppe löschen: nur, was BuildSelection.can_delete erlaubt; Spawner
+##   werden in Gruppen nicht mitgelöscht (sie dürfen aber mitverschoben
+##   werden). Meldung „1 von 3 nicht gelöscht: …“; der Rest bleibt gewählt.
+## - Drehen, Größe und Kopieren der Gruppe folgen in W2b-4 (#159).
+## Rein lokal, kein RPC (der Bau-Modus gibt es nur offline).
+
+const GROUP_SINGLE_ONLY := "Drehen, Größe und Kopieren nur bei einem Objekt."
+const NOT_DELETED := "%d von %d nicht gelöscht: %s."
+const SPAWNER_SINGLE := "Spawner einzeln löschen"
+const ONLY_BUILDINGS_PROPS := "nur Objekte unter Buildings und Props"
+const NOTHING_DELETABLE := "Nichts gelöscht: %s."
+## So viele Namen nennt die Auswahlzeile, danach „und 2 weitere“.
+const NAMES_SHOWN := 3
+
+var mode: BuildMode = null
+var _nodes: Array[Node3D] = []
+
+
+func _init(build_mode: BuildMode) -> void:
+	mode = build_mode
+
+
+# --- Auswahlmenge ------------------------------------------------------------------
+
+## Gewählte Knoten in der Reihenfolge der Wahl (nur gültige im Baum).
+func get_nodes() -> Array[Node3D]:
+	var result: Array[Node3D] = []
+	for node in _nodes:
+		if is_instance_valid(node) and node.is_inside_tree():
+			result.append(node)
+	return result
+
+
+func size() -> int:
+	return get_nodes().size()
+
+
+func has(node: Node3D) -> bool:
+	return node != null and get_nodes().has(node)
+
+
+## Menge setzen (Doppelte und nicht auswählbare fallen weg).
+func set_nodes(nodes: Array) -> void:
+	_nodes.clear()
+	for node: Variant in nodes:
+		if is_instance_valid(node) and node is Node3D and BuildSelection.is_selectable(node) and not _nodes.has(node):
+			_nodes.append(node)
+
+
+func erase(node: Node3D) -> void:
+	_nodes.erase(node)
+
+
+# --- Verschieben --------------------------------------------------------------------
+
+## Ausgangslage aller gewählten Knoten: {Knoten: {"value": Wert, "world":
+## Welt-XZ}} (für Vorschau, Abbruch und den Verlaufsschritt).
+func capture() -> Dictionary:
+	var start := {}
+	for node in get_nodes():
+		start[node] = {"value": BuildSelection.get_value(node), "world": _xz(node)}
+	return start
+
+
+## Versatz delta so begrenzen, dass jeder Punkt in seinem Rechteck bleibt
+## (Rand inklusive). Liegt ein Punkt schon außerhalb, darf er stehen bleiben.
+static func clamp_delta(points: Array[Vector2], rects: Array[Rect2], delta: Vector2) -> Vector2:
+	var lo := Vector2(-INF, -INF)
+	var hi := Vector2(INF, INF)
+	for i in points.size():
+		var p := points[i]
+		var r := rects[i]
+		lo.x = maxf(lo.x, minf(r.position.x - p.x, 0.0))
+		lo.y = maxf(lo.y, minf(r.position.y - p.y, 0.0))
+		hi.x = minf(hi.x, maxf(r.end.x - p.x, 0.0))
+		hi.y = minf(hi.y, maxf(r.end.y - p.y, 0.0))
+	return Vector2(clampf(delta.x, lo.x, hi.x), clampf(delta.y, lo.y, hi.y))
+
+
+## Vorschau ohne Verlaufseintrag: Gruppe so verschieben, dass anchor (aus
+## start) bei anchor_world landet; der Versatz wird an den Gebietsgrenzen
+## aller Objekte begrenzt. Rückgabe: angewandter Versatz.
+func preview_move(start: Dictionary, anchor: Node3D, anchor_world: Vector2) -> Vector2:
+	if not start.has(anchor):
+		return Vector2.ZERO
+	var delta := anchor_world - (start[anchor]["world"] as Vector2)
+	delta = _clamp_to_zones(start, delta)
+	_apply_delta(start, delta)
+	return delta
+
+
+## Ausgangslage wiederherstellen (Abbruch).
+func restore(start: Dictionary) -> void:
+	for node: Variant in start:
+		if is_instance_valid(node):
+			BuildSelection.apply_value(node, start[node]["value"])
+
+
+## Gruppe um einen Pfeiltasten-Schritt verschieben (Ziel des Ankers wie
+## BuildMode.nudge_target). false, wenn ein Objekt sein Gebiet verlassen
+## würde (wie bei einem einzelnen Objekt) oder nichts gewählt ist.
+func nudge(direction: Vector2) -> bool:
+	var anchor := mode.get_selected()
+	if anchor == null or direction == Vector2.ZERO:
+		return false
+	var start := capture()
+	var delta := mode.nudge_target(anchor, direction) - _xz(anchor)
+	for node: Node3D in start:
+		var zone := BuildSelection.zone_of(node)
+		if zone != null and not BuildMode._rect_contains(zone.get_rect(), (start[node]["world"] as Vector2) + delta):
+			return false
+	_apply_delta(start, delta)
+	return commit_move(start, true)
+
+
+## Verschiebung seit start als ein Schritt im Verlauf (die Knoten stehen
+## schon am Ziel). merge: Pfeiltastenfolgen zusammenfassen. false, wenn
+## sich nichts geändert hat.
+func commit_move(start: Dictionary, merge := false) -> bool:
+	var before: Array[Dictionary] = []
+	var after: Array[Dictionary] = []
+	var keys := PackedStringArray()
+	var anchor := mode.get_selected()
+	var anchor_index := 0
+	var changed := false
+	for node: Variant in start:
+		if not is_instance_valid(node):
+			continue
+		var zone_path := BuildSelection.zone_path_of(node)
+		var node_path := BuildSelection.node_path_of(node)
+		var old_value: Dictionary = start[node]["value"]
+		var new_value := BuildSelection.get_value(node)
+		if not BuildChanges.values_equal(old_value, new_value):
+			changed = true
+		mode.changes.note_base(zone_path, node_path, old_value)
+		if node == anchor:
+			anchor_index = before.size()
+		before.append({"zone_path": zone_path, "node_path": node_path, "value": old_value})
+		after.append({"zone_path": zone_path, "node_path": node_path, "value": new_value})
+		keys.append("%s|%s" % [zone_path, node_path])
+	if not changed:
+		restore(start)
+		return false
+	keys.sort()
+	mode.history.add_step(step_name(after.size(), "bewegen", String((start.keys()[0] as Node).name)),
+			mode.apply_group_values.bind(after, anchor_index),
+			mode.apply_group_values.bind(before, anchor_index),
+			"gruppe|" + ",".join(keys) if merge else "")
+	return true
+
+
+func _apply_delta(start: Dictionary, delta: Vector2) -> void:
+	for node: Variant in start:
+		if is_instance_valid(node):
+			BuildSelection.apply_value(node, BuildSelection.value_at_world(node, (start[node]["world"] as Vector2) + delta))
+
+
+func _clamp_to_zones(start: Dictionary, delta: Vector2) -> Vector2:
+	var points: Array[Vector2] = []
+	var rects: Array[Rect2] = []
+	for node: Variant in start:
+		var zone := BuildSelection.zone_of(node) if is_instance_valid(node) else null
+		if zone == null:
+			continue
+		points.append(start[node]["world"])
+		rects.append(zone.get_rect())
+	return clamp_delta(points, rects, delta)
+
+
+# --- Löschen ------------------------------------------------------------------------
+
+## Gewählte Objekte löschen, soweit erlaubt (ohne Spawner); ein Schritt im
+## Verlauf. Nicht gelöschte bleiben gewählt, Hinweis „n von m nicht
+## gelöscht: …“. false, wenn nichts gelöscht werden durfte.
+func delete() -> bool:
+	var nodes := get_nodes()
+	var removes: Array[Dictionary] = []
+	var adds: Array[Dictionary] = []
+	var kept: Array[Dictionary] = []
+	var reasons := PackedStringArray()
+	for node in nodes:
+		var zone_path := BuildSelection.zone_path_of(node)
+		var node_path := BuildSelection.node_path_of(node)
+		var reason := ""
+		if BuildSelection.is_spawn_area(node):
+			reason = SPAWNER_SINGLE
+		elif not BuildSelection.can_delete(node):
+			reason = ONLY_BUILDINGS_PROPS
+		if reason != "":
+			kept.append({"zone_path": zone_path, "node_path": node_path})
+			if not reasons.has(reason):
+				reasons.append(reason)
+			continue
+		removes.append({"zone_path": zone_path, "node_path": node_path})
+		adds.append({"zone_path": zone_path, "entry": mode._entry_of(node)})
+	if removes.is_empty():
+		mode.show_notice(NOTHING_DELETABLE % "; ".join(reasons))
+		return false
+	mode.history.add_step(step_name(removes.size(), "löschen", String(adds[0]["entry"]["name"])),
+			mode.apply_group_remove.bind(removes, kept), mode.apply_group_add.bind(adds))
+	if not kept.is_empty():
+		mode.show_notice(NOT_DELETED % [kept.size(), nodes.size(), "; ".join(reasons)])
+	return true
+
+
+# --- Anzeige ------------------------------------------------------------------------
+
+## Name eines Verlaufsschritts: „Zaun bewegen“ (ein Objekt) bzw.
+## „3 Objekte bewegen“.
+static func step_name(count: int, verb: String, single_name: String) -> String:
+	return "%s %s" % [single_name, verb] if count == 1 else "%d Objekte %s" % [count, verb]
+
+
+## „Zaun, Zaun2, Baum“ bzw. ab vier Namen „Zaun, Zaun2, Baum und 2 weitere“.
+static func names_text(names: PackedStringArray) -> String:
+	if names.size() <= NAMES_SHOWN:
+		return ", ".join(names)
+	var rest := names.size() - NAMES_SHOWN
+	return "%s und %d %s" % [", ".join(names.slice(0, NAMES_SHOWN)), rest, "weiteres" if rest == 1 else "weitere"]
+
+
+## Zeilen fürs Infofeld bei einer Gruppe: Auswahlzeile „Auswahl: 3 Objekte
+## · Zaun, Zaun2, Baum · Wolfswiese“ (mehrere Gebiete: „Gebiete:
+## Wolfswiese, Startdorf“), danach der Neustart-Hinweis (falls ein Objekt
+## ihn braucht) und die Tastenzeile (nur Gruppenbefehle).
+func describe() -> PackedStringArray:
+	var nodes := get_nodes()
+	var names := PackedStringArray()
+	var zones := PackedStringArray()
+	var restart := false
+	var deletable := false
+	for node in nodes:
+		names.append(String(node.name))
+		var zone := BuildSelection.zone_of(node)
+		var zone_name := zone.get_display_name() if zone != null else "–"
+		if not zones.has(zone_name):
+			zones.append(zone_name)
+		restart = restart or BuildSelection.needs_restart_hint(node)
+		deletable = deletable or (BuildSelection.can_delete(node) and not BuildSelection.is_spawn_area(node))
+	var where := zones[0] if zones.size() == 1 else "Gebiete: %s" % ", ".join(zones)
+	var lines: PackedStringArray = ["Auswahl: %d Objekte · %s · %s" % [nodes.size(), names_text(names), where]]
+	if restart:
+		lines.append(BuildSelection.RESTART_HINT)
+	if deletable:
+		lines.append("%s löscht" % InputLabels.shortcut_for_action(BuildMode.DELETE_ACTION))
+	return lines
+
+
+## Auswählbare Knoten aus nodes, deren Weltposition auf dem Bildschirm im
+## Rechteck rect liegt (vor der Kamera, sichtbar).
+static func nodes_in_rect(nodes: Array[Node3D], camera: Camera3D, rect: Rect2) -> Array[Node3D]:
+	var result: Array[Node3D] = []
+	if camera == null:
+		return result
+	for node in nodes:
+		if not is_instance_valid(node) or not BuildSelection.is_pickable(node):
+			continue
+		var position := node.global_position
+		if camera.is_position_behind(position):
+			continue
+		if rect.has_point(camera.unproject_position(position)):
+			result.append(node)
+	return result
+
+
+static func _xz(node: Node3D) -> Vector2:
+	return Vector2(node.global_position.x, node.global_position.z)

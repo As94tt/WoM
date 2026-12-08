@@ -184,7 +184,8 @@ func refresh() -> void:
 
 
 func _on_selection_changed(node: Node3D) -> void:
-	var area := node as EnemySpawnArea
+	# Mehrfachauswahl (#156): Panel aus, auch wenn der Anker ein Spawner ist.
+	var area := node as EnemySpawnArea if not build_mode.is_multi_selected() else null
 	if area != _area or not build_mode.is_active():
 		# Abwahl oder anderer Bereich: Vorschau weg (#142).
 		clear_preview()
