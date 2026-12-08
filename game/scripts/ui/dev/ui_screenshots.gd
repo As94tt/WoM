@@ -434,6 +434,19 @@ extends Node
 ##                                        alle 2 s ihre Positionen aus
 ##                                        („Probe:“); A lässt sich angreifen und
 ##                                        verschwindet, B fotografiert
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-kolonne
+##                                        Patrouille als Kolonne (#148) im
+##                                        Banditenlager mit Overlay (F8):
+##                                        unterwegs, an der Wende, Kampf, nach
+##                                        dem Kampf wieder in Formation, nach
+##                                        dem Tod des Anführers. Dateien
+##                                        ki148_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-kolonne-probe
+##   --join <IP> --ui-screenshots=<Ordner> --ui-screenshots-kolonne-probe
+##                                        Zwei-Instanzen-Probe (#148): A und B
+##                                        geben alle 2 s die Positionen der
+##                                        Kolonne aus („Probe:“, Host-Zeit), A
+##                                        tötet den Anführer, B fotografiert
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -493,6 +506,8 @@ const ARG_FLIGHT := "--ui-screenshots-flucht"
 const ARG_FLIGHT_PROBE := "--ui-screenshots-flucht-probe"
 const ARG_PATROL := "--ui-screenshots-patrouille"
 const ARG_PATROL_PROBE := "--ui-screenshots-patrouille-probe"
+const ARG_COLUMN := "--ui-screenshots-kolonne"
+const ARG_COLUMN_PROBE := "--ui-screenshots-kolonne-probe"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -560,6 +575,8 @@ var _flight_tour := false
 var _flight_probe := false
 var _patrol_tour := false
 var _patrol_probe := false
+var _column_tour := false
+var _column_probe := false
 var _is_client := false
 
 
@@ -625,6 +642,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var flight_probe := false
 	var patrol := false
 	var patrol_probe := false
+	var column := false
+	var column_probe := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -737,6 +756,10 @@ static func start_if_requested(tree: SceneTree) -> void:
 			patrol = true
 		elif arg == ARG_PATROL_PROBE:
 			patrol_probe = true
+		elif arg == ARG_COLUMN:
+			column = true
+		elif arg == ARG_COLUMN_PROBE:
+			column_probe = true
 		elif arg == ARG_POOLS_PROBE:
 			pools_probe = true
 	if dir == "":
@@ -799,6 +822,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._flight_probe = flight_probe and (hud or join)
 	node._patrol_tour = patrol and hud
 	node._patrol_probe = patrol_probe and (hud or join)
+	node._column_tour = column and hud
+	node._column_probe = column_probe and (hud or join)
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -806,7 +831,14 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _patrol_probe:
+	if _column_probe:
+		if _is_client:
+			_run_column_probe_client()
+		else:
+			_run_column_probe_host()
+	elif _column_tour:
+		_run_column_tour()
+	elif _patrol_probe:
 		if _is_client:
 			_run_patrol_probe_client()
 		else:
@@ -8871,6 +8903,8 @@ func _patrol_log(label: String, enemies: Array) -> void:
 			var leash := zone.to_local(ai.leash_center) if zone != null else ai.leash_center
 			text += " Wegpunkt=%d Richtung=%+d läuft=%s Leine-Mitte=(%.1f, %.1f)" % [ai.route_index, ai.route_dir,
 					ai.is_patrolling(), leash.x, leash.z]
+			if ai.column_role >= 0:
+				text += " Kolonne=%s" % ("Anführer" if ai.column_role == 0 else "Folger %d" % ai.column_role)
 		parts.append(text)
 	print("Probe: %.2f s %s – %s" % [Network.host_time(), label, " | ".join(parts)])
 
@@ -8942,7 +8976,8 @@ func _run_patrol_tour() -> void:
 	while Time.get_ticks_msec() - start < 15000:
 		var walking := 0
 		for enemy: Enemy in patrol:
-			if enemy.get_ai().is_patrolling():
+			# Kolonne (#148): Folger laufen ihrem Platz nach, nicht der Route.
+			if enemy.get_ai().is_patrolling() or (enemy.get_ai().is_following() and enemy.get_ai().is_moving()):
 				walking += 1
 		if walking == patrol.size():
 			break
@@ -9131,6 +9166,240 @@ func _run_patrol_probe_client() -> void:
 				_ai_overview(_patrol_point(Vector3(9, 0, 0)), 62.0, 38.0)
 		await get_tree().process_frame
 	_patrol_log("Client Ende", patrol)
+	Network.leave_session()
+	await _wait(0.5)
+	get_tree().quit()
+
+
+# --- Kolonne (#148) ------------------------------------------------------------
+
+func _column_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "ki148_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Kolonne der Lagerpatrouille (nur Host) oder null.
+func _column_patrol(manager: EnemySpawnManager) -> EnemyPatrol:
+	var zone := _zone(&"banditenlager")
+	var area := zone.get_node_or_null(^"Enemies/Patrouille") as EnemySpawnArea if zone != null else null
+	return manager.get_patrol(area) if manager != null and area != null else null
+
+
+## Warten (Spieler am Leben halten), bis condition wahr ist. Gibt zurück, ob
+## sie eintrat.
+func _column_wait(condition: Callable, players: Array, limit: float) -> bool:
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < limit * 1000.0:
+		if condition.call():
+			return true
+		await _boss_wait_alive(players, 0.1)
+	return condition.call()
+
+
+## Stehen alle drei in der Kolonne und die Folger höchstens tolerance Meter
+## von ihrem Platz?
+static func _column_formed(patrol: EnemyPatrol, size: int, tolerance: float) -> bool:
+	if patrol == null or patrol.get_leader() == null:
+		return false
+	var column := patrol.get_column()
+	if column.size() < size:
+		return false
+	for k in range(1, column.size()):
+		var slot: Variant = column[k].get_ai().get_follow_target()
+		if slot == null or _boss_flat(column[k].global_position, slot) > tolerance:
+			return false
+	return true
+
+
+## Kamera schräg hinter den Anführer, Blick auf die Kolonne.
+func _column_camera(patrol: EnemyPatrol) -> void:
+	var leader := patrol.get_leader() if patrol != null else null
+	if leader == null:
+		return
+	var column := patrol.get_column()
+	var center := leader.global_position
+	for enemy in column:
+		center += enemy.global_position
+	center /= float(column.size() + 1)
+	_ai_overview(center, 9.0, 9.0)
+
+
+## Bildschirmfoto-Tour (#148) im Banditenlager: Kolonne unterwegs, an der
+## Wende (Nordtor), Kampf, nach dem Kampf wieder in Formation, nach dem Tod
+## des Anführers. Overlay (F8) zeigt Anführer und Folger. Speichert nichts.
+func _run_column_tour() -> void:
+	var world := await _await_world()
+	if world == null or not world.has_method(&"get_hud"):
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var manager := await _await_enemies()
+	var player: PlayerCharacter = world.get_local_player()
+	var overlays := world.find_children("*", "EnemyAiOverlay", true, false)
+	var patrol := _column_patrol(manager)
+	if manager == null or overlays.is_empty() or patrol == null:
+		push_error("UiScreenshots: Gegner, KI-Overlay oder Kolonne fehlen")
+		get_tree().quit(1)
+		return
+	var overlay := overlays[0] as EnemyAiOverlay
+	var plates_before := _spell_enemy_plates(world, true)
+	player.get_experience().request_dev("set_level", PATROL_HIGH_LEVEL)
+	await _wait(0.5)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var players: Array = [player]
+	_ai_place(world, _patrol_point(PATROL_WATCH), _patrol_point(Vector3(9, 0, 0)))
+	overlay.set_overlay_visible(true)
+	# 1. Unterwegs nach Norden: in Formation, Anführer vorn.
+	var formed: bool = await _column_wait(func() -> bool:
+		var leader := patrol.get_leader()
+		return leader != null and leader.get_ai().is_patrolling() and _column_formed(patrol, 3, 1.0) \
+				and _zone(&"banditenlager").to_local(leader.global_position).z < 20.0, players, 40.0)
+	_column_camera(patrol)
+	overlay.refresh()
+	_patrol_log("Kolonne unterwegs (%s)" % formed, patrol.get_column())
+	await _patrol_shot_named(_column_name("01_kolonne_unterwegs"))
+	# 2. Wende am Nordtor: Der Anführer läuft zurück an den Folgern vorbei.
+	var nord := _patrol_point(Vector3(9, 0, -35))
+	_ai_place(world, _patrol_point(Vector3(20, 0, -30)), nord)
+	var turned: bool = await _column_wait(func() -> bool:
+		var leader := patrol.get_leader()
+		return leader != null and leader.get_ai().route_dir == -1 and leader.get_ai().is_patrolling() \
+				and _boss_flat(leader.global_position, nord) > 3.0, players, 60.0)
+	_column_camera(patrol)
+	overlay.refresh()
+	_patrol_log("Kolonne an der Wende (%s)" % turned, patrol.get_column())
+	await _patrol_shot_named(_column_name("02_wende"))
+	# 3. Kampf: Spieler am Südtor, die Kolonne kommt heran und greift an.
+	_ai_place(world, _patrol_point(PATROL_AMBUSH), _patrol_point(Vector3(9, 0, 0)))
+	var ambush := _patrol_point(PATROL_AMBUSH)
+	await _column_wait(func() -> bool:
+		var leader := patrol.get_leader()
+		return leader != null and _boss_flat(leader.global_position, ambush) < 30.0, players, 60.0)
+	var members := patrol.get_members()
+	player.get_experience().request_dev("set_level", PATROL_LOW_LEVEL)
+	await _wait(0.3)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var fighting: bool = await _column_wait(func() -> bool:
+		return members.any(func(e: Enemy) -> bool: return is_instance_valid(e) and e.get_ai().state == EnemyAi.State.COMBAT),
+		players, 10.0)
+	await _boss_wait_alive(players, 2.0)
+	_ai_overview(player.global_position, 12.0, 10.0)
+	overlay.refresh()
+	_patrol_log("Kolonne im Kampf (%s)" % fighting, members)
+	await _patrol_shot_named(_column_name("03_kampf"))
+	# 4. Spieler verschwindet: alle kehren zurück, hängen sich an und gehen
+	# wieder in Formation.
+	player.get_experience().request_dev("set_level", PATROL_HIGH_LEVEL)
+	_ai_place(world, _patrol_point(Vector3(120, 0, 0)), _patrol_point(Vector3.ZERO))
+	await _column_wait(func() -> bool: return patrol.get_column().size() == members.size(), [], 30.0)
+	_ai_place(world, _patrol_point(PATROL_WATCH), _patrol_point(Vector3(9, 0, 0)))
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	var again: bool = await _column_wait(func() -> bool:
+		var leader := patrol.get_leader()
+		return leader != null and leader.get_ai().is_patrolling() and _column_formed(patrol, members.size(), 1.0),
+		players, 60.0)
+	await _boss_wait_alive(players, 1.0)
+	_column_camera(patrol)
+	overlay.refresh()
+	_patrol_log("Kolonne nach dem Kampf (%s)" % again, patrol.get_column())
+	await _patrol_shot_named(_column_name("04_nach_dem_kampf_in_formation"))
+	# 5. Tod des Anführers: der Nächste führt, die Kolonne läuft weiter.
+	var old := patrol.get_leader()
+	if old == null:
+		push_error("UiScreenshots: kein Anführer")
+		get_tree().quit(1)
+		return
+	if old != null:
+		Combat.deal_damage(null, old, old.get_stats().health, &"physisch")
+		if not old.is_dead():
+			old.get_stats().set_health(0.0)
+		old.get_combat().check_death()
+	await _column_wait(func() -> bool:
+		var leader := patrol.get_leader()
+		return leader != null and leader != old and leader.get_ai().is_patrolling() \
+				and _boss_flat(leader.global_position, old.global_position) > 4.0, players, 20.0)
+	var leader_now := patrol.get_leader()
+	if leader_now != null:
+		_ai_overview((leader_now.global_position + old.global_position) * 0.5, 10.0, 9.0)
+	overlay.refresh()
+	_patrol_log("Kolonne nach dem Tod des Anführers %s" % old.name, patrol.get_column())
+	await _patrol_shot_named(_column_name("05_nach_dem_tod_des_anfuehrers"))
+	overlay.set_overlay_visible(false)
+	_spell_enemy_plates(world, plates_before)
+	get_tree().quit()
+
+
+func _patrol_shot_named(file_name: String) -> void:
+	for i in 3:
+		await get_tree().process_frame
+	await _shot(file_name)
+
+
+## Zwei-Instanzen-Probe (#148), Host (A): Sobald der Client da ist, steht A
+## (grau) am Rand des Lagers und gibt alle 2 s die Kolonne aus; nach 20 s
+## tötet er den Anführer und beobachtet weiter.
+func _run_column_probe_host() -> void:
+	var world := await _await_world()
+	var manager := await _await_enemies()
+	var patrol := _column_patrol(manager)
+	if world == null or patrol == null:
+		push_error("UiScreenshots: Spielwelt oder Kolonne fehlen")
+		get_tree().quit(1)
+		return
+	for i in 240:
+		if world.get_all_players().size() >= 2:
+			break
+		await _wait(0.5)
+	print("Probe: Client ist da")
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", PATROL_HIGH_LEVEL)
+	_ai_place(world, _patrol_point(PATROL_WATCH), _patrol_point(Vector3(9, 0, 0)))
+	var players: Array = world.get_all_players()
+	for i in 12:
+		_patrol_log("Host Kolonne", _patrol_enemies())
+		await _boss_wait_alive(players, 2.0)
+	var old := patrol.get_leader()
+	if old != null:
+		print("Probe: Host %.2f s tötet Anführer %s" % [Network.host_time(), old.name])
+		old.get_stats().set_health(0.0)
+		old.get_combat().check_death()
+	for i in 10:
+		_patrol_log("Host Kolonne", _patrol_enemies())
+		await _boss_wait_alive(players, 2.0)
+	get_tree().quit()
+
+
+## Zwei-Instanzen-Probe (#148), Client (B): steht neben A, gibt alle 2 s aus,
+## wo er die Kolonne sieht (Host-Zeit), und fotografiert sie.
+func _run_column_probe_client() -> void:
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	player.get_experience().request_dev("set_level", PATROL_HIGH_LEVEL)
+	_spell_enemy_plates(world, true)
+	_ai_place(world, _patrol_point(PATROL_WATCH + Vector3(4, 0, 0)), _patrol_point(Vector3(9, 0, 0)))
+	await _wait(4.0)
+	get_viewport().warp_mouse(Vector2(get_viewport().get_visible_rect().size.x / 2.0, 60.0))
+	var start := Time.get_ticks_msec()
+	var shots := 0
+	while Time.get_ticks_msec() - start < 60000:
+		var column := _patrol_enemies()
+		if column.is_empty() and Time.get_ticks_msec() - start > 10000:
+			print("Probe: Client – Kolonne nicht mehr da (Host beendet)")
+			break
+		_patrol_log("Client Kolonne", column)
+		if not column.is_empty() and shots < 3 and Time.get_ticks_msec() - start > 6000 * (shots + 1):
+			var center := Vector3.ZERO
+			for enemy: Enemy in column:
+				center += enemy.global_position
+			_ai_overview(center / float(column.size()), 9.0, 9.0)
+			await _patrol_shot_named(_column_name("probe_client_%d" % (shots + 1)))
+			shots += 1
+		await _wait(2.0)
 	Network.leave_session()
 	await _wait(0.5)
 	get_tree().quit()

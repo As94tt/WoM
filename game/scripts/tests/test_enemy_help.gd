@@ -268,7 +268,8 @@ func test_getrennt_vom_gemeinsamen_angriff() -> void:
 ## eines anderen (Abstand der Mitten − beide Radien > Hilferuf-Radius), damit
 ## ein Ruf nicht alle Lagergruppen auf einmal zieht. Bereiche mit Route
 ## (#145, Patrouille): kürzester Abstand der Route (Strecken zwischen den
-## Wegpunkten) zum Kreisrand des anderen Bereichs.
+## Wegpunkten) zum Kreisrand des anderen Bereichs; läuft sie als Kolonne
+## (#148), abzüglich des Seitenversatzes patrouille_versatz.
 func test_banditenlager_abstaende() -> void:
 	var camp := (load(CAMP_SCENE) as PackedScene).instantiate() as Node3D
 	var areas: Array[EnemySpawnArea] = []
@@ -293,6 +294,8 @@ func test_banditenlager_abstaende() -> void:
 				check(not b.has_route(), "höchstens eine Route je Paar")
 				routes += 1
 				gap = _route_distance(a, Vector2(b.position.x, b.position.z)) - b.radius
+				if a.is_column():
+					gap -= Data.konstante(&"patrouille_versatz", 1.0)
 			else:
 				gap = Vector2(a.position.x - b.position.x, a.position.z - b.position.z).length() - a.radius - b.radius
 			check(gap > radius, "%s – %s: %.1f m Abstand von Rand zu Rand > %.0f m" % [a.name, b.name, gap, radius])
