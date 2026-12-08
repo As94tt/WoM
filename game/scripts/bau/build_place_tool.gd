@@ -19,12 +19,27 @@ extends BuildTool
 ##   der Bau-Modus.
 ## - Seit #155: Bei eingeschaltetem Raster (G) rastet die Vorschau und damit
 ##   der gesetzte Punkt auf grid_step; die Höhe folgt dem Gelände.
+## - Seit #155: Zwei Schalter in der Katalog-Leiste, „Zufällige Drehung“
+##   (ganze Grad 0–359) und „Zufällige Größe“ (random_scale_min …
+##   random_scale_max, zwei Nachkommastellen, auf scale_min … scale_max
+##   begrenzt), Standard aus, nur Sitzung. Gewürfelt wird beim Wählen eines
+##   Eintrags, beim Einschalten eines Schalters und nach jedem Setzen; die
+##   Vorschau zeigt Drehung und Größe des nächsten Objekts. Die Werte landen
+##   in der Transform des Verlaufsschritts (Rückgängig/Wiederholen ergeben
+##   dasselbe Objekt). Bei zufälliger Drehung dreht R die Vorschau nicht.
+##   Strg+D bleibt eine exakte Kopie.
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_catalog.tscn")
 
 var _panel: BuildCatalogPanel = null
 var _chosen := ""
 var _yaw := 0.0
+## Größenfaktor des nächsten Objekts (#155; ohne Zufall 1).
+var _scale := 1.0
+var _random_yaw := false
+var _random_scale := false
+## Würfel für Drehung und Größe (#155); Tests setzen rng.seed.
+var rng := RandomNumberGenerator.new()
 ## Letzter Punkt unter dem Mauszeiger (Vector3) oder null.
 var _target: Variant = null
 var _target_zone: WorldZone = null
@@ -39,6 +54,7 @@ var _measure_frames := 0
 func _init() -> void:
 	tool_id = &"objekte"
 	title = "Objekte"
+	rng.randomize()
 
 
 func _ready() -> void:
@@ -69,6 +85,9 @@ func get_panel() -> BuildCatalogPanel:
 		_panel.set_hint(controls_text())
 		_panel.item_chosen.connect(choose)
 		_panel.item_cleared.connect(clear_choice)
+		_panel.set_random(_random_yaw, _random_scale)
+		_panel.random_yaw_toggled.connect(set_random_yaw)
+		_panel.random_scale_toggled.connect(set_random_scale)
 	return _panel
 
 
@@ -82,11 +101,12 @@ static func controls_text() -> String:
 			InputLabels.shortcut_for_action(BuildMode.GRID_ACTION)]
 
 
-## Eintrag wählen (auch aus dem Katalog).
+## Eintrag wählen (auch aus dem Katalog); würfelt neu (#155).
 func choose(scene_path: String) -> void:
 	_chosen = scene_path
 	if _panel != null and _panel.get_chosen() != scene_path:
 		_panel.choose(scene_path)
+	roll()
 	_start_measure(scene_path)
 	_update_preview()
 
@@ -104,6 +124,60 @@ func get_chosen() -> String:
 
 func get_yaw() -> float:
 	return _yaw
+
+
+## Größenfaktor des nächsten Objekts (#155).
+func get_scale() -> float:
+	return _scale
+
+
+func is_random_yaw() -> bool:
+	return _random_yaw
+
+
+func is_random_scale() -> bool:
+	return _random_scale
+
+
+## Schalter „Zufällige Drehung“ (#155); einschalten würfelt gleich.
+func set_random_yaw(on: bool) -> void:
+	_random_yaw = on
+	if _panel != null:
+		_panel.set_random(_random_yaw, _random_scale)
+	if on:
+		_roll_yaw()
+	_update_preview()
+
+
+## Schalter „Zufällige Größe“ (#155); einschalten würfelt gleich, aus = 1.
+func set_random_scale(on: bool) -> void:
+	_random_scale = on
+	if _panel != null:
+		_panel.set_random(_random_yaw, _random_scale)
+	if on:
+		_roll_scale()
+	else:
+		_scale = 1.0
+	_update_preview()
+
+
+## Drehung und Größe des nächsten Objekts neu würfeln (nur, was an ist).
+func roll() -> void:
+	if _random_yaw:
+		_roll_yaw()
+	if _random_scale:
+		_roll_scale()
+
+
+## Ganze Grad 0–359, als Bogenmaß in −π … π.
+func _roll_yaw() -> void:
+	_yaw = wrapf(deg_to_rad(float(rng.randi_range(0, 359))), -PI, PI)
+
+
+func _roll_scale() -> void:
+	var settings := build_mode.settings if build_mode != null else BuildMode.EDIT_SETTINGS
+	var value := snappedf(rng.randf_range(settings.random_scale_min, settings.random_scale_max), 0.01)
+	_scale = clampf(value, settings.scale_min, settings.scale_max)
 
 
 ## Lokale Hüllbox der gewählten Szene (bis sie vermessen ist: Würfel mit
@@ -134,7 +208,9 @@ func get_info_text() -> String:
 		where = BuildMode.OUTSIDE_ZONES.trim_suffix(".")
 	else:
 		where = "Ziel: %s" % _target_zone.get_display_name()
-	return "Setzen: %s · Drehung %d° · %s" % [item.get("name", _chosen.get_file()), roundi(rad_to_deg(_yaw)), where]
+	var size := " · Größe %s" % BuildSelection.format_fixed(_scale, 2) if _random_scale else ""
+	return "Setzen: %s · Drehung %d°%s · %s" % [item.get("name", _chosen.get_file()), roundi(rad_to_deg(_yaw)),
+			size, where]
 
 
 func handle_input(event: InputEvent) -> bool:
@@ -186,15 +262,21 @@ func click(screen_position: Vector2) -> Node3D:
 	_update_preview()
 	if _target == null:
 		return null
-	var node := build_mode.place_scene(_chosen, Vector2(_target.x, _target.z), _yaw)
+	var node := build_mode.place_scene(_chosen, Vector2(_target.x, _target.z), _yaw, _scale)
+	# Zufall (#155): nach jedem Setzen das nächste Objekt würfeln.
+	if node != null:
+		roll()
 	_update_preview()
 	return node
 
 
 ## Vorschau drehen (positiv = nach rechts wie R); ohne Eintrag die Auswahl.
+## Bei zufälliger Drehung (#155) dreht R die Vorschau nicht.
 func rotate_preview(steps: int) -> void:
 	if _chosen == "":
 		build_mode.rotate_selected(steps)
+		return
+	if _random_yaw:
 		return
 	_yaw = wrapf(_yaw - steps * deg_to_rad(build_mode.settings.rotate_step_deg), -PI, PI)
 	_update_preview()
@@ -260,7 +342,10 @@ func _update_preview() -> void:
 	if _target == null:
 		build_mode.get_overlay().hide_placement()
 		return
-	build_mode.get_overlay().show_placement(get_preview_box(), Transform3D(Basis(Vector3.UP, _yaw), _target),
+	var box := get_preview_box()
+	# Größe des nächsten Objekts (#155): Hüllbox mitskalieren, Rand bleibt.
+	box = AABB(box.position * _scale, box.size * _scale)
+	build_mode.get_overlay().show_placement(box, Transform3D(Basis(Vector3.UP, _yaw), _target),
 			_target_zone != null)
 
 
