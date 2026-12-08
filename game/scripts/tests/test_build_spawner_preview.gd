@@ -3,10 +3,16 @@ extends TestSuite
 ## - Absicherung: Das Spiel würfelt nach dem Herausziehen der Würfel-Logik
 ##   (SpawnRoll) mit festem Startwert genau wie vorher (Gegnerart, Stufe,
 ##   selten, Stelle; Ergebnisse festgeschrieben).
-## Arbeitet mit einer Kopie von spawngruppen.csv unter user:// (eigene
-## Testzeilen); die echten Dateien werden nur gelesen (Prüfsumme
+## - Vorschau im Bau-Modus (Trainingsgelände): Kreis, feste Punkte, Route
+##   und Kolonne (Anzahl, Stellen, Label „Name, Stufe“), Selten per Chance
+##   und per Zeit, ungespeicherte Werte wirken auf die nächste Vorschau,
+##   Verschwinden bei Änderung, Abwahl, Speichern, Rückgängig und Löschen,
+##   Button bei Eingabe- und Prüffehlern deaktiviert, Meldung ohne Gegner.
+## Arbeitet mit Kopien von spawngruppen.csv und training.tscn unter user://
+## (eigene Testzeilen); die echten Dateien werden nur gelesen (Prüfsumme
 ## vorher/nachher).
 
+const SOURCE := "res://scenes/world/zones/training.tscn"
 const SPAWN := "res://data/tables/spawngruppen.csv"
 const ZONE_DIR := "res://scenes/world/zones"
 const TABLE_DIR := "res://data/tables"
@@ -65,6 +71,8 @@ var _real_hashes: Dictionary = {}
 var _table_copy := ""
 var _real_data: DataSet = null
 var _root: Node3D = null
+var _zone: WorldZone = null
+var _mode: BuildMode = null
 
 
 func before_all() -> void:
@@ -92,6 +100,7 @@ func before_all() -> void:
 
 
 func after_all() -> void:
+	_teardown()
 	if _real_data != null:
 		Data._data = _real_data
 	if is_instance_valid(_root):
@@ -218,3 +227,296 @@ func test_manager_fuellt_unveraendert() -> void:
 	for i in mini(result.size(), EXPECTED_MANAGER.size()):
 		check_equal(result[i], EXPECTED_MANAGER[i], "Gegner %d" % i)
 	holder.free()
+
+
+# --- Vorschau im Bau-Modus -----------------------------------------------------
+
+## Kopien unter DIR/sub (Trainingsgelände, spawngruppen.csv), Gebiet im
+## Baum, Bau-Modus, der in die Kopien schreibt.
+func _setup(sub: String) -> void:
+	_teardown()
+	var dir := DIR.path_join(sub)
+	_remove_dir(dir)
+	DirAccess.make_dir_recursive_absolute(dir)
+	var scene_copy := dir.path_join("training.tscn")
+	var table_copy := dir.path_join("spawngruppen.csv")
+	for pair: Array in [[SOURCE, scene_copy], [SPAWN, table_copy]]:
+		var f := FileAccess.open(pair[1], FileAccess.WRITE)
+		f.store_buffer(FileAccess.get_file_as_bytes(pair[0]))
+		f.close()
+	var scene := ResourceLoader.load(scene_copy, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	_zone = scene.instantiate() as WorldZone
+	_zone.scene_file_path = scene_copy
+	tree.root.add_child(_zone)
+	_mode = BuildMode.new()
+	_mode.editor_check = func() -> bool: return true
+	_mode.online_check = func() -> bool: return false
+	_mode.saver.backup_dir = dir.path_join("sicherung")
+	_mode.saver.check_dir = dir.path_join("pruefung")
+	_mode.saver.editor_layout_path = dir.path_join("editor_layout.cfg")
+	_mode.saver.refresh_cache = false
+	_mode.table_saver.path_resolver = func(_file: String) -> String: return table_copy
+	_mode.table_saver.backup_dir = dir.path_join("sicherung")
+	_mode.table_saver.check_dir = dir.path_join("pruefung")
+	_mode.table_saver.reload_after_save = false
+	tree.root.add_child(_mode)
+	_mode.register_tool(BuildSelectTool.new())
+	_mode.start()
+	_preview().set_seed(142)
+
+
+func _teardown() -> void:
+	if is_instance_valid(_mode):
+		_mode.stop()
+		_mode.free()
+	if is_instance_valid(_zone):
+		_zone.free()
+	_mode = null
+	_zone = null
+	tree.paused = false
+
+
+func _area(area_name: String) -> EnemySpawnArea:
+	return _zone.get_node(NodePath("Enemies/" + area_name)) as EnemySpawnArea
+
+
+func _panel() -> BuildSpawnerPanel:
+	return _mode.get_spawner_editor().get_panel()
+
+
+func _preview() -> BuildSpawnerPreview:
+	return _mode.get_spawner_editor().get_preview()
+
+
+## „Vorschau“ drücken wie mit der Maus.
+func _press_preview() -> int:
+	var button := _panel().get_preview_button()
+	if button.disabled:
+		return -1
+	button.pressed.emit()
+	return _preview().get_capsule_count()
+
+
+## Anzeigename eines Gegners aus gegner.csv.
+func _name(enemy_id: StringName) -> String:
+	return str(Data.gegner(enemy_id).get_value("name"))
+
+
+## Route mit Wegpunkten (lokal zum Bereich) zur Laufzeit anlegen (nicht im
+## Verlauf, nur für die Vorschau).
+func _add_route(area: EnemySpawnArea, points: Array[Vector3]) -> void:
+	var route := Node3D.new()
+	route.name = EnemySpawnArea.ROUTE_NODE
+	area.add_child(route)
+	for i in points.size():
+		var marker := Marker3D.new()
+		marker.name = "Wegpunkt%d" % (i + 1)
+		marker.position = points[i]
+		route.add_child(marker)
+
+
+func test_vorschau_kreis() -> void:
+	_setup("kreis")
+	var area := _area("Woelfe")
+	_mode.select_node(area)
+	var button := _panel().get_preview_button()
+	check(button.visible and not button.disabled, "Button „Vorschau“ sichtbar und bedienbar")
+	check_equal(button.text, "Vorschau", "Beschriftung")
+	check_equal(button.tooltip_text, BuildSpawnerPanel.PREVIEW_TIP, "Tooltip")
+	check_equal(button.focus_mode, Control.FOCUS_NONE, "kein Fokus")
+	check_equal(_panel().get_preview_hint(), "", "vor dem ersten Klick kein Hinweis")
+	check_equal(_press_preview(), 4, "Anzahl 4 aus training_woelfe: vier Kapseln")
+	var rare := 0
+	var wolf := _name(&"wolf_jung")
+	var center := Vector2(area.global_position.x, area.global_position.z)
+	for entry in _preview().get_entries():
+		var at: Transform3D = entry["transform"]
+		check(Vector2(at.origin.x, at.origin.z).distance_to(center) <= area.radius + EPS,
+				"im Kreis (Radius %s): %s" % [area.radius, at.origin])
+		if entry["rare"]:
+			rare += 1
+			check_equal(entry["text"], "%s, Stufe 6 (selten)" % _name(&"grauschnauze"), "Seltener mit Zusatz")
+		else:
+			check(entry["text"] in ["%s, Stufe 1" % wolf, "%s, Stufe 2" % wolf, "%s, Stufe 3" % wolf],
+					"Label „Name, Stufe“: %s" % entry["text"])
+	check(rare <= 1, "höchstens ein Seltener")
+	check(_panel().get_preview_hint().begins_with("Vorschau zeigt den ungespeicherten Stand"), "Hinweis nach dem Klick")
+	check_equal(_panel().get_preview_rare_text(), "", "kein Zeit-Seltener")
+	# Kapseln: Graubox auf Sichtebene 2 mit Label darüber.
+	var capsule := _preview().get_child(0)
+	var body := capsule.get_node("Koerper") as MeshInstance3D
+	var label := capsule.get_node("Name") as Label3D
+	check(body.mesh is CapsuleMesh and is_equal_approx((body.mesh as CapsuleMesh).height, 2.0), "Kapsel 2 m")
+	check_equal(body.layers, 1 << (WorldZone.DEV_RENDER_LAYER - 1), "Sichtebene 2")
+	check_equal(((body.mesh as CapsuleMesh).material as StandardMaterial3D).albedo_color,
+			EnemySpawnArea.SPAWN_KIND.color, "Farbe aus spawn.tres")
+	check(label.no_depth_test and label.layers == 1 << (WorldZone.DEV_RENDER_LAYER - 1), "Label wie das Debug-Label")
+	check(capsule.get_node_or_null("Blick") != null, "Strich in Blickrichtung")
+	# Jeder Klick würfelt neu.
+	var first := str(_preview().get_entries().map(func(e: Dictionary) -> Vector3: return e["transform"].origin))
+	check_equal(_press_preview(), 4, "erneut vier")
+	var second := str(_preview().get_entries().map(func(e: Dictionary) -> Vector3: return e["transform"].origin))
+	check(first != second, "neu gewürfelt")
+	check_equal(_preview().get_child_count(), 4, "alte Kapseln ersetzt")
+	check(not _mode.changes.has_dirty(), "nichts ungespeichert")
+	_teardown()
+
+
+func test_vorschau_feste_punkte() -> void:
+	_setup("punkte")
+	_mode.select_node(_area("Hauptmann"))
+	check_equal(_press_preview(), 1, "ein fester Punkt: eine Kapsel")
+	var entry: Dictionary = _preview().get_entries()[0]
+	var throne := _area("Hauptmann").get_node("Thron") as Marker3D
+	check((entry["transform"] as Transform3D).origin.distance_to(throne.global_position) < EPS, "am Thron")
+	check_equal(entry["text"], "%s, Stufe 10" % _name(&"banditenhauptmann"), "Name und Stufe")
+	_teardown()
+
+
+func test_vorschau_route_und_kolonne() -> void:
+	_setup("route")
+	var area := _area("Hexer")
+	_add_route(area, [Vector3(0, 0, 6), Vector3(0, 0, -6)])
+	_mode.select_node(area)
+	# Ungespeichert: Anzahl 3 (gespeichert 1).
+	check((_panel().get_field("anzahl") as TableTextField).enter_text("3"), "Anzahl 3")
+	check_equal(_press_preview(), 3, "Route: drei Kapseln (ungespeicherte Anzahl)")
+	var points := area.get_route_positions()
+	var entries := _preview().get_entries()
+	for i in entries.size():
+		var expected := points[i % points.size()]
+		check((entries[i]["transform"] as Transform3D).origin.distance_to(expected) < EPS,
+				"Platz %d am Wegpunkt %d" % [i, i % points.size() + 1])
+	# Kolonne: gemeinsamer Angriff (ungespeichert) = alle am ersten Wegpunkt, seitlich versetzt.
+	_mode.commit_row(TABLE, "training_hexer", {"gemeinsamer_angriff": "ja"})
+	check_equal(_preview().get_capsule_count(), 0, "Änderung: Vorschau weg")
+	check_equal(_press_preview(), 3, "Kolonne: drei Kapseln")
+	for entry in _preview().get_entries():
+		var origin := (entry["transform"] as Transform3D).origin
+		check(absf(origin.z - points[0].z) < EPS and absf(origin.x - points[0].x) <= EnemySpawnArea.COLUMN_SPAWN_SPREAD + EPS,
+				"am ersten Wegpunkt, seitlich versetzt: %s" % origin)
+	_teardown()
+
+
+func test_vorschau_selten_per_zeit() -> void:
+	_setup("zeit")
+	_mode.select_node(_area("Woelfe"))
+	_mode.commit_row(TABLE, "training_woelfe", {"selten_chance": "0", "selten_zeit_min_s": "1200",
+			"selten_zeit_max_s": "2400"})
+	check_equal(_press_preview(), 4, "vier normale Kapseln")
+	for entry in _preview().get_entries():
+		check(not entry["rare"], "kein Seltener als Kapsel")
+	check_equal(_panel().get_preview_rare_text(), "Selten nach 20–40 min: %s, Stufe 6" % _name(&"grauschnauze"),
+			"Zeile des Zeit-Seltenen")
+	check_equal(_preview().get_rare_line(), _panel().get_preview_rare_text(), "Zeile aus der Vorschau")
+	# Ohne eigene Stufe: Bereich der Gruppe.
+	check_equal(BuildSpawnerPreview.rare_timer_text({"selten_gegner": "grauschnauze", "selten_stufe": 0,
+			"stufe_min": 1, "stufe_max": 3, "selten_zeit_min_s": 90.0, "selten_zeit_max_s": 90.0}),
+			"Selten nach 1,5 min: %s, Stufe 1–3" % _name(&"grauschnauze"), "ohne Stufe, feste Zeit")
+	_mode.clear_selection()
+	check_equal(_panel().get_preview_rare_text(), "", "Abwahl: Zeile weg")
+	_teardown()
+
+
+func test_ungespeicherte_werte_und_verschwinden() -> void:
+	_setup("verschwinden")
+	var area := _area("Woelfe")
+	_mode.select_node(area)
+	check_equal(_press_preview(), 4, "gespeichert: Anzahl 4")
+	# Änderung im Panel blendet aus, die neue Vorschau zeigt den neuen Wert.
+	check((_panel().get_field("anzahl") as TableTextField).enter_text("2"), "Anzahl 2")
+	check_equal(_preview().get_capsule_count(), 0, "Änderung: Vorschau weg")
+	check_equal(_panel().get_preview_hint(), "", "Änderung: Hinweis weg")
+	check_equal(_press_preview(), 2, "neue Vorschau: zwei Kapseln")
+	check_equal(int(Data.spawngruppe(&"training_woelfe").get_value("anzahl")), 4, "Daten unverändert (nicht gespeichert)")
+	# Rückgängig.
+	_mode.undo()
+	check_equal(_preview().get_capsule_count(), 0, "Rückgängig: Vorschau weg")
+	check_equal(_press_preview(), 4, "wieder vier")
+	# Radius über das Panel.
+	check(_panel().get_radius_field().enter_text("3"), "Radius 3")
+	check_equal(_preview().get_capsule_count(), 0, "Radius: Vorschau weg")
+	_press_preview()
+	for entry in _preview().get_entries():
+		var at: Transform3D = entry["transform"]
+		check(Vector2(at.origin.x - area.global_position.x, at.origin.z - area.global_position.z).length() <= 3.0 + EPS,
+				"im neuen Radius")
+	# Verschieben.
+	var before := BuildSelection.get_value(area)
+	_mode.commit_value(area, before, BuildChanges.make_value(float(before["x"]) + 2.0, float(before["z"]), before["yaw"]))
+	check_equal(_preview().get_capsule_count(), 0, "Verschieben: Vorschau weg")
+	# Abwahl und anderer Bereich.
+	_press_preview()
+	_mode.clear_selection()
+	check_equal(_preview().get_capsule_count(), 0, "Abwahl: Vorschau weg")
+	_mode.select_node(area)
+	_press_preview()
+	_mode.select_node(_area("Hauptmann"))
+	check_equal(_preview().get_capsule_count(), 0, "anderer Bereich: Vorschau weg")
+	# Speichern.
+	_mode.select_node(area)
+	_press_preview()
+	var report := _mode.save()
+	check(report["ok"], "gespeichert: %s" % [report["lines"]])
+	check_equal(_preview().get_capsule_count(), 0, "Speichern: Vorschau weg")
+	# Löschen.
+	_mode.select_node(area)
+	_press_preview()
+	check(_mode.delete_selected(), "gelöscht")
+	check_equal(_preview().get_capsule_count(), 0, "Löschen: Vorschau weg")
+	# Ende des Bau-Modus.
+	_mode.undo()
+	_mode.select_node(_area("Hauptmann"))
+	_press_preview()
+	_mode.stop()
+	check_equal(_preview().get_capsule_count(), 0, "Bau-Modus aus: Vorschau weg")
+	_teardown()
+
+
+func test_button_bei_fehlern_deaktiviert() -> void:
+	_setup("fehler")
+	_mode.select_node(_area("Woelfe"))
+	var button := _panel().get_preview_button()
+	var stufe := _panel().get_field("stufe_min") as TableTextField
+	check(not stufe.enter_text("abc"), "Eingabefehler")
+	check(button.disabled, "Eingabefehler: deaktiviert")
+	check_equal(button.tooltip_text, BuildSpawnerPanel.PREVIEW_DISABLED_TIP, "Tooltip nennt den Grund")
+	check_equal(_press_preview(), -1, "Klick ohne Wirkung")
+	check(stufe.enter_text("2"), "behoben")
+	check(not button.disabled, "wieder bedienbar")
+	check_equal(button.tooltip_text, BuildSpawnerPanel.PREVIEW_TIP, "normaler Tooltip")
+	# Prüffehler: Stufe min 5 > max 3.
+	check(stufe.enter_text("5"), "Stufe min 5")
+	check(button.disabled, "Prüffehler: deaktiviert")
+	check_equal(_mode.get_spawner_editor().show_preview(), 0, "auch direkt keine Vorschau")
+	check_equal(_preview().get_capsule_count(), 0, "keine Kapseln")
+	check((_panel().get_field("stufe_max") as TableTextField).enter_text("6"), "Stufe max 6")
+	check(not button.disabled, "behoben: bedienbar")
+	check_equal(_press_preview(), 4, "Vorschau mit Stufe 5–6")
+	for entry in _preview().get_entries():
+		check(entry["rare"] or int(entry["level"]) in [5, 6], "Stufe 5–6 (ungespeichert): %s" % entry["text"])
+	_teardown()
+
+
+func test_meldung_ohne_gegner() -> void:
+	_setup("leer")
+	_mode.select_node(_area("Woelfe"))
+	# Fehlende IDs lässt die Datenprüfung nicht zu: hier nachgestellt.
+	_preview().enemy_row = func(_id: StringName) -> TableRow: return null
+	check_equal(_press_preview(), 0, "keine Kapsel")
+	check(_mode.info_text().contains(BuildSpawnerEditor.NO_PREVIEW_ENEMIES), "Meldung im Infofeld: %s" % _mode.info_text())
+	check(not _panel().get_preview_button().disabled, "Button bleibt aktiv")
+	# Ohne Gewicht über 0 bzw. ohne Werte.
+	check_equal(_preview().show_for(_area("Woelfe"), {"gegner": {"wolf_jung": 0}, "anzahl": 3}), 0,
+			"kein Gewicht über 0: nichts")
+	check_equal(_preview().show_for(_area("Woelfe"), {}), 0, "ohne Werte: nichts")
+	_teardown()
+
+
+func test_hoechstens_50_kapseln() -> void:
+	_setup("grenze")
+	_mode.select_node(_area("Woelfe"))
+	check((_panel().get_field("anzahl") as TableTextField).enter_text("80"), "Anzahl 80")
+	check_equal(_press_preview(), _mode.settings.spawn_preview_max, "gekappt auf spawn_preview_max")
+	check_equal(_mode.settings.spawn_preview_max, 50, "Platzhalter 50 (build_edit.tres)")
+	_teardown()

@@ -29,6 +29,10 @@ const RARE_SUFFIX := " (selten)"
 const RARE_LINE := "Selten nach %s min: %s, %s"
 ## Label über der Kapsel (Meter über dem Kapselkopf).
 const LABEL_GAP := 0.5
+## Stehen Kapseln näher als LABEL_CROWD_DISTANCE (Meter, waagerecht), rückt
+## das Label jeder weiteren um LABEL_STEP nach oben, damit es lesbar bleibt.
+const LABEL_CROWD_DISTANCE := 1.5
+const LABEL_STEP := 0.45
 ## Strich in Blickrichtung: Länge, Dicke und Höhe am Körper (Meter).
 const DIRECTION_LENGTH := 0.6
 const DIRECTION_THICKNESS := 0.1
@@ -84,8 +88,14 @@ func show_for(area: EnemySpawnArea, values: Dictionary) -> int:
 		var text := LABEL_FORMAT % [str(row.get_value("name", enemy_id)), level]
 		if rare:
 			text += RARE_SUFFIX
+		# Dicht beieinander (Kolonne, feste Punkte nah): Label gestaffelt.
+		var crowd := 0
+		for other in _entries:
+			var o: Vector3 = (other["transform"] as Transform3D).origin
+			if Vector2(o.x - at.origin.x, o.z - at.origin.z).length() < LABEL_CROWD_DISTANCE:
+				crowd += 1
 		_entries.append({"id": enemy_id, "level": level, "rare": rare, "text": text, "transform": at})
-		_add_capsule(at, text)
+		_add_capsule(at, text, crowd)
 	_rare_line = rare_timer_text(values)
 	return _entries.size()
 
@@ -159,7 +169,7 @@ func _capsule_material() -> StandardMaterial3D:
 	return _material
 
 
-func _add_capsule(at: Transform3D, text: String) -> void:
+func _add_capsule(at: Transform3D, text: String, crowd: int) -> void:
 	var layer := 1 << (WorldZone.DEV_RENDER_LAYER - 1)
 	var height := settings.spawn_preview_height
 	var radius := settings.spawn_preview_radius
@@ -195,6 +205,6 @@ func _add_capsule(at: Transform3D, text: String) -> void:
 	label.pixel_size = EnemySpawnArea.DEBUG_LABEL_PIXEL
 	label.no_depth_test = true
 	label.layers = layer
-	label.position = Vector3.UP * (height + LABEL_GAP)
+	label.position = Vector3.UP * (height + LABEL_GAP + crowd * LABEL_STEP)
 	root.add_child(label)
 	add_child(root)
