@@ -475,6 +475,14 @@ extends Node
 ##                                        Gegner (nachgestellt). Nichts wird
 ##                                        gespeichert. Dateien
 ##                                        bau142_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-skalieren
+##                                        Skalieren und Zahlenfeld (#136) im
+##                                        Startdorf (offline, Bau-Modus): Haus
+##                                        mit − verkleinert und mit + vergrößert,
+##                                        Zahlenfeld mit eingetipptem Wert,
+##                                        Stand nach dem Speichern (in eine Kopie
+##                                        unter user://bau_tour/). Dateien
+##                                        bau136_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
 ## Gestartet vom Hauptmenü (MainMenu._ready); die Szene bleibt bei
@@ -539,6 +547,7 @@ const ARG_COLUMN_PROBE := "--ui-screenshots-kolonne-probe"
 const ARG_ROUTE := "--ui-screenshots-route"
 const ARG_ROUTE_COMFORT := "--ui-screenshots-route-komfort"
 const ARG_SPAWNER_PREVIEW := "--ui-screenshots-spawner-vorschau"
+const ARG_SCALE := "--ui-screenshots-skalieren"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -611,6 +620,7 @@ var _column_probe := false
 var _route_tour := false
 var _route_comfort_tour := false
 var _spawner_preview_tour := false
+var _scale_tour := false
 var _is_client := false
 
 
@@ -681,6 +691,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var route := false
 	var route_comfort := false
 	var spawner_preview := false
+	var scaling := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -801,6 +812,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			route = true
 		elif arg == ARG_ROUTE_COMFORT:
 			route_comfort = true
+		elif arg == ARG_SCALE:
+			scaling = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -870,6 +883,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._route_tour = route and hud
 	node._route_comfort_tour = route_comfort and hud
 	node._spawner_preview_tour = spawner_preview and hud
+	node._scale_tour = scaling and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -877,7 +891,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _spawner_preview_tour:
+	if _scale_tour:
+		_run_scale_tour()
+	elif _spawner_preview_tour:
 		_run_spawner_preview_tour()
 	elif _route_comfort_tour:
 		_run_route_comfort_tour()
@@ -9743,6 +9759,112 @@ func _run_spawner_preview_tour() -> void:
 	await _shot(_spawner_preview_name("04_meldung_ohne_gegner"))
 	print("Probe: echte Gebiets-Szenen unverändert %s, Tabellen unverändert %s" % [
 			_build_zone_hashes() == hashes, _build_table_hashes() == table_hashes])
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- Skalieren und Zahlenfeld (#136) ----------------------------------------------------
+
+func _scale_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau136_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand im Log („Probe:“): Auswahl, Wert, Zahlenfeld, Verlauf, Infofeld.
+func _scale_log(label: String, mode: BuildMode) -> void:
+	var node := mode.get_selected()
+	var toolbar := mode.get_toolbar()
+	var fields := PackedStringArray()
+	for field: StringName in BuildToolbar.VALUE_FIELDS:
+		var edit := toolbar.get_value_edit(field)
+		fields.append("%s=„%s“%s%s" % [field, edit.text, " (Fokus)" if edit.has_focus() else "",
+				"" if edit.editable else " (aus)"])
+	print("Probe: %s – Auswahl %s, Wert %s, Zahlenfeld [%s], Verlauf %d „%s“, Infofeld „%s“" % [
+			label, BuildSelection.node_path_of(node) if node != null else "–",
+			BuildSelection.get_value(node) if node != null else {}, ", ".join(fields),
+			mode.history.undo_count(), mode.history.get_undo_name(), toolbar.get_info().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#136): Haus im Startdorf mit − verkleinern, mit +
+## vergrößern, X im Zahlenfeld eintippen (Foto vor Enter), übernehmen und
+## speichern (nur in eine Kopie unter user://bau_tour/).
+func _run_scale_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var village: Node3D = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Startdorf":
+			village = zone
+	if mode == null or village == null:
+		push_error("UiScreenshots: Bau-Modus oder Startdorf fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	_build_redirect_saves(mode)
+	var house := village.get_node(^"Buildings/House2") as Node3D
+	# Blick über das Haus hinweg: es steht unter der Werkzeugleiste, auch mit Faktor 2,5.
+	var center := house.global_position + Vector3(0, 10, 0)
+	mode.select_node(house)
+	_build_look(mode, center, Vector3(-14, 16, 50))
+	await _wait(0.6)
+	_scale_log("Tour vorher", mode)
+	# 1. Fünfmal − : Faktor 0,5 (ein Schritt im Verlauf).
+	var minus := InputEventKey.new()
+	minus.key_label = KEY_MINUS
+	minus.keycode = KEY_MINUS
+	minus.pressed = true
+	for i in 5:
+		mode._unhandled_input(minus)
+	await _wait(0.6)
+	_scale_log("Tour klein", mode)
+	await _shot(_scale_name("01_klein"))
+	# 2. + bis Faktor 2,5.
+	var plus := InputEventKey.new()
+	plus.key_label = KEY_PLUS
+	plus.keycode = KEY_PLUS
+	plus.pressed = true
+	for i in 20:
+		mode._unhandled_input(plus)
+	await _wait(0.6)
+	_scale_log("Tour groß", mode)
+	await _shot(_scale_name("02_gross"))
+	# 3. Zahlenfeld: Größe 1,5 übernehmen, X eintippen (Foto vor Enter).
+	var toolbar := mode.get_toolbar()
+	toolbar.enter_value(&"scale", "1,5")
+	var x_edit := toolbar.get_value_edit(&"x")
+	var new_x := BuildSelection.format_fixed(house.position.x + 8.0, 2)
+	x_edit.grab_focus()
+	x_edit.text = new_x
+	x_edit.caret_column = new_x.length()
+	await _wait(0.6)
+	_scale_log("Tour Zahlenfeld getippt", mode)
+	await _shot(_scale_name("03_zahlenfeld_eingabe"))
+	toolbar.enter_value(&"x", new_x)
+	await _wait(0.4)
+	_scale_log("Tour Zahlenfeld übernommen", mode)
+	# 4. Speichern: Ergebnis im Infofeld, Zeile der Kopie im Log.
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
+	await _wait(0.6)
+	_scale_log("Tour gespeichert", mode)
+	await _shot(_scale_name("04_gespeichert"))
+	var copy := BUILD_TOUR_DIR.path_join("scenes/world/zones/dorf.tscn")
+	var lines := FileAccess.get_file_as_string(copy).split("\n")
+	for i in lines.size() - 1:
+		if lines[i].begins_with("[node name=\"House2\" "):
+			print("Probe: Kopie dorf.tscn – %s | %s" % [lines[i], lines[i + 1]])
+	print("Probe: echte Gebiets-Szenen unverändert %s" % (_build_zone_hashes() == hashes))
 	mode.stop()
 	mode.changes.clear()
 	get_tree().quit()

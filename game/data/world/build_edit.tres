@@ -31,3 +31,6 @@ route_label_pixel_size = 0.0012
 spawn_preview_max = 50
 spawn_preview_height = 2.0
 spawn_preview_radius = 0.4
+scale_step = 0.1
+scale_min = 0.25
+scale_max = 4.0

@@ -26,11 +26,16 @@ extends RefCounted
 ##   wie in BuildSelection.apply_value), 4 Nachkommastellen.
 ## - Positionen mit 2 Nachkommastellen; Zahlen ohne überflüssige Nullen,
 ##   nie „-0“.
+## - Seit W2b-1 (#136) gehört der gleichmäßige Größenfaktor „scale“ zum Wert.
+##   Ein neuer Faktor wird wie eine Drehung in die 9 Matrixwerte geschrieben
+##   (aus position wird transform); eine ungleichmäßige Skalierung der Datei
+##   wird dabei auf den Faktor vereinheitlicht. Ohne neuen Faktor bleibt die
+##   Matrix als Text, wie sie ist.
 ##
-## Schutz vor veralteter Datei (Frage 2): Steht in der Datei für X, Z oder
-## die Drehung etwas anderes als der Basiswert aus BuildChanges (Toleranz
-## 0,01 m bzw. 0,01 rad), gilt das ganze Gebiet als Konflikt und wird nicht
-## gepatcht.
+## Schutz vor veralteter Datei (Frage 2): Steht in der Datei für X, Z, die
+## Drehung oder (seit #136) den Größenfaktor etwas anderes als der Basiswert
+## aus BuildChanges (Toleranz 0,01 m, 0,01 rad bzw. 0,01), gilt das ganze
+## Gebiet als Konflikt und wird nicht gepatcht.
 
 const POSITION_DECIMALS := 2
 const BASIS_DECIMALS := 4
@@ -609,7 +614,7 @@ static func header_attributes(line: String) -> Dictionary:
 static func read_block_value(lines: PackedStringArray, block: Dictionary) -> Dictionary:
 	var kind: String = block.get("kind", "")
 	if block.get("property_line", -1) < 0:
-		return {"ok": true, "error": "", "kind": "", "value": BuildChanges.make_value(0.0, 0.0, 0.0),
+		return {"ok": true, "error": "", "kind": "", "value": BuildChanges.make_value(0.0, 0.0, 0.0, 1.0),
 				"transform": Transform3D.IDENTITY, "tokens": PackedStringArray(), "separators": PackedStringArray()}
 	var line := _strip_cr(lines[block["property_line"]])
 	return parse_property_line(line, kind)
@@ -650,15 +655,21 @@ static func parse_property_line(line: String, kind: String) -> Dictionary:
 			return fail.call("Zeile „%s“ nicht lesbar" % line)
 		t = parsed
 	return {"ok": true, "error": "", "kind": kind, "transform": t, "tokens": tokens, "separators": separators,
-			"value": BuildChanges.make_value(t.origin.x, t.origin.z, BuildSelection.yaw_of(t.basis))}
+			"value": BuildChanges.make_value(t.origin.x, t.origin.z, BuildSelection.yaw_of(t.basis),
+					BuildSelection.scale_of(t.basis))}
 
 
 ## Neue Zeile für einen Block (ohne Zeilenende): {"text", "value"} mit dem
-## gerundeten Soll-Wert {x, z, yaw}.
+## gerundeten Soll-Wert {x, z, yaw, scale}. Seit #136 ändert ein neuer
+## Größenfaktor (base und value haben scale, sie weichen ab) die 9
+## Matrixwerte wie eine Drehung (BuildSelection.with_scale).
 static func build_line(parsed: Dictionary, base: Dictionary, value: Dictionary) -> Dictionary:
 	var kind: String = parsed["kind"]
 	var t: Transform3D = parsed["transform"]
-	var rotate := absf(angle_difference(float(base.get("yaw", 0.0)), float(value.get("yaw", 0.0)))) > BuildChanges.EPSILON
+	var turn := absf(angle_difference(float(base.get("yaw", 0.0)), float(value.get("yaw", 0.0)))) > BuildChanges.EPSILON
+	var rescale := not BuildChanges.scales_near(base, value, BuildChanges.EPSILON)
+	# Matrix neu (Drehung und/oder Größe).
+	var rotate := turn or rescale
 	var move_x := absf(float(value.get("x", 0.0)) - float(base.get("x", 0.0))) > BuildChanges.EPSILON
 	var move_z := absf(float(value.get("z", 0.0)) - float(base.get("z", 0.0))) > BuildChanges.EPSILON
 	var tokens: PackedStringArray = parsed["tokens"].duplicate()
@@ -680,8 +691,12 @@ static func build_line(parsed: Dictionary, base: Dictionary, value: Dictionary) 
 	var ix := 0 if kind == "position" else 9
 	var iz := 2 if kind == "position" else 11
 	if rotate:
-		var delta := angle_difference(BuildSelection.yaw_of(t.basis), float(value["yaw"]))
-		var basis := Basis(Vector3.UP, delta) * t.basis
+		var basis := t.basis
+		if turn:
+			var delta := angle_difference(BuildSelection.yaw_of(t.basis), float(value["yaw"]))
+			basis = Basis(Vector3.UP, delta) * basis
+		if rescale:
+			basis = BuildSelection.with_scale(basis, float(value["scale"]))
 		var numbers := _numbers_of(var_to_str(Transform3D(basis, Vector3.ZERO)))
 		for k in 9:
 			tokens[k] = format_number(numbers[k].to_float(), BASIS_DECIMALS)
@@ -1050,10 +1065,12 @@ static func _insert_blocks(lines: PackedStringArray, at: int, blocks: Array, ins
 
 # --- Hilfen -------------------------------------------------------------------
 
+## Seit #136 auch der Größenfaktor (falls beide einen haben).
 static func values_near(a: Dictionary, b: Dictionary) -> bool:
 	return absf(float(a.get("x", 0.0)) - float(b.get("x", 0.0))) <= TOLERANCE \
 			and absf(float(a.get("z", 0.0)) - float(b.get("z", 0.0))) <= TOLERANCE \
-			and absf(angle_difference(float(a.get("yaw", 0.0)), float(b.get("yaw", 0.0)))) <= TOLERANCE
+			and absf(angle_difference(float(a.get("yaw", 0.0)), float(b.get("yaw", 0.0)))) <= TOLERANCE \
+			and BuildChanges.scales_near(a, b, TOLERANCE)
 
 
 ## Zahlen aus „Transform3D(…)“ bzw. „Vector3(…)“ in Godots Reihenfolge.

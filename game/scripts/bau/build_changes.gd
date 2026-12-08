@@ -15,6 +15,12 @@ extends RefCounted
 ## Ursprung des Gebiets, damit sind es lokale Gebietskoordinaten). Die Höhe
 ## gehört nie dazu (zur Laufzeit setzt GroundSnap sie neu).
 ##
+## Seit W2b-1 (#136) zusätzlich "scale": gleichmäßiger Größenfaktor (Mittel
+## der drei Achslängen der Matrix, BuildSelection.scale_of). Er ist optional:
+## Fehlt er in einem der beiden Werte, zählt er beim Vergleich nicht (ältere
+## Aufrufer und Wegpunkte kennen nur {x, z, yaw}). Werte aus
+## BuildSelection.get_value, dem Patcher und BuildSaver haben ihn immer.
+##
 ## „Ungespeichert“ heißt: aktueller Wert ≠ Basiswert. Rückgängig bis zum
 ## Ausgangszustand macht ein Gebiet also wieder sauber. Spätere Werkzeuge
 ## (W2–W6) melden ihre Änderungen hier ebenfalls an.
@@ -73,15 +79,26 @@ var _rows: Dictionary = {}
 var _routes: Dictionary = {}
 
 
-## Wert {x, z, yaw}.
-static func make_value(x: float, z: float, yaw: float) -> Dictionary:
-	return {"x": x, "z": z, "yaw": yaw}
+## Wert {x, z, yaw}, seit #136 mit scale > 0 zusätzlich {scale}.
+static func make_value(x: float, z: float, yaw: float, scale := 0.0) -> Dictionary:
+	var value := {"x": x, "z": z, "yaw": yaw}
+	if scale > 0.0:
+		value["scale"] = scale
+	return value
 
 
 static func values_equal(a: Dictionary, b: Dictionary) -> bool:
 	return absf(float(a.get("x", 0.0)) - float(b.get("x", 0.0))) <= EPSILON \
 			and absf(float(a.get("z", 0.0)) - float(b.get("z", 0.0))) <= EPSILON \
-			and absf(angle_difference(float(a.get("yaw", 0.0)), float(b.get("yaw", 0.0)))) <= EPSILON
+			and absf(angle_difference(float(a.get("yaw", 0.0)), float(b.get("yaw", 0.0)))) <= EPSILON \
+			and scales_near(a, b, EPSILON)
+
+
+## Größenfaktoren gleich (#136)? Fehlt er in einem der Werte, ja.
+static func scales_near(a: Dictionary, b: Dictionary, tolerance: float) -> bool:
+	if not a.has("scale") or not b.has("scale"):
+		return true
+	return absf(float(a["scale"]) - float(b["scale"])) <= tolerance
 
 
 ## Basiswert merken, falls der Knoten zum ersten Mal berührt wird (sonst

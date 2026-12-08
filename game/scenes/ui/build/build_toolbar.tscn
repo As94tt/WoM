@@ -67,6 +67,62 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"SmallLabel"
 
+[node name="ValueRow" type="HBoxContainer" parent="Panel/Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"InlineRow"
+
+[node name="XLabel" type="Label" parent="Panel/Rows/ValueRow"]
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "X"
+
+[node name="XEdit" type="LineEdit" parent="Panel/Rows/ValueRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+select_all_on_focus = true
+
+[node name="ZLabel" type="Label" parent="Panel/Rows/ValueRow"]
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Z"
+
+[node name="ZEdit" type="LineEdit" parent="Panel/Rows/ValueRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+select_all_on_focus = true
+
+[node name="YawLabel" type="Label" parent="Panel/Rows/ValueRow"]
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Drehung (°)"
+
+[node name="YawEdit" type="LineEdit" parent="Panel/Rows/ValueRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(80, 0)
+layout_mode = 2
+select_all_on_focus = true
+
+[node name="ScaleLabel" type="Label" parent="Panel/Rows/ValueRow"]
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Größe"
+
+[node name="ScaleEdit" type="LineEdit" parent="Panel/Rows/ValueRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(80, 0)
+layout_mode = 2
+select_all_on_focus = true
+
+[node name="DetailLabel" type="Label" parent="Panel/Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+
 [node name="ControlsLabel" type="Label" parent="Panel/Rows"]
 unique_name_in_owner = true
 layout_mode = 2

@@ -120,6 +120,13 @@ const REDO_ACTION := &"build_redo"
 const SAVE_ACTION := &"build_save"
 const DELETE_ACTION := &"build_delete"
 const DUPLICATE_ACTION := &"build_duplicate"
+## Skalieren (#136): + / − (auch Ziffernblock).
+const SCALE_UP_ACTION := &"build_scale_up"
+const SCALE_DOWN_ACTION := &"build_scale_down"
+const NOT_SCALABLE := "Skalieren nur für Objekte unter Buildings und Props."
+const SCALE_LIMIT := "Größe nur von %s bis %s."
+const CLAMPED_TO_ZONE := "An der Gebietsgrenze geklemmt."
+const NOT_A_NUMBER := "Keine Zahl: „%s“."
 ## Sammelknoten für neue Objekte aus dem Katalog (#106).
 const PROPS := &"Props"
 const CATALOG_DATA: AssetCatalogData = preload("res://data/world/asset_katalog.tres")
@@ -253,6 +260,7 @@ func _ready() -> void:
 	_toolbar.visible = false
 	_toolbar.close_requested.connect(stop)
 	_toolbar.tool_selected.connect(select_tool)
+	_toolbar.value_handler = set_field_value
 	_overlay = BuildOverlay.new()
 	_overlay.settings = settings
 	_overlay.visible = false
@@ -461,6 +469,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not _active:
 		return
+	# Tippen in ein Textfeld (#136: Zahlenfeld, Suchfeld des Katalogs):
+	# Tasten ohne Strg (Pfeile, R, +/−, Entf) wirken nicht auf die Welt.
+	if event is InputEventKey and not (event as InputEventKey).is_command_or_control_pressed() \
+			and get_viewport().gui_get_focus_owner() is LineEdit and not event.is_action_pressed(CANCEL_ACTION):
+		return
 	if event.is_action_pressed(CANCEL_ACTION) and not event.is_echo():
 		if _active_tool == null or not _active_tool.handle_cancel():
 			stop()
@@ -487,6 +500,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(DUPLICATE_ACTION, false, true):
 		duplicate_selected()
 		_camera.block_actions_for(event)
+		get_viewport().set_input_as_handled()
+		return
+	# + / − (#136): Größe des ausgewählten Objekts, in allen Werkzeugen.
+	if event.is_action_pressed(SCALE_UP_ACTION, true) or event.is_action_pressed(SCALE_DOWN_ACTION, true):
+		scale_selected(1 if event.is_action_pressed(SCALE_UP_ACTION, true) else -1)
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed(DELETE_ACTION, false, true):
@@ -523,6 +541,19 @@ func _on_players_changed() -> void:
 
 ## Infofeld: Kameraposition, Tempo, gewähltes Werkzeug und dessen Zeile.
 func info_text() -> String:
+	var sections := info_sections()
+	var lines: PackedStringArray = sections["head"]
+	if sections["values"] != "":
+		lines.append(sections["values"])
+	lines.append_array(sections["tail"])
+	return "\n".join(lines)
+
+
+## Infofeld in drei Teilen (#136): {"head": Zeilen bis zur Auswahlzeile,
+## "values": Zeile „X … · Z … · Drehung … · Größe …“ (ohne Auswahl ""),
+## "tail": die übrigen Zeilen}. In der Werkzeugleiste steht an der Stelle
+## von "values" das Zahlenfeld.
+func info_sections() -> Dictionary:
 	var p := _camera.global_position if _camera.is_inside_tree() else _camera.position
 	var lines: PackedStringArray = ["Kamera: %s / %s / %s · Blick %d° · Tempo %s m/s" % [
 			StatFormat.number(p.x, 1), StatFormat.number(p.y, 1), StatFormat.number(p.z, 1),
@@ -530,14 +561,25 @@ func info_text() -> String:
 	if _active_tool != null:
 		var tool_info := _active_tool.get_info_text()
 		lines.append("Werkzeug: %s%s" % [_active_tool.title, " · " + tool_info if tool_info != "" else ""])
+	var head := lines
+	var values := ""
+	lines = PackedStringArray()
 	if is_instance_valid(_selected):
-		lines.append_array(BuildSelection.describe(_selected))
+		var described := BuildSelection.describe(_selected)
+		head.append(described[0])
+		values = described[1]
+		lines.append_array(described.slice(2))
 		# Im Werkzeug „Route“ (#146) löscht Entf Wegpunkte, nicht den Spawner.
 		if _active_tool is BuildRouteTool:
 			pass
 		elif BuildSelection.can_duplicate(_selected):
-			lines.append("%s löscht · %s kopiert" % [InputLabels.shortcut_for_action(DELETE_ACTION),
-					InputLabels.shortcut_for_action(DUPLICATE_ACTION)])
+			var keys := "%s löscht · %s kopiert" % [InputLabels.shortcut_for_action(DELETE_ACTION),
+					InputLabels.shortcut_for_action(DUPLICATE_ACTION)]
+			# Skalieren (#136).
+			if BuildSelection.can_scale(_selected):
+				keys += " · %s/%s Größe" % [InputLabels.shortcut_for_action(SCALE_UP_ACTION),
+						InputLabels.shortcut_for_action(SCALE_DOWN_ACTION)]
+			lines.append(keys)
 		elif BuildSelection.can_delete(_selected):
 			lines.append("%s löscht · %s" % [InputLabels.shortcut_for_action(DELETE_ACTION), NO_COPY_FIXED_POINTS])
 	if _notice != "" and Time.get_ticks_msec() < _notice_until_msec:
@@ -546,11 +588,63 @@ func info_text() -> String:
 	if changes.has_dirty():
 		lines.append(unsaved_text())
 	lines.append_array(get_save_report())
-	return "\n".join(lines)
+	return {"head": head, "values": values, "tail": lines}
 
 
 func _update_info() -> void:
-	_toolbar.set_info(info_text())
+	var sections := info_sections()
+	_toolbar.set_info("\n".join(sections["head"]), "\n".join(sections["tail"]))
+	# Zahlenfeld (#136): nur bei Auswahl; „Größe“ nur bei skalierbaren Objekten bedienbar.
+	var node := get_selected()
+	_toolbar.set_values(BuildSelection.value_texts(node) if node != null else {},
+			node != null and BuildSelection.can_scale(node))
+
+
+## Wert aus dem Zahlenfeld übernehmen (#136): field ist &"x", &"z", &"yaw"
+## (Grad) oder &"scale", text die Eingabe (Komma oder Punkt, „−“ oder „-“).
+## X/Z werden wie beim Ziehen an die Gebietsgrenze geklemmt, die Größe auf
+## scale_min … scale_max (jeweils mit Hinweis). Ein Schritt im Verlauf.
+## Rückgabe: "" (übernommen oder unverändert) oder die Fehlermeldung (auch
+## als Hinweis im Infofeld).
+func set_field_value(field: StringName, text: String) -> String:
+	var node := get_selected()
+	if node == null:
+		return ""
+	var number: Variant = BuildSelection.parse_number(text)
+	if number == null or not is_finite(number):
+		return _field_error(NOT_A_NUMBER % text.strip_edges())
+	var before := BuildSelection.get_value(node)
+	var after := before.duplicate()
+	match field:
+		&"x", &"z":
+			after[String(field)] = float(number)
+			var world := BuildSelection.local_to_world_xz(node, Vector2(after["x"], after["z"]))
+			var zone := BuildSelection.zone_of(node)
+			if zone != null and not _rect_contains(zone.get_rect(), world):
+				var local := BuildSelection.world_to_local_xz(node, BuildSelection.clamp_to_rect(zone.get_rect(), world))
+				after["x"] = local.x
+				after["z"] = local.y
+				show_notice(CLAMPED_TO_ZONE)
+		&"yaw":
+			after["yaw"] = wrapf(deg_to_rad(float(number)), -PI, PI)
+		&"scale":
+			if not BuildSelection.can_scale(node):
+				return _field_error(NOT_SCALABLE)
+			after["scale"] = clamp_scale(float(number))
+			if absf(float(after["scale"]) - float(number)) > BuildChanges.EPSILON:
+				show_notice(scale_limit_text())
+		_:
+			return ""
+	# Ein neuer Wert beginnt einen eigenen Schritt (keine Zusammenfassung mit Tasten).
+	history.break_merge()
+	commit_value(node, before, after)
+	_update_info()
+	return ""
+
+
+func _field_error(message: String) -> String:
+	show_notice(message)
+	return message
 
 
 func _show_message(message: String) -> void:
@@ -675,7 +769,10 @@ func commit_value(node: Node3D, before: Dictionary, after: Dictionary, merge := 
 	var zone_path := BuildSelection.zone_path_of(node)
 	var node_path := BuildSelection.node_path_of(node)
 	changes.note_base(zone_path, node_path, before)
-	history.add_step("%s bewegen" % node.name, apply_transform_value.bind(zone_path, node_path, after),
+	# Nur die Größe geändert (#136): „… skalieren“.
+	var moved := not BuildChanges.values_equal(before, BuildChanges.make_value(after["x"], after["z"], after["yaw"]))
+	history.add_step(("%s bewegen" if moved else "%s skalieren") % node.name,
+			apply_transform_value.bind(zone_path, node_path, after),
 			apply_transform_value.bind(zone_path, node_path, before),
 			"%s|%s" % [zone_path, node_path] if merge else "")
 
@@ -709,6 +806,37 @@ func rotate_selected(steps: int) -> bool:
 	after["yaw"] = wrapf(float(before["yaw"]) - steps * deg_to_rad(settings.rotate_step_deg), -PI, PI)
 	commit_value(node, before, after, true)
 	return true
+
+
+## Ausgewähltes Objekt um steps Schritte (settings.scale_step) größer
+## (positiv) bzw. kleiner machen (#136), gleichmäßig, auf scale_min …
+## scale_max begrenzt. Eine ungleichmäßige Skalierung wird dabei auf ihren
+## Mittelwert ± Schritt vereinheitlicht. Tastenfolgen auf dasselbe Objekt
+## werden ein Schritt im Verlauf (wie Pfeiltasten und R). false (mit
+## Hinweis) bei Objekten, die nicht skaliert werden dürfen, und an der Grenze.
+func scale_selected(steps: int) -> bool:
+	var node := get_selected()
+	if node == null or steps == 0:
+		return false
+	if not BuildSelection.can_scale(node):
+		show_notice(NOT_SCALABLE)
+		return false
+	var before := BuildSelection.get_value(node)
+	var current := float(before["scale"])
+	var target := clamp_scale(snappedf(current + steps * settings.scale_step, 0.0001))
+	if absf(target - current) <= BuildChanges.EPSILON:
+		show_notice(scale_limit_text())
+		return false
+	var after := before.duplicate()
+	after["scale"] = target
+	commit_value(node, before, after, true)
+	return true
+
+
+## „Größe nur von 0,25 bis 4,00.“
+func scale_limit_text() -> String:
+	return SCALE_LIMIT % [BuildSelection.format_fixed(settings.scale_min, 2),
+			BuildSelection.format_fixed(settings.scale_max, 2)]
 
 
 ## Blickrichtung der aktiven Kamera, auf die nächste Weltachse gerastet
@@ -1047,11 +1175,12 @@ func unique_node_name(zone: Node, parent: String, base: String) -> String:
 	return "%s%d" % [base, n]
 
 
-## Szene an Welt-X/Z setzen (Höhe = Gelände, Drehung yaw um die Hochachse)
-## in Props des Gebiets an dieser Stelle. Ein Schritt im Verlauf; das neue
-## Objekt ist danach ausgewählt. null (mit Hinweis), wenn der Punkt in
-## keinem Gebiet liegt oder die Szene fehlt.
-func place_scene(scene_path: String, world_xz: Vector2, yaw: float) -> Node3D:
+## Szene an Welt-X/Z setzen (Höhe = Gelände, Drehung yaw um die Hochachse,
+## seit #136 gleichmäßiger Größenfaktor scale, auf scale_min … scale_max
+## begrenzt) in Props des Gebiets an dieser Stelle. Ein Schritt im Verlauf;
+## das neue Objekt ist danach ausgewählt. null (mit Hinweis), wenn der Punkt
+## in keinem Gebiet liegt oder die Szene fehlt.
+func place_scene(scene_path: String, world_xz: Vector2, yaw: float, scale := 1.0) -> Node3D:
 	var zone := zone_at(world_xz)
 	if zone == null:
 		show_notice(OUTSIDE_ZONES)
@@ -1062,8 +1191,13 @@ func place_scene(scene_path: String, world_xz: Vector2, yaw: float) -> Node3D:
 		return null
 	var world := Vector3(world_xz.x, ground_height(world_xz.x, world_xz.y), world_xz.y)
 	var entry := {"scene": scene_path, "parent": String(PROPS), "name": unique_name(zone, PROPS, scene_path),
-			"transform": Transform3D(Basis(Vector3.UP, yaw), _to_parent_local(zone, PROPS, world))}
+			"transform": Transform3D(Basis(Vector3.UP, yaw) * clamp_scale(scale), _to_parent_local(zone, PROPS, world))}
 	return _add_step("%s setzen" % entry["name"], zone.scene_file_path, entry)
+
+
+## Größenfaktor auf settings.scale_min … scale_max begrenzt (#136).
+func clamp_scale(scale: float) -> float:
+	return clampf(scale, settings.scale_min, settings.scale_max)
 
 
 ## Ausgewähltes Objekt löschen (nur Instanzen unter Buildings/Props, sonst
