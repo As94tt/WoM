@@ -117,6 +117,11 @@ extends Node
 ## catalog_data.zones_dir, gelesen über saver.path_resolver). Er wird beim
 ## ersten Aufruf aufgebaut, nach erfolgreichem Speichern verworfen und mit
 ## rebuild_asset_usage neu gelesen (Öffnen des Werkzeugs „Assets“, Löschen).
+##
+## Seit #170 (W7b-5) tauscht replace_asset ein Asset in allen Gebieten oder
+## einem gegen ein anderes (Prüfung und Vorschau: replace_plan/AssetReplace),
+## als ein Schritt im Verlauf (apply_asset_replace); gespeichert wird wie
+## sonst über save/_save_all.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -179,6 +184,10 @@ const NO_COPY_FIXED_POINTS := "Kopieren nur für Bereiche mit Radius, ohne Route
 const GROUP_KEPT := "Gruppe %s bleibt (noch %d %s)."
 const GROUP_MISSING := "Gruppe %s fehlt in spawngruppen.csv: nicht kopiert."
 const UNKNOWN_ENEMY := "Gegner %s gibt es nicht: nichts gesetzt."
+## Austauschen (#170).
+const REPLACE_STEP := "%s → %s (%s)"
+const REPLACED := "Ausgetauscht: %s. Höhe prüfen, dann speichern (%s)."
+const REPLACE_MISSING := "%s fehlt in %s (Welt und Datei weichen ab): nichts ausgetauscht."
 ## So lange steht ein Hinweis (z. B. „außerhalb aller Gebiete“) im Infofeld.
 const NOTICE_SECONDS := 5.0
 ## Strahl gegen das Gelände: Schrittweite und Reichweite in Metern.
@@ -1564,6 +1573,92 @@ func apply_group_add(adds: Array[Dictionary], anchor_index := -1) -> void:
 	if _active:
 		select_nodes(nodes, anchor)
 	_update_info()
+
+
+# --- Asset austauschen (#170) ---------------------------------------------------------
+
+## Prüfung und Vorschau „Austauschen“ (#170, AssetReplace.plan): Quelle
+## source durch target ersetzen, in allen Gebieten (zone_path "") oder in
+## einem. Gelesen wird der gespeicherte Stand der Gebiets-Szenen (über
+## saver.path_resolver); geladen heißt: das Gebiet steht in der Welt.
+func replace_plan(source: String, target: String, zone_path := "", usage: AssetUsage = null) -> Dictionary:
+	return AssetReplace.plan(source, target, zone_path, usage if usage != null else get_asset_usage(),
+			func(zone: String) -> String:
+				var file := String(saver.path_resolver.call(zone))
+				return FileAccess.get_file_as_string(file) if FileAccess.file_exists(file) else "",
+			func(zone: String) -> bool: return _find_zone(zone) != null,
+			get_catalog(), has_unsaved(), "" if can_start() else BLOCKED_MESSAGE)
+
+
+## Asset austauschen (#170): prüft neu (Index frisch gelesen), dann ein
+## Schritt im Verlauf „A → B (n Objekte in k Gebieten)“. Jedes Exemplar
+## verschwindet und an seiner Stelle erscheint das Ziel im selben
+## Sammelknoten, mit dem Transform aus der Datei und einem frischen Namen aus
+## dem Ziel. Rückgängig stellt die alten Exemplare (Name, Asset, Transform)
+## wieder her. Gespeichert wird wie sonst (save/_save_all); danach liest
+## „Wo benutzt?“ neu. Ergebnis wie replace_plan, bei Erfolg zusätzlich
+## "step": Name des Schritts.
+func replace_asset(source: String, target: String, zone_path := "") -> Dictionary:
+	var plan := replace_plan(source, target, zone_path, rebuild_asset_usage())
+	if not plan["ok"]:
+		show_notice(String((plan["errors"] as PackedStringArray)[0]))
+		return plan
+	var old_removes: Array[Dictionary] = []
+	var old_adds: Array[Dictionary] = []
+	var new_removes: Array[Dictionary] = []
+	var new_adds: Array[Dictionary] = []
+	# "Gebiet|Sammelknoten" → Namen der neuen Exemplare, die es noch nicht gibt.
+	var taken: Dictionary = {}
+	for item: Dictionary in plan["items"]:
+		var zone_path_of_item := String(item["zone_path"])
+		var node := find_zone_node(zone_path_of_item, item["node_path"])
+		if node == null or node.scene_file_path != source:
+			var error := REPLACE_MISSING % [item["node_path"], get_asset_usage().zone_name(zone_path_of_item)]
+			show_notice(error)
+			plan["ok"] = false
+			plan["errors"] = PackedStringArray([error])
+			return plan
+		var zone := BuildSelection.zone_of(node)
+		var parent := String(item["parent"])
+		var key := "%s|%s" % [zone_path_of_item, parent]
+		var extra: PackedStringArray = taken.get(key, PackedStringArray())
+		var new_name := unique_name(zone, parent, target, extra)
+		extra.append(new_name)
+		taken[key] = extra
+		old_removes.append({"zone_path": zone_path_of_item, "node_path": item["node_path"]})
+		old_adds.append({"zone_path": zone_path_of_item, "entry": _entry_of(node)})
+		new_removes.append({"zone_path": zone_path_of_item, "node_path": "%s/%s" % [parent, new_name]})
+		new_adds.append({"zone_path": zone_path_of_item, "entry": {"scene": target, "parent": parent, "name": new_name,
+				"transform": item["transform"]}})
+	var count: int = plan["count"]
+	var zones := (plan["zones"] as PackedStringArray).size()
+	var step := REPLACE_STEP % [_asset_name(source), _asset_name(target), "%d %s in %d %s" % [count,
+			"Objekt" if count == 1 else "Objekte", zones, "Gebiet" if zones == 1 else "Gebieten"]]
+	history.add_step(step, apply_asset_replace.bind(old_removes, new_adds),
+			apply_asset_replace.bind(new_removes, old_adds))
+	show_notice(REPLACED % [step, InputLabels.shortcut_for_action(SAVE_ACTION)])
+	plan["step"] = step
+	return plan
+
+
+## Verlaufsschritt „Austauschen“ (#170): removes verschwinden, danach
+## erscheinen adds (wie apply_group_remove/apply_group_add) und sind gewählt.
+## Gesetzte Exemplare behalten in BuildChanges den Transform ihres Eintrags
+## (der aus der Datei), auch wenn ein Skript die Höhe beim Erscheinen ans
+## Gelände anpasst.
+func apply_asset_replace(removes: Array[Dictionary], adds: Array[Dictionary]) -> void:
+	var none: Array[Dictionary] = []
+	apply_group_remove(removes, none)
+	apply_group_add(adds)
+	for add in adds:
+		var entry: Dictionary = add["entry"]
+		changes.set_added_transform(add["zone_path"], "%s/%s" % [entry["parent"], entry["name"]], entry["transform"])
+
+
+## Anzeigename eines Assets aus dem Katalog (sonst Dateiname).
+func _asset_name(scene_path: String) -> String:
+	var item := get_catalog().find(scene_path)
+	return String(item.get("name", scene_path.get_file().get_basename()))
 
 
 ## Verlaufsschritt „erscheint“ anlegen und ausführen; das neue Objekt.
