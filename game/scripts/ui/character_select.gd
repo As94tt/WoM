@@ -4,7 +4,9 @@ extends Control
 ## Rein lokal: Charaktere liegen in user://characters/ auf dem eigenen PC.
 ## „Welt betreten“ öffnet je nach Hauptmenü-Wahl den Port-Dialog (Hosten)
 ## oder den IP/Port-Dialog (Beitreten, #30); erst wenn die Verbindung steht,
-## wird die Welt geladen. Beim Beitreten überträgt der Autoload „Network“ nur
+## wird die Welt geladen. Bei „Allein spielen“ (#183, Mode.OFFLINE) und ohne
+## Hauptmenü-Wahl (Mode.NONE, z. B. F6 im Editor) lädt sie die Welt direkt,
+## ohne Dialog und ohne Sitzung. Beim Beitreten überträgt der Autoload „Network“ nur
 ## den gewählten Charakter (CharacterData.to_dict()) an den Host.
 
 const CHARACTER_ENTRY := preload("res://scenes/ui/character_entry.tscn")
@@ -131,9 +133,18 @@ func _enter_world() -> void:
 		GameSession.Mode.JOIN:
 			%Layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 			_connect_dialog.open_join(c)
+		GameSession.Mode.OFFLINE:
+			# „Allein spielen“ (#183): ohne Sitzung, die eigene Instanz ist Host.
+			_load_world()
 		_:
 			# Ohne Hauptmenü gestartet (z. B. Szene direkt im Editor): offline.
 			_load_world()
+
+
+## true, wenn „Welt betreten“ im Modus mode erst den Verbindungsdialog
+## öffnet (Hosten, Beitreten); false, wenn die Welt direkt lädt (#183).
+static func needs_connect_dialog(mode: GameSession.Mode) -> bool:
+	return mode == GameSession.Mode.HOST or mode == GameSession.Mode.JOIN
 
 
 func _load_world() -> void:
