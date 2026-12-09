@@ -29,11 +29,29 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"ButtonList"
 
-[node name="NewButton" type="Button" parent="Rows"]
+[node name="EntryRow" type="HBoxContainer" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ButtonRow"
+
+[node name="NewButton" type="Button" parent="Rows/EntryRow"]
 unique_name_in_owner = true
 layout_mode = 2
 focus_mode = 0
 text = "Neu …"
+
+[node name="DeleteButton" type="Button" parent="Rows/EntryRow"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Eintrag löschen"
+
+[node name="DeleteError" type="Label" parent="Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ErrorText"
+autowrap_mode = 3
 
 [node name="CreateBox" type="VBoxContainer" parent="Rows"]
 unique_name_in_owner = true
@@ -51,6 +69,19 @@ text = "Name des neuen NPC *"
 unique_name_in_owner = true
 layout_mode = 2
 placeholder_text = "z. B. Alma Birkhain"
+
+[node name="TemplateLabel" type="Label" parent="Rows/CreateBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Vorlage"
+
+[node name="TemplateOption" type="OptionButton" parent="Rows/CreateBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+clip_text = true
+fit_to_longest_item = false
 
 [node name="CreateError" type="Label" parent="Rows/CreateBox"]
 unique_name_in_owner = true

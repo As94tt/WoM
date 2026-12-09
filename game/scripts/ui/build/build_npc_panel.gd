@@ -34,11 +34,23 @@ extends PanelContainer
 ##   Klasse) und beim Lehrer der Ablehnungstext. Darunter „Rolle
 ##   hinzufügen“ (nur Rollen, die der NPC noch nicht hat), Hinweise und
 ##   Ablehnungen. Eingaben gehen als Signale an das Werkzeug.
+##
+## Seit #181 (W6a-4):
+## - Im Anlegebereich die Auswahl „Vorlage“ (set_templates; „Normaler NPC“
+##   ist bei jedem Öffnen vorgewählt). „Anlegen“ sendet Name und Vorlage.
+## - Neben „Neu …“ die Schaltfläche „Eintrag löschen“ (ohne Rückfrage,
+##   Strg+Z nimmt zurück); eine Ablehnung mit allen Gründen steht darunter
+##   (ErrorText, show_delete_error). Ohne NPC (leere Liste) ist sie aus.
+## - focus_role_parameter: Parameterauswahl einer Rolle sichtbar scrollen und
+##   fokussieren (nach dem Anlegen mit der Vorlage „Warenverkäufer“).
 
 ## NPC gewählt (auch erneut derselbe: Setzen wieder an).
 signal npc_chosen(npc_id: String)
-## „Anlegen“ mit diesem Namen gedrückt (#176).
-signal create_requested(name_text: String)
+## „Anlegen“ mit diesem Namen und dieser Vorlage gedrückt (#176, Vorlage
+## seit #181).
+signal create_requested(name_text: String, template_id: String)
+## „Eintrag löschen“ gedrückt (#181).
+signal delete_requested
 ## Gültiger, geänderter Wert des gewählten NPC (#176).
 signal cell_committed(column_name: String, text: String)
 ## Anzahl ungültiger (nicht übernommener) Eingaben hat sich geändert (#176).
@@ -100,6 +112,8 @@ var _role_schema: TableSchema = null
 var _toolbar: BuildToolbar = null
 var _fit_queued := false
 var _scroll_target := ""
+## Vorlagen (#181): [{"id", "label"}], die erste ist vorgewählt.
+var _templates: Array = []
 
 
 func _ready() -> void:
@@ -122,8 +136,12 @@ func _ready() -> void:
 	# Neu … (#176)
 	%NewButton.tooltip_text = "Neuen NPC-Eintrag in npcs.csv anlegen (ungespeichert, Strg+Z nimmt zurück)."
 	%NewButton.pressed.connect(open_create)
-	%CreateButton.pressed.connect(func() -> void: create_requested.emit(%NameEdit.text))
-	%NameEdit.text_submitted.connect(func(text: String) -> void: create_requested.emit(text))
+	%CreateButton.pressed.connect(func() -> void: create_requested.emit(%NameEdit.text, get_template()))
+	%NameEdit.text_submitted.connect(func(text: String) -> void: create_requested.emit(text, get_template()))
+	# Vorlage und Eintrag löschen (#181).
+	%TemplateOption.tooltip_text = "Belegt die Rollen des neuen NPC vor (in npc_rollen.csv, im Panel änderbar)."
+	%DeleteButton.tooltip_text = "NPC-Eintrag samt Rollen löschen (ohne Rückfrage, Strg+Z nimmt zurück). Geht nur, wenn kein Punkt, keine Quest und keine Gesprächsseite ihn nutzt."
+	%DeleteButton.pressed.connect(func() -> void: delete_requested.emit())
 	%CancelButton.pressed.connect(close_create)
 	%CreateHint.text = CREATE_HINT
 	%GreetingHint.text = GREETING_HINT
@@ -160,7 +178,10 @@ func show_npc(npc_id: String, cells: Dictionary, schema: TableSchema) -> void:
 		_build_fields(schema)
 	if npc_id != _npc:
 		_role_rejection = ""
+	if npc_id != _npc:
+		show_delete_error("")
 	_npc = npc_id
+	%DeleteButton.disabled = cells.is_empty()
 	%EditBox.visible = not cells.is_empty()
 	%Scroll.visible = not cells.is_empty()
 	%IdLabel.text = ID_TEXT % npc_id
@@ -510,11 +531,16 @@ func get_scroll() -> ScrollContainer:
 	return %Scroll
 
 
-## Namensfeld für einen neuen NPC zeigen (#176).
+## Namensfeld für einen neuen NPC zeigen (#176); Vorlage „Normaler NPC“
+## (die erste, #181).
 func open_create() -> void:
 	%NewButton.visible = false
+	%DeleteButton.visible = false
+	show_delete_error("")
 	%CreateBox.visible = true
 	%NameEdit.text = ""
+	if (%TemplateOption as OptionButton).item_count > 0:
+		(%TemplateOption as OptionButton).select(0)
 	show_create_error("")
 	if is_inside_tree():
 		%NameEdit.grab_focus()
@@ -524,6 +550,7 @@ func open_create() -> void:
 func close_create() -> void:
 	%CreateBox.visible = false
 	%NewButton.visible = true
+	%DeleteButton.visible = true
 	show_create_error("")
 	if %NameEdit.has_focus():
 		%NameEdit.release_focus()
@@ -542,6 +569,76 @@ func show_create_error(message: String) -> void:
 
 func get_create_error() -> String:
 	return %CreateError.text if %CreateError.visible else ""
+
+
+## Vorlagen der Auswahl „Vorlage“ setzen (#181): [{"id", "label"}], die
+## erste ist vorgewählt.
+func set_templates(templates: Array) -> void:
+	_templates = templates
+	var option := %TemplateOption as OptionButton
+	option.clear()
+	for template: Dictionary in templates:
+		option.add_item(str(template["label"]))
+		option.set_item_metadata(option.item_count - 1, str(template["id"]))
+	if option.item_count > 0:
+		option.select(0)
+
+
+## Gewählte Vorlage ("" = keine).
+func get_template() -> String:
+	var option := %TemplateOption as OptionButton
+	return str(option.get_item_metadata(option.selected)) if option.selected >= 0 else ""
+
+
+## Vorlage wählen (Tests, Tour); false, wenn es sie nicht gibt.
+func select_template(template_id: String) -> bool:
+	var option := %TemplateOption as OptionButton
+	for i in option.item_count:
+		if str(option.get_item_metadata(i)) == template_id:
+			option.select(i)
+			return true
+	return false
+
+
+## Beschriftungen der Vorlagen in Anzeigereihenfolge.
+func get_template_labels() -> PackedStringArray:
+	var result := PackedStringArray()
+	var option := %TemplateOption as OptionButton
+	for i in option.item_count:
+		result.append(option.get_item_text(i))
+	return result
+
+
+func get_template_option() -> OptionButton:
+	return %TemplateOption
+
+
+## Ablehnung von „Eintrag löschen“ zeigen ("" = keine, #181).
+func show_delete_error(message: String) -> void:
+	%DeleteError.text = message
+	%DeleteError.visible = message != ""
+
+
+func get_delete_error() -> String:
+	return %DeleteError.text if %DeleteError.visible else ""
+
+
+func get_delete_button() -> Button:
+	return %DeleteButton
+
+
+## Parameterauswahl einer Rolle sichtbar scrollen und fokussieren (#181,
+## Vorlage „Warenverkäufer“). false ohne Auswahl.
+func focus_role_parameter(role_id: String) -> bool:
+	var field := get_role_parameter(role_id)
+	if field == null or not field.is_inside_tree():
+		return false
+	var button := field.get_option_button()
+	# Die Auswahl ist sonst nur per Maus bedienbar (FOCUS_NONE).
+	button.focus_mode = Control.FOCUS_ALL
+	button.grab_focus()
+	scroll_to_role(role_id)
+	return true
 
 
 ## Fokus ins Feld der Begrüßungen (nach dem Anlegen, #176).
