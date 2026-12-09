@@ -180,6 +180,8 @@ func show_npc(npc_id: String, cells: Dictionary, schema: TableSchema) -> void:
 		_role_rejection = ""
 	if npc_id != _npc:
 		show_delete_error("")
+		# Anderer NPC (auch nach dem Löschen, #181): Felder von oben zeigen.
+		(%Scroll as ScrollContainer).scroll_vertical = 0
 	_npc = npc_id
 	%DeleteButton.disabled = cells.is_empty()
 	%EditBox.visible = not cells.is_empty()
