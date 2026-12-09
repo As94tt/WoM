@@ -21,7 +21,10 @@ extends RefCounted
 ## bleiben reine Verweise auf die Wrapper-Szene, deshalb gelten spätere
 ## Änderungen an ihr für alle gesetzten Exemplare. Geschrieben wird nur die
 ## Wrapper-Szene (atomar über <id>.tscn.tmp wie BuildSaver), nie eine
-## Gebiets-Szene, und nie eine vorhandene Datei überschrieben.
+## Gebiets-Szene, und beim Anlegen nie eine vorhandene Datei überschrieben.
+## Seit #167 (W7b-2) lässt sich ein Wrapper in Standardform bearbeiten
+## (Anzeigename, Kollision Kiste/keine, Boden-Andocken): die Datei wird nach
+## einer Sicherung aus den gelesenen Werten komplett neu geschrieben.
 ##
 ## Ein Modell gilt als „eingebunden“, sobald eine .tscn unter root_dir seinen
 ## Pfad enthält (Textsuche); es erscheint dann nicht mehr in der Liste.
@@ -62,6 +65,16 @@ const REFERENCED := "Verwendet in %s: Löschen gesperrt."
 const NOT_FOUND := "Datei %s gibt es nicht."
 const BACKUP_FAILED := "Sicherung in %s nicht möglich: nichts gelöscht."
 const REMOVE_FAILED := "Datei %s nicht gelöscht (%s)."
+## Bearbeiten (#167).
+const HAND_SCENE_NOT_EDITABLE := "Handszene: von Hand gebaut – Form nur im Godot-Editor änderbar."
+const EDIT_SAVE_FIRST := "Erst speichern: Bearbeiten geht nur ohne ungespeicherte Änderungen."
+const HAND_MODIFIED := "Nicht bearbeitbar: Hand angepasst (%s)."
+const NAME_TAKEN := "Name „%s“ gibt es schon (%s)."
+const NAME_IN_ENTRY := "Name steht in asset_katalog.tres: dort ändern"
+## Nichts geändert: „Übernehmen“ gesperrt, ohne Meldung im Panel.
+const NOTHING_CHANGED := "Nichts geändert."
+const EDIT_BACKUP_FAILED := "Sicherung in %s nicht möglich: nichts geändert."
+const RESTORED := "%s lässt sich nicht laden: alte Fassung wiederhergestellt."
 
 
 ## ID aus einem Namen: klein, ä→ae, ö→oe, ü→ue, ß→ss, alles außer a–z und
@@ -499,6 +512,260 @@ static func delete(scene_path: String, root_dir: String, usage: AssetUsage, unsa
 	return result
 
 
+# --- Wrapper bearbeiten (#167, W7b-2) -----------------------------------------------
+
+## Werte einer Wrapper-Szene: {"name": Metadatum anzeigename,
+## "category_name": Metadatum kategoriename oder "", "model": .glb,
+## "model_uid": uid aus der ext_resource der .glb oder "", "scene_uid": uid
+## der Szene selbst (Kopfzeile) oder "", "node_name": Knotenname der Wurzel,
+## "model_offset": position.y von MODEL_NODE, "collision": COLLISION_BOX /
+## COLLISION_NONE, "box": AABB der vorhandenen Kiste (Mitte = position von
+## SHAPE_NODE, Größe aus BoxShape3D; ohne Kiste AABB()), "ground_snap":
+## ground_snap.gd an der Wurzel}. Keine Wrapper-Szene: {}.
+static func read_wrapper(scene_path: String) -> Dictionary:
+	var model := wrapper_model(scene_path)
+	if model == "":
+		return {}
+	var state := (ResourceLoader.load(scene_path, "PackedScene") as PackedScene).get_state()
+	var result := {"name": "", "category_name": "", "model": model, "model_uid": "", "scene_uid": "",
+			"node_name": String(state.get_node_name(0)), "model_offset": 0.0, "collision": COLLISION_NONE,
+			"box": AABB(), "ground_snap": false}
+	for i in state.get_node_property_count(0):
+		var property := state.get_node_property_name(0, i)
+		var value: Variant = state.get_node_property_value(0, i)
+		if property == "metadata/" + META_DISPLAY_NAME:
+			result["name"] = String(value)
+		elif property == "metadata/" + META_CATEGORY_NAME:
+			result["category_name"] = String(value)
+		elif property == "script":
+			result["ground_snap"] = true
+	var center := Vector3.ZERO
+	var size := Vector3.ZERO
+	for i in range(1, state.get_node_count()):
+		var path := String(state.get_node_path(i)).trim_prefix("./")
+		for p in state.get_node_property_count(i):
+			var property := state.get_node_property_name(i, p)
+			var value: Variant = state.get_node_property_value(i, p)
+			if path == MODEL_NODE and property == "position" and value is Vector3:
+				result["model_offset"] = (value as Vector3).y
+			elif path == COLLISION_NODE + "/" + SHAPE_NODE:
+				if property == "position" and value is Vector3:
+					center = value
+				elif property == "shape" and value is BoxShape3D:
+					size = (value as BoxShape3D).size
+					result["collision"] = COLLISION_BOX
+	if result["collision"] == COLLISION_BOX:
+		result["box"] = AABB(center - size * 0.5, size)
+	# uids stehen nur im Text (Kopfzeile der Szene, ext_resource der .glb).
+	for line in FileAccess.get_file_as_string(scene_path).split("\n"):
+		if line.begins_with("[gd_scene"):
+			result["scene_uid"] = String(SceneTextPatcher.header_attributes(line).get("uid", ""))
+		elif line.begins_with("[ext_resource"):
+			var attrs := SceneTextPatcher.header_attributes(line)
+			if String(attrs.get("path", "")) == model:
+				result["model_uid"] = String(attrs.get("uid", ""))
+		elif line.begins_with("[node"):
+			break
+	return result
+
+
+## "" oder „Nicht bearbeitbar: Hand angepasst (…).“. Standardform (Antwort 2
+## in #167): MODEL_NODE hat höchstens position (nur y), COLLISION_NODE ist
+## ein StaticBody3D mit Ebene 1 und Maske 0, SHAPE_NODE eine
+## CollisionShape3D mit BoxShape3D (nur position und shape); keine Gruppen,
+## Signalverbindungen oder bearbeitbaren Kinder. Alles andere (auch eine
+## konvexe Form aus #168) würde beim Neuschreiben verloren gehen.
+static func standard_form_error(scene_path: String) -> String:
+	if not is_wrapper(scene_path):
+		return HAND_SCENE_NOT_EDITABLE
+	var state := (ResourceLoader.load(scene_path, "PackedScene") as PackedScene).get_state()
+	var found := PackedStringArray()
+	if state.get_connection_count() > 0:
+		found.append("Signalverbindung")
+	var text := FileAccess.get_file_as_string(scene_path)
+	if text.contains("\n[editable"):
+		found.append("bearbeitbare Kinder")
+	var has_mask := false
+	for i in state.get_node_count():
+		var path := String(state.get_node_path(i)).trim_prefix("./")
+		var label := "Wurzel" if i == 0 else path.get_file()
+		if not state.get_node_groups(i).is_empty():
+			found.append("%s: Gruppe" % label)
+		if i == 0:
+			continue
+		for p in state.get_node_property_count(i):
+			var property := state.get_node_property_name(i, p)
+			var value: Variant = state.get_node_property_value(i, p)
+			var ok := false
+			if path == MODEL_NODE:
+				ok = property == "position" and value is Vector3 and is_zero_approx((value as Vector3).x) \
+						and is_zero_approx((value as Vector3).z)
+			elif path == COLLISION_NODE:
+				if property == "collision_layer":
+					ok = int(value) == WORLD_LAYER
+				elif property == "collision_mask":
+					ok = int(value) == 0
+					has_mask = true
+			elif path == COLLISION_NODE + "/" + SHAPE_NODE:
+				ok = property == "position" or (property == "shape" and value is BoxShape3D)
+			if not ok:
+				found.append("%s: %s" % [label, property])
+		if path == COLLISION_NODE + "/" + SHAPE_NODE and not _has_property(state, i, "shape"):
+			found.append("%s: keine Form" % label)
+	if _node_index(state, COLLISION_NODE) >= 0:
+		if not has_mask:
+			found.append("%s: collision_mask" % COLLISION_NODE)
+		if _node_index(state, COLLISION_NODE + "/" + SHAPE_NODE) < 0:
+			found.append("%s ohne %s" % [COLLISION_NODE, SHAPE_NODE])
+	if found.is_empty():
+		return ""
+	return HAND_MODIFIED % ", ".join(found)
+
+
+## Sperrgrund, der das ganze Formular „Bearbeiten“ sperrt (Datei fehlt,
+## Handszene, Hand angepasst), oder "".
+static func edit_lock(scene_path: String, root_dir: String) -> String:
+	if not FileAccess.file_exists(scene_path):
+		return NOT_FOUND % BuildSaver.display_path(scene_path)
+	if not scene_path.begins_with(root_dir.trim_suffix("/") + "/"):
+		return HAND_SCENE_NOT_EDITABLE
+	return standard_form_error(scene_path)
+
+
+## Anzeigename aus einem Eintrag in asset_katalog.tres (entries) für diese
+## Szene oder "". Er geht dem Metadatum vor (Antwort 4 in #167).
+static func entry_name(scene_path: String, catalog: AssetCatalog) -> String:
+	if catalog == null or catalog.data == null:
+		return ""
+	for entry in catalog.data.entries:
+		if entry != null and entry.scene == scene_path and entry.display_name != "":
+			return entry.display_name
+	return ""
+
+
+## Grund, warum „Übernehmen“ gesperrt ist, oder "". form = {"name",
+## "collision": COLLISION_BOX/COLLISION_NONE, "ground_snap": bool}. Ist
+## nichts geändert, NOTHING_CHANGED.
+static func edit_error(scene_path: String, form: Dictionary, root_dir: String, catalog: AssetCatalog,
+		unsaved: bool) -> String:
+	var lock := edit_lock(scene_path, root_dir)
+	if lock != "":
+		return lock
+	if unsaved:
+		return EDIT_SAVE_FIRST
+	var info := read_wrapper(scene_path)
+	var changes := _edit_changes(info, form, scene_path, catalog)
+	if changes.has("error"):
+		return changes["error"]
+	if changes.has("name"):
+		var new_name := String(changes["name"])
+		if new_name == "":
+			return NO_NAME
+		if id_from_name(new_name) == "":
+			return BAD_NAME
+		if catalog != null:
+			for item in catalog.get_items():
+				if item["path"] != scene_path and String(item["name"]).to_lower() == new_name.to_lower():
+					return NAME_TAKEN % [new_name, BuildSaver.display_path(item["path"])]
+	if changes.has("collision") and changes["collision"] == COLLISION_BOX \
+			and measure(String(info["model"])).size == Vector3.ZERO:
+		return NO_MESH
+	if changes.is_empty():
+		return NOTHING_CHANGED
+	return ""
+
+
+## Was form gegenüber info ändert: {"name"?, "collision"?, "ground_snap"?}
+## bzw. {"error": NAME_IN_ENTRY}, wenn der Name trotz Katalog-Eintrag
+## geändert werden soll.
+static func _edit_changes(info: Dictionary, form: Dictionary, scene_path: String, catalog: AssetCatalog) -> Dictionary:
+	var result := {}
+	var new_name := String(form.get("name", info["name"])).strip_edges()
+	var from_entry := entry_name(scene_path, catalog)
+	if from_entry != "":
+		if new_name != from_entry and new_name != String(info["name"]):
+			return {"error": NAME_IN_ENTRY}
+	elif new_name != String(info["name"]):
+		result["name"] = new_name
+	var collision: StringName = StringName(form.get("collision", info["collision"]))
+	if collision != info["collision"]:
+		result["collision"] = collision
+	var snap := bool(form.get("ground_snap", info["ground_snap"]))
+	if snap != bool(info["ground_snap"]):
+		result["ground_snap"] = snap
+	return result
+
+
+## Wrapper bearbeiten (#167): prüft wie edit_error, sichert die alte Fassung
+## über saver (BuildSaver.backup, user://bau_sicherung), schreibt die Datei
+## über scene_text komplett neu (Modellversatz, Kategoriename, Knotenname,
+## uids und eine unveränderte Kiste aus der Datei) und lädt sie zur Probe
+## mit CACHE_MODE_REPLACE (probe: Callable(path) -> bool, leer = Laden und
+## can_instantiate). Schlägt die Probe fehl, wird die alte Fassung
+## zurückgeschrieben. Ergebnis {"ok", "path", "backup", "error"}.
+static func edit(scene_path: String, form: Dictionary, root_dir: String, catalog: AssetCatalog, unsaved: bool,
+		saver: BuildSaver, probe := Callable()) -> Dictionary:
+	var result := {"ok": false, "path": scene_path, "backup": "", "error": ""}
+	var error := edit_error(scene_path, form, root_dir, catalog, unsaved)
+	if error != "":
+		result["error"] = error
+		return result
+	var info := read_wrapper(scene_path)
+	var changes := _edit_changes(info, form, scene_path, catalog)
+	var display_name := String(changes.get("name", info["name"]))
+	var collision: StringName = changes.get("collision", info["collision"])
+	var offset := float(info["model_offset"])
+	var box: AABB = info["box"]
+	if collision == COLLISION_BOX and info["collision"] != COLLISION_BOX:
+		# „keine → Kiste“: neu vermessen, mit dem Versatz aus der Datei.
+		var measured := measure(String(info["model"]))
+		box = collision_box(AABB(measured.position + Vector3(0, offset, 0), measured.size))
+	var text := scene_text(String(info["model"]), String(info["model_uid"]), String(info["node_name"]), collision,
+			box, bool(changes.get("ground_snap", info["ground_snap"])), offset, display_name,
+			String(info["category_name"]))
+	if String(info["scene_uid"]) != "":
+		text = text.replace("[gd_scene format=3]", "[gd_scene format=3 uid=\"%s\"]" % info["scene_uid"])
+	var old_text := FileAccess.get_file_as_string(scene_path)
+	var backup := saver.backup(scene_path, old_text)
+	if backup == "":
+		result["error"] = EDIT_BACKUP_FAILED % BuildSaver.display_path(saver.backup_dir)
+		return result
+	result["backup"] = backup
+	var write_error := _write_replace(scene_path, text)
+	if write_error != "":
+		result["error"] = write_error
+		return result
+	var loads := bool(probe.call(scene_path)) if probe.is_valid() else _probe_load(scene_path)
+	if not loads:
+		_write_replace(scene_path, old_text)
+		ResourceLoader.load(scene_path, "PackedScene", ResourceLoader.CACHE_MODE_REPLACE)
+		result["error"] = RESTORED % BuildSaver.display_path(scene_path)
+		return result
+	result["ok"] = true
+	return result
+
+
+## Szene neu laden (Zwischenspeicher ersetzen) und prüfen, ob sie sich
+## instanziieren lässt.
+static func _probe_load(scene_path: String) -> bool:
+	var scene := ResourceLoader.load(scene_path, "PackedScene", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
+	return scene != null and scene.can_instantiate()
+
+
+static func _node_index(state: SceneState, path: String) -> int:
+	for i in range(1, state.get_node_count()):
+		if String(state.get_node_path(i)).trim_prefix("./") == path:
+			return i
+	return -1
+
+
+static func _has_property(state: SceneState, index: int, property: String) -> bool:
+	for p in state.get_node_property_count(index):
+		if state.get_node_property_name(index, p) == property:
+			return true
+	return false
+
+
 ## uid der .glb im laufenden Spiel bekannt machen (ein im Spiel neu
 ## importiertes Modell kennt die UID-Tabelle des Prozesses noch nicht).
 static func _register_uid(uid: String, path: String) -> void:
@@ -514,6 +781,27 @@ static func _register_uid(uid: String, path: String) -> void:
 ## text in <path>.tmp schreiben und auf path umbenennen (path existiert noch
 ## nicht). "" oder Grund.
 static func _write_new(path: String, text: String) -> String:
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return "Datei %s nicht schreibbar." % BuildSaver.display_path(tmp)
+	f.store_buffer(text.to_utf8_buffer())
+	f.close()
+	if FileAccess.get_file_as_bytes(tmp) != text.to_utf8_buffer():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		return "Datei %s fehlerhaft geschrieben." % BuildSaver.display_path(tmp)
+	var err := DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path))
+	if err != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		return "Umbenennen fehlgeschlagen (%s)." % error_string(err)
+	return ""
+
+
+## Wie _write_new, ersetzt aber eine vorhandene Datei (#167, Bearbeiten):
+## erst <path>.tmp schreiben und prüfen, dann über path umbenennen.
+static func _write_replace(path: String, text: String) -> String:
+	if not FileAccess.file_exists(path):
+		return NOT_FOUND % BuildSaver.display_path(path)
 	var tmp := path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
