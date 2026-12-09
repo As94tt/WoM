@@ -557,6 +557,17 @@ extends Node
 ##                                        gesperrt. Alles unter
 ##                                        user://bau_tour/. Dateien
 ##                                        bau167_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-asset-genau
+##                                        Kollision „Genau“ (#168) auf der
+##                                        Wolfswiese (offline, Bau-Modus):
+##                                        Formular mit „Genau“ und „Hülle: n
+##                                        Punkte“, angelegt und gesetzt (mit
+##                                        sichtbaren Kollisionsformen, Strahl-
+##                                        Probe an der Hülle), Bereich
+##                                        „Bearbeiten“ mit „Genau“ vorbelegt,
+##                                        Wechsel zu „Kiste“. Alles unter
+##                                        user://bau_tour/. Dateien
+##                                        bau168_<Breite>x<Höhe>_*.png
 ##                                        Dateien bau170_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
@@ -630,6 +641,7 @@ const ARG_ASSET_MANAGER := "--ui-screenshots-asset-manager"
 const ARG_ASSET_USAGE := "--ui-screenshots-asset-verwendung"
 const ARG_ASSET_REPLACE := "--ui-screenshots-asset-austauschen"
 const ARG_ASSET_EDIT := "--ui-screenshots-asset-bearbeiten"
+const ARG_ASSET_HULL := "--ui-screenshots-asset-genau"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -710,6 +722,7 @@ var _asset_manager_tour := false
 var _asset_usage_tour := false
 var _asset_replace_tour := false
 var _asset_edit_tour := false
+var _asset_hull_tour := false
 var _is_client := false
 
 
@@ -788,6 +801,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var asset_usage := false
 	var asset_replace := false
 	var asset_edit := false
+	var asset_hull := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -924,6 +938,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			asset_replace = true
 		elif arg == ARG_ASSET_EDIT:
 			asset_edit = true
+		elif arg == ARG_ASSET_HULL:
+			asset_hull = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -1001,6 +1017,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._asset_usage_tour = asset_usage and hud
 	node._asset_replace_tour = asset_replace and hud
 	node._asset_edit_tour = asset_edit and hud
+	node._asset_hull_tour = asset_hull and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -1008,7 +1025,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _asset_edit_tour:
+	if _asset_hull_tour:
+		_run_asset_hull_tour()
+	elif _asset_edit_tour:
 		_run_asset_edit_tour()
 	elif _asset_replace_tour:
 		_run_asset_replace_tour()
@@ -11002,6 +11021,153 @@ func _run_asset_edit_tour() -> void:
 	await _wait(0.4)
 	_asset_edit_log("Tour Handszene", mode, panel)
 	await _shot(_asset_edit_name("06_handszene"))
+	var after := {}
+	for scene in AssetWrapper.scenes_in(real_root):
+		after[scene] = FileAccess.get_md5(scene)
+	print("Probe: assets/welt unverändert %s, echte Gebiets-Szenen unverändert %s" % [after == real_hashes,
+			_build_zone_hashes() == zone_hashes])
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- Kollision „Genau“ (#168) --------------------------------------------------------
+
+func _asset_hull_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau168_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Senkrechter Strahl von oben an (x, z) des Exemplars node (lokal): trifft
+## er dessen Kollision? Gibt „Treffer“/„frei“ zurück.
+func _asset_hull_ray(node: Node3D, local: Vector3) -> String:
+	var body := node.get_node_or_null(^"Kollision") as CollisionObject3D
+	if body == null:
+		return "ohne Körper"
+	var top := node.global_transform * Vector3(local.x, 5, local.z)
+	var bottom := node.global_transform * Vector3(local.x, 0.02, local.z)
+	var query := PhysicsRayQueryParameters3D.create(top, bottom)
+	var hit := node.get_world_3d().direct_space_state.intersect_ray(query)
+	return "Treffer" if not hit.is_empty() and hit.get("collider") == body else "frei"
+
+
+## Bildschirmfoto-Tour (#168) auf der Wolfswiese mit umgeleitetem Ziel- und
+## Eingangsordner unter user://bau_tour/ wie die Tour zu #162: Formular mit
+## „Genau“ und „Hülle: n Punkte“, „Anlegen“, zwei Exemplare gesetzt (mit
+## sichtbaren Kollisionsformen) und eine Strahl-Probe (Mitte trifft, Ecke
+## der Hüllbox ist frei: die Form folgt dem Modell statt einer Kiste), dann
+## „Vorhandene“ mit „Genau“ vorbelegt und der Wechsel zu „Kiste“.
+## assets/welt/ und die echten Gebiets-Szenen bleiben unverändert.
+func _run_asset_hull_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var meadow: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Wolfswiese":
+			meadow = zone
+	if mode == null or meadow == null:
+		push_error("UiScreenshots: Bau-Modus oder Wolfswiese fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var zone_hashes := _build_zone_hashes()
+	var real_root := mode.catalog_data.root_dir
+	var real_hashes := {}
+	for scene in AssetWrapper.scenes_in(real_root):
+		real_hashes[scene] = FileAccess.get_md5(scene)
+	_build_redirect_saves(mode)
+	mode.saver.backup_dir = BUILD_TOUR_DIR.path_join("sicherung")
+	var root := BUILD_TOUR_DIR.path_join("welt")
+	var inbox := BUILD_TOUR_DIR.path_join("modelle")
+	for scene in AssetWrapper.scenes_in(real_root):
+		_asset_manager_copy(scene, root.path_join(scene.trim_prefix(real_root + "/")))
+	var dummy := "res://assets/models/training_dummy/training_dummy.glb"
+	_asset_manager_copy(dummy, inbox.path_join("uebungspuppe.glb"))
+	_asset_manager_copy(dummy + ".import", inbox.path_join("uebungspuppe.glb.import"), "uid=")
+	var data := mode.catalog_data.duplicate() as AssetCatalogData
+	data.root_dir = root
+	data.inbox_dir = inbox
+	mode.catalog_data = data
+	mode.reload_catalog()
+	var at := func(x: float, z: float) -> Vector3:
+		var p := meadow.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	_build_look(mode, at.call(-36, 30) + Vector3(0, 1, 0), Vector3(-6, 9, 13))
+	mode.clear_selection()
+	# 1. Formular: „Genau“ gewählt, Hinweis „Hülle: n Punkte“.
+	mode.select_tool(&"assets")
+	var tool := mode.get_active_tool() as BuildAssetTool
+	var panel := tool.get_panel()
+	var puppet_glb := inbox.path_join("uebungspuppe.glb")
+	panel.get_model_button(puppet_glb).button_pressed = true
+	panel.set_model_name("Übungspuppe")
+	panel.set_category("Puppen")
+	panel.set_collision(AssetWrapper.COLLISION_HULL)
+	panel.set_ground_snap(true)
+	await _wait(0.6)
+	_asset_manager_log("Tour Genau", mode, panel)
+	print("Probe: Hinweis „%s“, Hüllberechnungen %d" % [panel.get_hull_text(), panel.hull_computations])
+	await _shot(_asset_hull_name("01_formular_genau"))
+	# 2. Anlegen und zweimal setzen; Kollisionsformen sichtbar.
+	get_tree().debug_collisions_hint = true
+	panel.get_create_button().pressed.emit()
+	var path := root.path_join("puppen/uebungspuppe.tscn")
+	for line in FileAccess.get_file_as_string(path).split("\n"):
+		if line != "":
+			print("Probe: Wrapper – %s" % (line if line.length() < 160 else line.left(160) + " …"))
+	var placed: Array[Node3D] = []
+	for p: Vector2 in [Vector2(-37, 30), Vector2(-34, 31)]:
+		var node := mode.place_scene(path, Vector2(at.call(p.x, p.y).x, at.call(p.x, p.y).z), 0.0)
+		if node != null:
+			placed.append(node)
+	_build_look(mode, at.call(-35.5, 30.5) + Vector3(0, 0.5, 0), Vector3(-1.5, 2.5, 5))
+	mode.clear_selection()
+	await _wait(1.0)
+	for node in placed:
+		var box := AssetWrapper.local_mesh_aabb(node)
+		var corner := box.end - Vector3(0.01, 0, 0.01)
+		print("Probe: gesetzt %s, Kollision %s, Strahl Mitte %s, Strahl Ecke der Hüllbox %s" % [node.name,
+				AssetCatalog.has_world_collision(node), _asset_hull_ray(node, box.get_center()),
+				_asset_hull_ray(node, corner)])
+	await _shot(_asset_hull_name("02_in_der_welt"))
+	get_tree().debug_collisions_hint = false
+	mode.undo()
+	mode.undo()
+	# 3. Vorhandene: „Genau“ vorbelegt mit der Punktzahl aus der Datei.
+	mode.select_tool(&"assets")
+	panel.set_view(BuildAssetPanel.VIEW_LIST)
+	panel.choose_asset(path)
+	await _wait(0.3)
+	panel._show_edit()
+	await _wait(0.4)
+	_asset_edit_log("Tour Genau vorbelegt", mode, panel)
+	print("Probe: Hinweis Bearbeiten „%s“" % panel.get_edit_hull_text())
+	await _shot(_asset_hull_name("03_bearbeiten_genau"))
+	# 4. Name geändert und übernommen: Punkte bleiben.
+	var points_before := (AssetWrapper.read_wrapper(path)["points"] as PackedVector3Array).size()
+	panel.set_edit_name("Strohpuppe")
+	panel.get_edit_apply_button().pressed.emit()
+	await _wait(0.3)
+	panel._show_edit()
+	await _wait(0.4)
+	print("Probe: Punkte vorher %d, nachher %d" % [points_before,
+			(AssetWrapper.read_wrapper(path)["points"] as PackedVector3Array).size()])
+	_asset_edit_log("Tour Name übernommen", mode, panel)
+	await _shot(_asset_hull_name("04_name_uebernommen"))
+	# 5. Wechsel zu „Kiste“ gewählt (noch nicht übernommen).
+	panel.set_edit_collision(AssetWrapper.COLLISION_BOX)
+	await _wait(0.4)
+	_asset_edit_log("Tour Kiste gewählt", mode, panel)
+	await _shot(_asset_hull_name("05_wechsel_kiste"))
 	var after := {}
 	for scene in AssetWrapper.scenes_in(real_root):
 		after[scene] = FileAccess.get_md5(scene)
