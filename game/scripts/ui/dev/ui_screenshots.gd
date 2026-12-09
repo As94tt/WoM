@@ -606,6 +606,21 @@ extends Node
 ##                                        angesprochen (Dialog ohne Rolle mit
 ##                                        Begrüßung). Danach aufgeräumt.
 ##                                        Dateien bau176_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-npc-rollen
+##                                        NPC-Rollen bearbeiten (#179) im
+##                                        Startdorf (offline, Bau-Modus):
+##                                        Panel unter der Werkzeugleiste,
+##                                        neuer NPC mit Händler- und
+##                                        Gesprächsrolle, Früher/Später,
+##                                        Lehrer mit Ablehnungstext,
+##                                        Scrollbereich bei vielen Rollen,
+##                                        „questgeber“ bleibt (Schmied),
+##                                        zweimal gesetzt, gespeichert in
+##                                        Kopien unter user://bau_tour/,
+##                                        danach im Spiel angesprochen und
+##                                        Händlerfenster mit Kauf. Danach
+##                                        aufgeräumt. Lage im Log („Probe:“).
+##                                        Dateien bau179_<Breite>x<Höhe>_*.png
 ##                                        Dateien bau170_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
@@ -683,6 +698,7 @@ const ARG_ASSET_HULL := "--ui-screenshots-asset-genau"
 const ARG_ASSET_CATEGORY := "--ui-screenshots-asset-kategorie"
 const ARG_NPC_PLACE := "--ui-screenshots-npc-setzen"
 const ARG_NPC_EDIT := "--ui-screenshots-npc-bearbeiten"
+const ARG_NPC_ROLES := "--ui-screenshots-npc-rollen"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -767,6 +783,7 @@ var _asset_hull_tour := false
 var _asset_category_tour := false
 var _npc_place_tour := false
 var _npc_edit_tour := false
+var _npc_roles_tour := false
 var _is_client := false
 
 
@@ -849,6 +866,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var asset_category := false
 	var npc_place := false
 	var npc_edit := false
+	var npc_roles := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -993,6 +1011,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			npc_place = true
 		elif arg == ARG_NPC_EDIT:
 			npc_edit = true
+		elif arg == ARG_NPC_ROLES:
+			npc_roles = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -1074,6 +1094,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._asset_category_tour = asset_category and hud
 	node._npc_place_tour = npc_place and hud
 	node._npc_edit_tour = npc_edit and hud
+	node._npc_roles_tour = npc_roles and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -1081,7 +1102,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _npc_edit_tour:
+	if _npc_roles_tour:
+		_run_npc_roles_tour()
+	elif _npc_edit_tour:
 		_run_npc_edit_tour()
 	elif _npc_place_tour:
 		_run_npc_place_tour()
@@ -11743,6 +11766,246 @@ func _run_npc_edit_tour() -> void:
 		print("Probe: Dialog offen %s, Text „%s“, Antworten %s, Zeiger %s" % [dialog.is_visible_in_tree(),
 				dialog.get_text(), dialog.get_button_texts(), npc.get_cursor()])
 		await _shot(_npc_edit_name("08_dialog_ohne_rolle"))
+		hud.close_all_windows()
+	for npc in spawned:
+		npc.queue_free()
+	await _wait(0.2)
+	Data._data = real_data
+	var tables_same := true
+	for path: String in table_hashes:
+		tables_same = tables_same and FileAccess.get_md5(path) == table_hashes[path]
+	print("Probe: echte Gebiets-Szenen unverändert %s, NPC-Tabellen unverändert %s" % [
+			_build_zone_hashes() == hashes, tables_same])
+	mode.changes.clear()
+	_build_remove_dir(BUILD_TOUR_DIR)
+	print("Probe: user://bau_tour aufgeräumt %s" % (not DirAccess.dir_exists_absolute(BUILD_TOUR_DIR)))
+	get_tree().quit()
+
+
+# --- Tour „NPC-Rollen bearbeiten“ (#179) ---------------------------------------------------
+
+func _npc_roles_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau179_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand fürs Log: Lage von Werkzeugleiste, „Zurück ins Spiel“ und Panel
+## (Überlappung, Rand unten, Bildlaufleiste), Rollen mit Parametern,
+## Hinweise, Ablehnung, Verlauf und Speichern.
+func _npc_roles_log(label: String, mode: BuildMode, tool: BuildNpcTool) -> void:
+	var panel := tool.get_panel()
+	var toolbar := mode.get_toolbar()
+	var bar := toolbar.get_panel_rect()
+	var close := (toolbar.get_node(^"%CloseButton") as Control).get_global_rect()
+	var rect := panel.get_global_rect()
+	var scroll := panel.get_scroll()
+	var screen := get_viewport().get_visible_rect().size
+	var roles := PackedStringArray()
+	for role in panel.get_role_ids():
+		var parameter := panel.get_role_parameter(role)
+		var text := panel.get_role_text(role)
+		roles.append("%s%s%s%s" % [panel.get_role_title(role),
+				" [%s]" % parameter.get_text() if parameter != null else "",
+				" Text „%s“" % text.get_text() if text != null else "",
+				" (Fehler: %s)" % parameter.get_error_text() if parameter != null and parameter.is_marked_invalid() else ""])
+	print("Probe: %s – Fenster %s, Leiste %s, „Zurück ins Spiel“ %s, Panel %s, überlappt Leiste %s, überlappt Knopf %s, unten frei %d px, Scrollhöhe %d, Bildlaufleiste %s" % [
+			label, screen, bar, close, rect, rect.intersects(bar), rect.intersects(close),
+			int(screen.y - rect.end.y), int(scroll.size.y), scroll.get_v_scroll_bar().visible])
+	print("Probe: %s – NPC %s, Rollen [%s], Hinzufügen [%s], Hinweis „%s“, Meldung „%s“, Verlauf %d („%s“), Speichern aktiv %s, Infofeld „%s“" % [
+			label, tool.get_npc(), " | ".join(roles), ", ".join(panel.get_add_roles()), panel.get_role_hint(),
+			panel.get_role_error(), mode.history.undo_count(), mode.history.get_undo_name(),
+			not mode.get_save_button().disabled, mode.get_toolbar().get_info().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#179) im Startdorf: Panel unter der Werkzeugleiste
+## (Dorfbewohnerin mit zwei Rollen), neuer NPC „Test Händlerin“ mit
+## Händler- und Gesprächsrolle, Früher/Später, Lehrer mit Ablehnungstext
+## und Questgeber (Scrollbereich mit Bildlaufleiste), Fehler am Feld,
+## „questgeber“ des Schmieds bleibt (Quest genannt), zweimal gesetzt,
+## gespeichert und danach im Spiel angesprochen (Dialog mit „Zeigt mir Eure
+## Waren.“, Händlerfenster, Kauf). Geschrieben wird nur in Kopien unter
+## user://bau_tour/ (Szene, npcs.csv, npc_rollen.csv), die danach gelöscht
+## werden; Gebiets-Szenen und NPC-Tabellen bleiben unverändert (Prüfsummen
+## im Log).
+func _run_npc_roles_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var village: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Startdorf":
+			village = zone
+	if mode == null or village == null:
+		push_error("UiScreenshots: Bau-Modus oder Startdorf fehlen")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	var table_hashes := {}
+	for table: String in ["npcs", "npc_rollen", "npc_gespraeche", "quests", "haendler"]:
+		var path := "res://data/tables/%s.csv" % table
+		table_hashes[path] = FileAccess.get_md5(path)
+	_build_redirect_saves(mode)
+	# npcs.csv und npc_rollen.csv nur als Kopien unter user://bau_tour/
+	# schreiben; Data lädt nicht neu (die echten Tabellen bleiben aktiv).
+	var copies := {}
+	for table: String in ["npcs", "npc_rollen"]:
+		var copy := BUILD_TOUR_DIR.path_join("data/tables/%s.csv" % table)
+		DirAccess.make_dir_recursive_absolute(copy.get_base_dir())
+		var copy_file := FileAccess.open(copy, FileAccess.WRITE)
+		copy_file.store_buffer(FileAccess.get_file_as_bytes("res://data/tables/%s.csv" % table))
+		copy_file.close()
+		copies[table + ".csv"] = copy
+	mode.table_saver.path_resolver = func(file: String) -> String:
+		return copies.get(file.get_file(), BUILD_TOUR_DIR.path_join("nicht_erlaubt").path_join(file.get_file()))
+	mode.table_saver.backup_dir = BUILD_TOUR_DIR.path_join("sicherung")
+	mode.table_saver.check_dir = BUILD_TOUR_DIR.path_join("pruefung")
+	mode.table_saver.reload_after_save = false
+	var at := func(x: float, z: float) -> Vector3:
+		var p := village.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	var center: Vector3 = at.call(14, -10)
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(0, 20, 22))
+	var camera := mode.get_camera()
+	await _wait(0.6)
+	mode.select_tool(&"npcs")
+	var tool := mode.get_active_tool() as BuildNpcTool
+	var panel := tool.get_panel()
+	# 1. Panel unter der Werkzeugleiste: Dorfbewohnerin mit zwei Rollen.
+	tool.choose("dorfbewohnerin")
+	tool.update_mouse(camera.unproject_position(at.call(8, -8)))
+	await _wait(0.5)
+	_npc_roles_log("Tour Dorfbewohnerin", mode, tool)
+	await _shot(_npc_roles_name("01_panel_unter_leiste"))
+	# 2. Neuer NPC mit Begrüßung und der Rolle „Händler“ (ID vorbelegt).
+	var id := tool.create("Test Händlerin")
+	get_viewport().gui_release_focus()
+	(panel.get_field("begruessungen") as TableLinesField).enter_text("Willkommen, {name}! Frisches Brot, frische Ware.")
+	panel.select_add_role("haendler")
+	panel.get_add_button().pressed.emit()
+	await _wait(0.5)
+	_npc_roles_log("Tour Händler", mode, tool)
+	await _shot(_npc_roles_name("02_haendler_hinzugefuegt"))
+	# 3. Gespräch dazu, dann früher (Hauptrolle) und wieder zurück.
+	tool.add_role("einfach")
+	await _wait(0.4)
+	_npc_roles_log("Tour Gespräch", mode, tool)
+	await _shot(_npc_roles_name("03_gespraech_hinzugefuegt"))
+	panel.get_role_button("einfach", "earlier").pressed.emit()
+	await _wait(0.4)
+	_npc_roles_log("Tour Gespräch früher", mode, tool)
+	await _shot(_npc_roles_name("04_gespraech_frueher"))
+	panel.get_role_button("einfach", "later").pressed.emit()
+	await _wait(0.3)
+	# 4. Lehrer (Ablehnungstext leer: Hinweis), dann Text und Questgeber:
+	# langer Inhalt mit Bildlaufleiste.
+	tool.add_role("lehrer")
+	await _wait(0.4)
+	_npc_roles_log("Tour Lehrer", mode, tool)
+	await _shot(_npc_roles_name("05_lehrer_hinweis"))
+	panel.get_role_text("lehrer").enter_text("Ich lehre nur meine eigene Zunft, {name}.")
+	tool.add_role("questgeber")
+	await _wait(0.5)
+	_npc_roles_log("Tour vier Rollen", mode, tool)
+	await _shot(_npc_roles_name("06_vier_rollen_scroll"))
+	# 5. Händler-ID ungültig: Fehler am Feld, Speichern gesperrt.
+	mode.commit_row(BuildMode.ROLE_TABLE, BuildMode.role_key(id, "haendler"), {"parameter": "gibt_es_nicht"})
+	panel.scroll_to_role("haendler")
+	await _wait(0.4)
+	_npc_roles_log("Tour Fehler am Feld", mode, tool)
+	await _shot(_npc_roles_name("07_fehler_am_feld"))
+	mode.undo()
+	# Lehrer und Questgeber wieder weg (Händler und Gespräch bleiben).
+	tool.remove_role("questgeber")
+	tool.remove_role("lehrer")
+	# 6. Schmied: „questgeber“ bleibt (Quest genannt).
+	tool.choose("schmied")
+	tool.remove_role("questgeber")
+	await _wait(0.4)
+	_npc_roles_log("Tour Schmied", mode, tool)
+	await _shot(_npc_roles_name("08_questgeber_bleibt"))
+	# 7. Test Händlerin zweimal setzen, umbenennen und speichern.
+	tool.choose(id)
+	var first := tool.click(camera.unproject_position(at.call(8, -8)))
+	var second := tool.click(camera.unproject_position(at.call(22, -6)))
+	(panel.get_field("name") as TableTextField).enter_text("Test Haendlerin")
+	tool.update_mouse(camera.unproject_position(at.call(4, -2)))
+	print("Probe: gesetzt %s, %s" % [first.name if first != null else "–", second.name if second != null else "–"])
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
+	for table: String in copies:
+		for line in FileAccess.get_file_as_string(copies[table]).split("\n"):
+			if line.begins_with(id + ";"):
+				print("Probe: Kopie %s – %s" % [table, line])
+	await _wait(0.6)
+	_npc_roles_log("Tour gespeichert", mode, tool)
+	await _shot(_npc_roles_name("09_gespeichert"))
+	# 8. Im Spiel: NPCs aus dem gespeicherten Stand (Kopien) an den gesetzten
+	# Punkten erzeugen, einen ansprechen und bei ihm kaufen.
+	var spots: Array[Transform3D] = []
+	for child in village.get_node(^"Npcs").get_children():
+		if child is NpcSpawnPoint and (child as NpcSpawnPoint).npc_id == StringName(id):
+			spots.append((child as NpcSpawnPoint).get_spawn_transform())
+	mode.stop()
+	await _wait(0.4)
+	var data := DataSet.load_all(Data.SCHEMA_DIR, Data.TABLE_DIR,
+			{"npcs": copies["npcs.csv"], "npc_rollen": copies["npc_rollen.csv"]})
+	print("Probe: gespeicherter Stand gültig %s, Fehler %d, Warnungen zum NPC %s" % [data.is_valid(), data.errors.size(),
+			data.warnings.filter(func(w: DataError) -> bool: return w.message.contains(id)).map(
+				func(w: DataError) -> String: return w.message)])
+	var real_data: DataSet = Data._data
+	Data._data = data
+	var manager := NpcSpawnManager.get_instance(get_tree())
+	var spawned: Array[Npc] = []
+	for spot in spots:
+		var npc := manager.spawn(StringName(id), spot) if manager != null else null
+		if npc != null:
+			spawned.append(npc)
+	print("Probe: im Spiel erzeugt %d (%s), Rollen %s, Zeiger %s" % [spawned.size(),
+			", ".join(spawned.map(func(n: Npc) -> String: return n.get_unit_name())),
+			spawned.map(func(n: Npc) -> Array: return n.get_roles().map(func(r: NpcRole) -> StringName: return r.role_id)),
+			spawned.map(func(n: Npc) -> StringName: return n.get_cursor())])
+	if not spawned.is_empty():
+		var hud: Hud = world.get_hud()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 179
+		hud.get_npc_dialog().set_rng(rng)
+		var npc := spawned[0]
+		await _wait(0.5)
+		_npc_place(world, npc, 3.2, 0.5, 1.4)
+		await _bar_alive(players, 2.5)
+		_npc_right_click(player, npc)
+		await _bar_alive(players, 1.0)
+		_bar_mouse()
+		var dialog := hud.get_npc_dialog()
+		print("Probe: Dialog offen %s, Text „%s“, Antworten %s" % [dialog.is_visible_in_tree(), dialog.get_text(),
+				dialog.get_button_texts()])
+		await _shot(_npc_roles_name("10_dialog_haendler_gespraech"))
+		dialog.choose_text(MERCHANT_TRADE_TEXT)
+		await _bar_alive(players, 0.6)
+		var merchant_panel := hud.get_merchant_panel()
+		var inventory := player.get_merchant().get_inventory()
+		# Neue Figur: etwas Geld für den Kauf (nur diese Sitzung).
+		if inventory != null and inventory.money < 100:
+			inventory.money = 100
+		var before := inventory.count_item(&"brot_hart") if inventory != null else -1
+		var money_before := inventory.money if inventory != null else -1
+		merchant_panel.click_row(0)
+		await _bar_alive(players, 0.6)
+		print("Probe: Händlerfenster %s, Waren [%s], Brot vorher %d, nachher %d, Geld %d → %d" % [
+				"offen" if hud.is_window_open(&"merchant") else "zu", " | ".join(merchant_panel.get_row_texts()),
+				before, inventory.count_item(&"brot_hart") if inventory != null else -1, money_before,
+				inventory.money if inventory != null else -1])
+		await _shot(_npc_roles_name("11_haendlerfenster_kauf"))
 		hud.close_all_windows()
 	for npc in spawned:
 		npc.queue_free()
