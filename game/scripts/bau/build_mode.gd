@@ -154,6 +154,14 @@ extends Node
 ## npc_role_rows liest die Rollen eines NPC aus „Daten + ungespeicherter
 ## Stand“. Die Rolle „questgeber“ bleibt, solange eine Quest den NPC als
 ## Geber oder Abgabe nennt (quest_users_of_npc).
+##
+## Seit #181 (W6a-4) legt create_npc einen NPC aus einer Vorlage an
+## (NPC_TEMPLATES, Standard „Normaler NPC“): NPC-Zeile und Rollenzeilen in
+## einem Schritt. delete_npc löscht einen NPC samt aller Rollenzeilen in
+## einem Schritt, ohne Rückfrage; abgelehnt (npc_delete_error, alle Gründe in
+## einem Hinweis), solange ein Punkt (npc_point_users), eine Quest
+## (quest_users_of_npc) oder eine Gesprächsseite (npc_gespraeche.csv) ihn
+## nutzt.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -239,6 +247,27 @@ const ROLE_MISSING := "NPC %s hat die Rolle %s nicht."
 const ROLE_NO_MERCHANTS := "Keine Händler in haendler.csv: Rolle haendler nicht hinzugefügt."
 const ROLE_NO_CLASSES := "Keine Klasse vorhanden: Rolle lehrer nicht hinzugefügt."
 const ROLE_QUEST_KEPT := "Rolle „questgeber“ bleibt: Quest(s) %s nennen den NPC als Geber oder Abgabe."
+## Vorlagen beim Anlegen (#181), Reihenfolge = Reihenfolge der Auswahl. Sie
+## belegen nur die Rollen vor (Werkzeug-Bequemlichkeit, keine Spieldaten);
+## focus = Rolle, deren Parameterauswahl nach dem Anlegen den Fokus bekommt
+## ("" = Feld „Begrüßungen“). „Wache“ kommt mit #118.
+const NPC_TEMPLATE_DEFAULT := "normal"
+const NPC_TEMPLATES: Array[Dictionary] = [
+	{"id": "normal", "label": "Normaler NPC", "roles": ["einfach"], "focus": ""},
+	{"id": "questgeber", "label": "Questgeber", "roles": ["questgeber"], "focus": ""},
+	{"id": "haendler", "label": "Händler", "roles": ["haendler"], "focus": ""},
+	{"id": "warenverkaeufer", "label": "Warenverkäufer", "roles": ["haendler"], "focus": "haendler"},
+	{"id": "lehrer", "label": "Lehrer", "roles": ["lehrer"], "focus": ""},
+]
+const NPC_TEMPLATE_UNKNOWN := "Vorlage %s gibt es nicht: nichts angelegt."
+const NPC_TEMPLATE_NO_MERCHANTS := "Keine Händler in haendler.csv: nichts angelegt."
+const NPC_TEMPLATE_NO_CLASSES := "Keine Klasse vorhanden: nichts angelegt."
+## Eintrag löschen (#181): ein Hinweis mit allen Gründen.
+const NPC_DELETE_KEPT := "NPC ‚%s‘ bleibt: %s."
+const NPC_DELETE_POINTS := "Punkte in %s"
+const NPC_DELETE_QUESTS := "Quest(s) %s"
+const NPC_DELETE_PAGES := "Gesprächsseiten in npc_gespraeche.csv (zuerst von Hand entfernen)"
+const NO_NPC := "Kein NPC vorhanden: nichts gesetzt."
 ## Buchstaben mit Akzent für IDs aus Namen (ä, ö, ü, ß behandelt
 ## AssetWrapper.id_from_name).
 const ID_LETTERS := {"à": "a", "á": "a", "â": "a", "ã": "a", "å": "a", "æ": "ae", "ç": "c",
@@ -2056,7 +2085,10 @@ func place_npc(npc_id: String, world_xz: Vector2) -> NpcSpawnPoint:
 		show_notice(OUTSIDE_ZONES)
 		_show_message(OUTSIDE_ZONES)
 		return null
-	if npc_id == "" or npc_cells(npc_id).is_empty():
+	if npc_id == "":
+		show_notice(NO_NPC)
+		return null
+	if npc_cells(npc_id).is_empty():
 		show_notice(UNKNOWN_NPC % npc_id)
 		return null
 	if npc_needs_greeting(npc_id):
@@ -2089,10 +2121,14 @@ func new_npc_id(name_text: String) -> String:
 	return new_table_id(NPC_TABLE, base) if base != "" else ""
 
 
-## Grund, warum aus name_text kein NPC entsteht ("" = geht).
-func npc_create_error(name_text: String) -> String:
+## Grund, warum aus name_text (mit der Vorlage template_id, #181) kein NPC
+## entsteht ("" = geht).
+func npc_create_error(name_text: String, template_id := NPC_TEMPLATE_DEFAULT) -> String:
 	if npc_id_from_name(name_text) == "":
 		return NPC_NAME_NO_ID
+	var template_error := npc_template_error(template_id)
+	if template_error != "":
+		return template_error
 	var schema := table_saver.load_schema(NPC_TABLE)
 	var column := schema.get_column("name") if schema != null else null
 	if column != null:
@@ -2120,32 +2156,89 @@ func new_npc_cells(key: String, name_text: String) -> Dictionary:
 	return cells
 
 
-## Neuen NPC-Eintrag in npcs.csv anlegen (ID aus dem Namen, danach fest):
-## ein Schritt „NPC <id> anlegen“ im Verlauf. Gibt die ID zurück, "" (mit
-## Hinweis) bei einem Namen ohne ID oder ungültigem Namen.
-func create_npc(name_text: String) -> String:
-	var error := npc_create_error(name_text)
+## Neuen NPC-Eintrag in npcs.csv anlegen (ID aus dem Namen, danach fest),
+## seit #181 aus einer Vorlage (NPC_TEMPLATES): ein Schritt „NPC <id>
+## anlegen“ mit der NPC-Zeile und den Rollenzeilen der Vorlage. Gibt die ID
+## zurück, "" (mit Hinweis) bei einem Namen ohne ID, ungültigem Namen,
+## unbekannter Vorlage oder fehlendem Parameter (keine Händler, keine
+## Klasse).
+func create_npc(name_text: String, template_id := NPC_TEMPLATE_DEFAULT) -> String:
+	var error := npc_create_error(name_text, template_id)
 	if error != "":
 		show_notice(error)
 		return ""
 	var key := new_npc_id(name_text)
 	var cells := new_npc_cells(key, name_text)
-	history.add_step("NPC %s anlegen" % key, _apply_npc_add.bind(key, cells), _apply_npc_remove.bind(key))
+	var roles := template_role_rows(key, template_id)
+	history.add_step("NPC %s anlegen" % key, _apply_npc_rows_add.bind(key, cells, roles),
+			_apply_npc_rows_remove.bind(key, PackedStringArray(roles.keys())))
 	return key
 
 
-## Verlaufsschritt: neue NPC-Zeile erscheint.
-func _apply_npc_add(key: String, cells: Dictionary) -> void:
+## Vorlage mit dieser ID ({} = gibt es nicht).
+static func npc_template(template_id: String) -> Dictionary:
+	for template in NPC_TEMPLATES:
+		if template["id"] == template_id:
+			return template
+	return {}
+
+
+## Grund, warum eine Vorlage nicht angelegt werden kann ("" = geht):
+## unbekannt oder ohne Händler bzw. Klasse für den Parameter.
+func npc_template_error(template_id: String) -> String:
+	var template := npc_template(template_id)
+	if template.is_empty():
+		return NPC_TEMPLATE_UNKNOWN % template_id
+	for role: String in template["roles"]:
+		if StringName(role) == ROLE_MERCHANT and npc_role_options(role).is_empty():
+			return NPC_TEMPLATE_NO_MERCHANTS
+		if StringName(role) == ROLE_TRAINER and npc_role_options(role).is_empty():
+			return NPC_TEMPLATE_NO_CLASSES
+	return ""
+
+
+## Rollenzeilen der Vorlage für den NPC key ({Schlüssel: Zellen}, in der
+## Reihenfolge der Vorlage): reihenfolge 1…n, parameter wie bei add_npc_role
+## (kleinste Händler-ID, erste Klasse), text leer.
+func template_role_rows(key: String, template_id: String) -> Dictionary:
+	var result := {}
+	var template := npc_template(template_id)
+	if template.is_empty():
+		return result
+	var order := 0
+	for role: String in template["roles"]:
+		order += 1
+		var options := npc_role_options(role)
+		result[role_key(key, role)] = {"npc": key, "rolle": role,
+				"parameter": str(options[0]["id"]) if not options.is_empty() else "", "text": "",
+				"reihenfolge": str(order), "notiz": ""}
+	return result
+
+
+## Verlaufsschritt: NPC-Zeile und Rollenzeilen ({Schlüssel: Zellen})
+## erscheinen (Anlegen, Löschen rückgängig), dann eine Prüfung und je
+## Tabelle ein row_applied (#181).
+func _apply_npc_rows_add(key: String, cells: Dictionary, roles: Dictionary) -> void:
 	changes.add_row(NPC_TABLE, key, cells)
-	run_table_check(NPC_TABLE)
-	row_applied.emit(NPC_TABLE, key)
-	_update_info()
+	for role_row_key: String in roles:
+		changes.add_row(ROLE_TABLE, role_row_key, roles[role_row_key])
+	_npc_rows_applied(key, roles.keys())
 
 
-## Verlaufsschritt: neue NPC-Zeile verschwindet (Anlegen rückgängig).
-func _apply_npc_remove(key: String) -> void:
+## Verlaufsschritt: zuerst die Rollenzeilen, dann die NPC-Zeile verschwinden
+## (Löschen, Anlegen rückgängig). Neue, nie gespeicherte Zeilen verschwinden
+## restlos aus changes.
+func _apply_npc_rows_remove(key: String, role_keys: PackedStringArray) -> void:
+	for role_row_key in role_keys:
+		changes.remove_row(ROLE_TABLE, role_row_key, data_row_cells(ROLE_TABLE, role_row_key))
 	changes.remove_row(NPC_TABLE, key, data_row_cells(NPC_TABLE, key))
-	run_table_check(NPC_TABLE)
+	_npc_rows_applied(key, Array(role_keys))
+
+
+func _npc_rows_applied(key: String, role_keys: Array) -> void:
+	run_table_check()
+	if not role_keys.is_empty():
+		row_applied.emit(ROLE_TABLE, str(role_keys[0]))
 	row_applied.emit(NPC_TABLE, key)
 	_update_info()
 
@@ -2416,6 +2509,78 @@ func _role_applied(key: String) -> void:
 	run_table_check(ROLE_TABLE)
 	row_applied.emit(ROLE_TABLE, key)
 	_update_info()
+
+
+# --- NPC-Eintrag löschen (#181) ---------------------------------------------------------
+
+## Punkte, die den NPC setzen: {Gebietsname: Anzahl}. Gesucht wird in der
+## laufenden Welt (alle Gebiete hängen in world.tscn), also gespeicherte und
+## ungespeicherte Punkte; Dateien werden nicht gelesen. Ein eben gelöschter
+## Punkt (queue_free, bis zum Bildende noch in der Gruppe) und Knoten
+## außerhalb des Baums zählen nicht.
+func npc_point_users(npc_id: String) -> Dictionary:
+	var result := {}
+	if npc_id == "" or not is_inside_tree():
+		return result
+	for node: Node in get_tree().get_nodes_in_group(NpcSpawnPoint.GROUP):
+		if not is_instance_valid(node) or node.is_queued_for_deletion() or not node.is_inside_tree():
+			continue
+		if not node is NpcSpawnPoint or String((node as NpcSpawnPoint).npc_id) != npc_id:
+			continue
+		var zone := BuildSelection.zone_of(node)
+		var zone_name := zone.get_display_name() if zone != null else _root_name(node)
+		result[zone_name] = int(result.get(zone_name, 0)) + 1
+	return result
+
+
+## Name des obersten Knotens über node (ohne Gebiet).
+static func _root_name(node: Node) -> String:
+	var top := node
+	while top.get_parent() != null and top.get_parent() != top.get_tree().root:
+		top = top.get_parent()
+	return String(top.name)
+
+
+## Grund, warum der NPC nicht gelöscht werden kann ("" = geht): alle Gründe
+## in einem Hinweis (Punkte je Gebiet mit Anzahl, Quest-IDs,
+## Gesprächsseiten); unbekannte ID: UNKNOWN_NPC.
+func npc_delete_error(npc_id: String) -> String:
+	if npc_id == "" or npc_cells(npc_id).is_empty():
+		return UNKNOWN_NPC % npc_id
+	var reasons := PackedStringArray()
+	var points := npc_point_users(npc_id)
+	if not points.is_empty():
+		var zones := PackedStringArray(points.keys())
+		zones.sort()
+		var parts := PackedStringArray()
+		for zone_name in zones:
+			parts.append("%s (%d)" % [zone_name, points[zone_name]])
+		reasons.append(NPC_DELETE_POINTS % ", ".join(parts))
+	var quests := quest_users_of_npc(npc_id)
+	if not quests.is_empty():
+		reasons.append(NPC_DELETE_QUESTS % ", ".join(quests))
+	if not Data.npc_seiten(StringName(npc_id)).is_empty():
+		reasons.append(NPC_DELETE_PAGES)
+	return NPC_DELETE_KEPT % [npc_id, ", ".join(reasons)] if not reasons.is_empty() else ""
+
+
+## NPC-Eintrag löschen (ohne Rückfrage): ein Schritt „NPC <id> löschen“, der
+## zuerst alle Rollenzeilen (auch neue, ungespeicherte) und dann die
+## NPC-Zeile entfernt. Rückgängig stellt alle Zeilen mit ihren früheren
+## Zellen wieder her. false (mit Hinweis, ohne Änderung) siehe
+## npc_delete_error.
+func delete_npc(npc_id: String) -> bool:
+	var reason := npc_delete_error(npc_id)
+	if reason != "":
+		show_notice(reason)
+		return false
+	var cells := npc_cells(npc_id)
+	var roles := {}
+	for entry in npc_role_rows(npc_id):
+		roles[entry["key"]] = (entry["cells"] as Dictionary).duplicate()
+	history.add_step("NPC %s löschen" % npc_id, _apply_npc_rows_remove.bind(npc_id, PackedStringArray(roles.keys())),
+			_apply_npc_rows_add.bind(npc_id, cells, roles))
+	return true
 
 
 # --- Spawner anlegen, kopieren, löschen (#139) ----------------------------------------
