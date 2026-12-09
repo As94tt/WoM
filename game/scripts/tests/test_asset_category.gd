@@ -445,6 +445,8 @@ func test_laufende_welt() -> void:
 	check_equal(dorf.scene_file_path, target, "Exemplar zeigt auf den neuen Pfad")
 	check(dorf.transform.is_equal_approx(dorf_transform), "Exemplar bleibt, wo es war")
 	var report := "\n".join(_mode.get_save_report())
+	check_equal((result["files"] as PackedStringArray).size(), 3, "umgeschriebene Dateien im Ergebnis")
+	check(report.contains("3 Verweise in 3 Dateien umgeschrieben"), "Zahl der Dateien in der Meldung")
 	check(report.contains("Kategorie gewechselt: Puppe → zaeune") and report.contains("Verlauf geleert"),
 			"Meldung im Infofeld: %s" % report)
 	check(report.contains(BuildMode.CATEGORY_RELOAD_HINT), "Hinweis „Neu laden“")

@@ -196,8 +196,9 @@ const REPLACE_STEP := "%s → %s (%s)"
 const REPLACED := "Ausgetauscht: %s. Höhe prüfen, dann speichern (%s)."
 const REPLACE_MISSING := "%s fehlt in %s (Welt und Datei weichen ab): nichts ausgetauscht."
 ## Kategorie wechseln (#169).
-const CATEGORY_CHANGED := "Kategorie gewechselt: %s → %s (%s), %s. Verlauf geleert (Sicherung: %s)."
-const CATEGORY_RELOAD_HINT := "Falls der Wrapper oder ein Gebiet im Godot-Editor offen ist: beim Zurückwechseln „Neu laden“ wählen, sonst schreibt der Editor den alten Pfad zurück."
+const CATEGORY_CHANGED := "Kategorie gewechselt: %s → %s (%s)."
+const CATEGORY_DETAILS := "%s · Verlauf geleert (Sicherung: %s)."
+const CATEGORY_RELOAD_HINT := "Wrapper oder Gebiet im Godot-Editor offen? Beim Zurückwechseln „Neu laden“ wählen, sonst schreibt der Editor den alten Pfad zurück."
 ## So lange steht ein Hinweis (z. B. „außerhalb aller Gebiete“) im Infofeld.
 const NOTICE_SECONDS := 5.0
 ## Strahl gegen das Gelände: Schrittweite und Reichweite in Metern.
@@ -1735,9 +1736,8 @@ func change_category(scene_path: String, category: String, category_name := "", 
 	var count: int = result["count"]
 	var files := (result["files"] as PackedStringArray).size()
 	var lines := PackedStringArray([CATEGORY_CHANGED % [name_before,
-			get_catalog().category_name(StringName(result["category"])), BuildSaver.display_path(target),
-			AssetCategory.done_text(count, files),
-			BuildSaver.display_path(saver.backup_dir)]])
+			get_catalog().category_name(StringName(result["category"])), BuildSaver.display_path(target)],
+			CATEGORY_DETAILS % [AssetCategory.done_text(count, files), BuildSaver.display_path(saver.backup_dir)]])
 	var open := PackedStringArray()
 	if saver.is_open_in_editor(scene_path):
 		open.append(BuildSaver.display_path(scene_path))

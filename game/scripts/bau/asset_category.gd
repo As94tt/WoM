@@ -154,11 +154,11 @@ static func preview_text(count: int, files: int) -> String:
 			"wird" if count == 1 else "werden"]
 
 
-## „7 Verweise in 3 Dateien umgeschrieben“ bzw. „keine Verweise
+## „7 Verweise in 3 Dateien umgeschrieben“ bzw. „Keine Verweise
 ## umgeschrieben“ (Meldung nach dem Wechsel).
 static func done_text(count: int, files: int) -> String:
 	if count == 0:
-		return "keine Verweise umgeschrieben"
+		return "Keine Verweise umgeschrieben"
 	return "%d %s in %d %s umgeschrieben" % [count, "Verweis" if count == 1 else "Verweise", files,
 			"Datei" if files == 1 else "Dateien"]
 
@@ -237,11 +237,13 @@ static func move(scene_path: String, category: String, category_name: String, ro
 	var new_wrapper := AssetWrapper.with_category_name(old_wrapper, String(checked["category_name"]))
 	var old_texts := {}
 	var new_texts := {}
+	var reference_files := PackedStringArray()
 	for file: String in checked["files"]:
 		old_texts[file] = FileAccess.get_file_as_string(file)
 		new_texts[file] = rewrite_text(old_texts[file], scene_path, target, String(checked["category"]),
 				file.get_extension().to_lower() == "tres")
-		(result["files"] as PackedStringArray).append(file)
+		reference_files.append(file)
+	result["files"] = reference_files
 	var heir := String(checked["heir"])
 	if heir != "":
 		if not old_texts.has(heir):
