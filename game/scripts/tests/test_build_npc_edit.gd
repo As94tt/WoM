@@ -37,6 +37,7 @@ var _zone: WorldZone = null
 var _mode: BuildMode = null
 var _scene_copy := ""
 var _table_copy := ""
+var _roles_copy := ""
 
 
 func before_all() -> void:
@@ -80,8 +81,12 @@ func _setup(sub: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	_scene_copy = dir.path_join("dorf.tscn")
 	_table_copy = dir.path_join("npcs.csv")
+	# Seit #181 legt „Neu …“ mit der Vorlage „Normaler NPC“ auch eine Zeile in
+	# npc_rollen.csv an: Kopie auch davon.
+	_roles_copy = dir.path_join("npc_rollen.csv")
 	_copy_file(DORF, _scene_copy)
 	_copy_file(NPCS, _table_copy)
+	_copy_file(TABLE_DIR.path_join("npc_rollen.csv"), _roles_copy)
 	var scene := ResourceLoader.load(_scene_copy, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
 	_zone = scene.instantiate() as WorldZone
 	_zone.scene_file_path = _scene_copy
@@ -93,9 +98,9 @@ func _setup(sub: String) -> void:
 	_mode.saver.check_dir = dir.path_join("pruefung")
 	_mode.saver.editor_layout_path = dir.path_join("editor_layout.cfg")
 	_mode.saver.refresh_cache = false
-	var copy := _table_copy
+	var copies := {"npcs.csv": _table_copy, "npc_rollen.csv": _roles_copy}
 	_mode.table_saver.path_resolver = func(file: String) -> String:
-		return copy if file.get_file() == "npcs.csv" else "user://test_bau_npc_edit/nicht_erlaubt/" + file.get_file()
+		return copies.get(file.get_file(), "user://test_bau_npc_edit/nicht_erlaubt/" + file.get_file())
 	_mode.table_saver.backup_dir = dir.path_join("sicherung")
 	_mode.table_saver.check_dir = dir.path_join("pruefung")
 	_mode.table_saver.reload_after_save = false
@@ -249,7 +254,7 @@ func test_begruessung_pflicht_und_zeilen() -> void:
 	check_equal(_mode.get_input_errors(), 0, "keine ungültige Eingabe mehr")
 	check(not field.is_marked_invalid(), "Feld nicht mehr rot")
 	check(_mode.is_check_ok(), "Prüfung in Ordnung")
-	check(_mode.info_text().contains("hat keine Rolle"), "ohne Rolle nur Warnung: %s" % _mode.info_text())
+	check(not _mode.info_text().contains("hat keine Rolle"), "Vorlage „Normaler NPC“ (#181): keine Warnung „keine Rolle“: %s" % _mode.info_text())
 	check(tool.click(_aim(Vector3(30, 0, 30))) != null, "mit Begrüßung gesetzt")
 	# Unbekannter Platzhalter: Prüfung meldet ihn am Feld, der Wert bleibt.
 	field.enter_text("Hallo, {spieler}!")
@@ -376,6 +381,10 @@ func test_speichern_und_ansprechen() -> void:
 	var tool := _npc_tool()
 	var panel := tool.get_panel()
 	var id := _create_with_greeting(tool, "Test Zoë", "Hallo, {name}!")
+	# Wie in W6a-2 ohne Rolle: die Rolle der Vorlage (#181) wieder entfernen;
+	# die neue Rollenzeile verschwindet damit restlos.
+	check(tool.remove_role("einfach"), "Rolle der Vorlage entfernt")
+	check(not _mode.changes.is_table_dirty("npc_rollen"), "npc_rollen.csv unverändert")
 	var a := tool.click(_aim(Vector3(30, 0, 30)))
 	var b := tool.click(_aim(Vector3(-30, 0, 30)))
 	check(a != null and b != null, "zweimal gesetzt")
