@@ -634,6 +634,15 @@ extends Node
 ##                                        Kopien unter user://bau_tour/. Danach
 ##                                        aufgeräumt. Stand im Log („Probe:“).
 ##                                        Dateien bau181_<Breite>x<Höhe>_*.png
+##   --ui-screenshots=<Ordner> --ui-screenshots-allein-spielen
+##                                        „Allein spielen“ (#183), ohne --host:
+##                                        Hauptmenü mit Fokus auf „Allein
+##                                        spielen“, Klick darauf, Charakterauswahl
+##                                        (legt einen Beispielcharakter an, falls
+##                                        keiner da ist), „Welt betreten“ ohne
+##                                        Dialog, Welt offline, F12 öffnet den
+##                                        Bau-Modus. Stand im Log („Probe:“).
+##                                        Dateien allein_*.png
 ##                                        Dateien bau170_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
@@ -713,6 +722,7 @@ const ARG_NPC_PLACE := "--ui-screenshots-npc-setzen"
 const ARG_NPC_EDIT := "--ui-screenshots-npc-bearbeiten"
 const ARG_NPC_ROLES := "--ui-screenshots-npc-rollen"
 const ARG_NPC_TEMPLATES := "--ui-screenshots-npc-vorlagen"
+const ARG_OFFLINE := "--ui-screenshots-allein-spielen"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -799,6 +809,7 @@ var _npc_place_tour := false
 var _npc_edit_tour := false
 var _npc_roles_tour := false
 var _npc_templates_tour := false
+var _offline_tour := false
 var _is_client := false
 
 
@@ -883,6 +894,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var npc_edit := false
 	var npc_roles := false
 	var npc_templates := false
+	var offline := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -1031,6 +1043,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			npc_roles = true
 		elif arg == ARG_NPC_TEMPLATES:
 			npc_templates = true
+		elif arg == ARG_OFFLINE:
+			offline = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -1114,6 +1128,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._npc_edit_tour = npc_edit and hud
 	node._npc_roles_tour = npc_roles and hud
 	node._npc_templates_tour = npc_templates and hud
+	# Startet bewusst ohne --host/--join: der Weg führt über das Hauptmenü.
+	node._offline_tour = offline and not hud and not join
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -1121,7 +1137,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _npc_templates_tour:
+	if _offline_tour:
+		_run_offline_tour()
+	elif _npc_templates_tour:
 		_run_npc_templates_tour()
 	elif _npc_roles_tour:
 		_run_npc_roles_tour()
@@ -1372,6 +1390,67 @@ func _run_menu_tour() -> void:
 	await _wait(2.0)
 	await _shot("charaktererstellung")
 	get_tree().quit()
+
+
+## „Allein spielen“ (#183): Hauptmenü → Charakterauswahl → Welt ohne
+## Sitzung → F12 (Bau-Modus). Klicks als pressed-Signal, F12 als echte
+## Taste über Input.parse_input_event.
+func _run_offline_tour() -> void:
+	await _wait(1.5)
+	var menu := get_tree().current_scene
+	var offline_button := menu.get_node_or_null(^"%OfflineButton") as Button
+	if offline_button == null:
+		push_error("UiScreenshots: „Allein spielen“ fehlt im Hauptmenü")
+		get_tree().quit(1)
+		return
+	print("Probe: Hauptmenü [%s], Fokus auf „%s“" % [
+			", ".join(offline_button.get_parent().get_children().map(func(b: Node) -> String: return (b as Button).text)),
+			offline_button.text if offline_button.has_focus() else "(anderer Button)"])
+	await _shot("allein_01_hauptmenue")
+	if CharacterStore.count() == 0:
+		SampleCharacters.add_samples(1)
+	offline_button.pressed.emit()
+	await _wait(2.0)
+	var select := get_tree().current_scene
+	print("Probe: Charakterauswahl, Modus %s" % GameSession.Mode.keys()[GameSession.mode])
+	await _shot("allein_02_charakterauswahl")
+	var enter := select.get_node_or_null(^"%EnterWorldButton") as Button
+	var connect_dialog := select.get_node_or_null(^"%ConnectDialog") as Control
+	if enter == null:
+		push_error("UiScreenshots: „Welt betreten“ fehlt")
+		get_tree().quit(1)
+		return
+	enter.pressed.emit()
+	print("Probe: Verbindungsdialog nach „Welt betreten“ %s" % [
+			"offen" if connect_dialog != null and connect_dialog.visible else "nicht offen"])
+	var world := await _await_world()
+	if world == null:
+		push_error("UiScreenshots: Spielwelt nicht gefunden")
+		get_tree().quit(1)
+		return
+	await _wait(2.0)
+	print("Probe: Welt geladen, is_online %s, is_host %s, Spieler %d" % [
+			Network.is_online(), Network.is_host(), Network.get_players().size()])
+	await _shot("allein_03_welt_offline")
+	var mode: BuildMode = world.get_build_mode() if world.has_method(&"get_build_mode") else null
+	var key := InputEventKey.new()
+	key.keycode = KEY_F12
+	key.physical_keycode = KEY_F12
+	key.pressed = true
+	Input.parse_input_event(key)
+	var release := key.duplicate() as InputEventKey
+	release.pressed = false
+	Input.parse_input_event(release)
+	await _wait(1.0)
+	var active := mode != null and mode.is_active()
+	print("Probe: F12 – Bau-Modus %s%s" % [
+			"aktiv" if active else "nicht aktiv",
+			"" if mode == null or mode.get_blocked_reason() == "" else " (%s)" % mode.get_blocked_reason()])
+	await _shot("allein_04_bau_modus")
+	if active:
+		mode.stop()
+	await _wait(0.5)
+	get_tree().quit(0 if active else 1)
 
 
 func _run_hud_tour() -> void:

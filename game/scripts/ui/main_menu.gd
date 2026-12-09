@@ -2,6 +2,9 @@ extends Control
 ## Hauptmenü beim Spielstart (Ticket #3).
 ## Hosten und Beitreten merken den Modus in GameSession und öffnen die
 ## Charakterauswahl (Ticket #6); verbunden wird dort nach „Welt betreten“ (#30).
+## „Allein spielen“ (#183, erster Eintrag mit Startfokus) merkt Mode.OFFLINE:
+## Die Charakterauswahl lädt die Welt dann ohne Sitzung und ohne Dialog; die
+## eigene Instanz ist der Host, der Bau-Modus (F12, nur im Editor) geht.
 ##
 ## Netzwerk (#30):
 ## - Meldungen aus der letzten Sitzung (z. B. „Der Host hat die Sitzung
@@ -26,6 +29,7 @@ func _ready() -> void:
 	MouseCursors.install(get_tree())
 	# Entwickler-Hilfsmittel: --ui-screenshots=<Ordner> (nur Debug-Builds).
 	UiScreenshots.start_if_requested(get_tree())
+	%OfflineButton.pressed.connect(_on_offline_pressed)
 	%HostButton.pressed.connect(_on_host_pressed)
 	%JoinButton.pressed.connect(_on_join_pressed)
 	%QuitButton.pressed.connect(_on_quit_pressed)
@@ -33,7 +37,7 @@ func _ready() -> void:
 	_connect_dialog.succeeded.connect(_on_quick_start_succeeded)
 	_connect_dialog.cancelled.connect(_on_quick_start_cancelled)
 	_data_errors.resolved.connect(_on_data_errors_resolved)
-	%HostButton.grab_focus()
+	%OfflineButton.grab_focus()
 	if Data.command_line_mode:
 		return
 	if not Data.is_valid():
@@ -50,6 +54,10 @@ func _after_data_ok() -> void:
 	elif not GameSession.quick_start_done:
 		GameSession.quick_start_done = true
 		_run_quick_start.call_deferred()
+
+
+func _on_offline_pressed() -> void:
+	_open_character_select(GameSession.Mode.OFFLINE)
 
 
 func _on_host_pressed() -> void:
@@ -82,7 +90,7 @@ func _on_data_errors_resolved() -> void:
 
 func _on_dialog_closed() -> void:
 	%MarginContainer.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	%HostButton.grab_focus()
+	%OfflineButton.grab_focus()
 
 
 # --- Startparameter ----------------------------------------------------------
