@@ -24,6 +24,9 @@ extends Control
 signal tool_selected(tool_id: StringName)
 ## „Zurück ins Spiel“ gedrückt.
 signal close_requested
+## Lage oder Größe der Leiste hat sich geändert (#179: das NPC-Panel hängt
+## darunter).
+signal layout_changed
 
 const EMPTY_HINT := "Werkzeuge folgen: Objekte, Spawner, Gelände, Daten."
 ## Zahlenfeld (#136): Felder in Reihenfolge und ihre Tooltips.
@@ -59,6 +62,14 @@ func _ready() -> void:
 	%EmptyHint.text = EMPTY_HINT
 	%ControlsLabel.text = controls_text()
 	_setup_value_fields()
+	# Größe und Lage (die Leiste wächst mit dem Infofeld).
+	%Panel.item_rect_changed.connect(layout_changed.emit)
+
+
+## Rechteck der Leiste auf dem Bildschirm (#179), z. B. für Panels, die
+## darunter beginnen.
+func get_panel_rect() -> Rect2:
+	return (%Panel as Control).get_global_rect()
 
 
 ## Bedienzeile der Flugkamera, z. B. „W/A/S/D fliegen · Q/E runter/hoch · …“.

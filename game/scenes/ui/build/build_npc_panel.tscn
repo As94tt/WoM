@@ -82,30 +82,86 @@ layout_mode = 2
 theme_type_variation = &"SmallHintText"
 autowrap_mode = 3
 
-[node name="EditBox" type="VBoxContainer" parent="Rows"]
+[node name="Scroll" type="ScrollContainer" parent="Rows"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="EditBox" type="VBoxContainer" parent="Rows/Scroll"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
 theme_type_variation = &"ButtonList"
 
-[node name="IdLabel" type="Label" parent="Rows/EditBox"]
+[node name="IdLabel" type="Label" parent="Rows/Scroll/EditBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"SmallLabel"
 autowrap_mode = 3
 
-[node name="Fields" type="VBoxContainer" parent="Rows/EditBox"]
+[node name="Fields" type="VBoxContainer" parent="Rows/Scroll/EditBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"ButtonList"
 
-[node name="GreetingHint" type="Label" parent="Rows/EditBox"]
+[node name="GreetingHint" type="Label" parent="Rows/Scroll/EditBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"SmallHintText"
 autowrap_mode = 3
 
-[node name="CheckLabel" type="Label" parent="Rows/EditBox"]
+[node name="CheckLabel" type="Label" parent="Rows/Scroll/EditBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ErrorText"
+autowrap_mode = 3
+
+[node name="RolesTitle" type="Label" parent="Rows/Scroll/EditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Subtitle"
+text = "Rollen (npc_rollen.csv)"
+
+[node name="RoleList" type="VBoxContainer" parent="Rows/Scroll/EditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ButtonList"
+
+[node name="RoleHint" type="Label" parent="Rows/Scroll/EditBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
+[node name="AddLabel" type="Label" parent="Rows/Scroll/EditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Rolle hinzufügen"
+
+[node name="AddRow" type="HBoxContainer" parent="Rows/Scroll/EditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ButtonRow"
+
+[node name="AddOption" type="OptionButton" parent="Rows/Scroll/EditBox/AddRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+fit_to_longest_item = false
+
+[node name="AddButton" type="Button" parent="Rows/Scroll/EditBox/AddRow"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Hinzufügen"
+
+[node name="RoleError" type="Label" parent="Rows/Scroll/EditBox"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2

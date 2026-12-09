@@ -105,6 +105,16 @@ func setup(for_column: ColumnSchema, _options: Array) -> void:
 	add_child(_error_label)
 
 
+## Beschriftung über der Eingabe ändern (#179, z. B. „Händler-ID *“ statt
+## des Spaltennamens „parameter“).
+func set_label_text(text: String) -> void:
+	_label.text = text
+
+
+func get_label_text() -> String:
+	return _label.text
+
+
 ## Übernommenen Wert setzen (ohne committed); verwirft eine ungültige
 ## Eingabe.
 func set_text(text: String) -> void:
