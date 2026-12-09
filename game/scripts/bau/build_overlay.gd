@@ -475,7 +475,7 @@ func refresh_marker_labels() -> void:
 ## „Name (npc_id)“ bzw. „? npc_id“.
 static func marker_text(node: Node3D) -> String:
 	if node is NpcSpawnPoint:
-		return BuildSelection.npc_label((node as NpcSpawnPoint).npc_id)
+		return BuildSelection.npc_label((node as NpcSpawnPoint).npc_id, BuildSelection.build_mode_of(node))
 	return String(node.name)
 
 
