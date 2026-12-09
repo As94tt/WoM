@@ -126,25 +126,28 @@ func _enter_world() -> void:
 	c.last_played = int(Time.get_unix_time_from_system())
 	CharacterStore.save(c)
 	GameSession.selected_character = c
-	match GameSession.mode:
-		GameSession.Mode.HOST:
-			%Layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-			_connect_dialog.open_host(c)
-		GameSession.Mode.JOIN:
-			%Layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-			_connect_dialog.open_join(c)
-		GameSession.Mode.OFFLINE:
-			# „Allein spielen“ (#183): ohne Sitzung, die eigene Instanz ist Host.
-			_load_world()
-		_:
-			# Ohne Hauptmenü gestartet (z. B. Szene direkt im Editor): offline.
-			_load_world()
+	if not needs_connect_dialog(GameSession.mode):
+		_load_world()
+		return
+	%Layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	if GameSession.mode == GameSession.Mode.HOST:
+		_connect_dialog.open_host(c)
+	else:
+		_connect_dialog.open_join(c)
 
 
 ## true, wenn „Welt betreten“ im Modus mode erst den Verbindungsdialog
 ## öffnet (Hosten, Beitreten); false, wenn die Welt direkt lädt (#183).
 static func needs_connect_dialog(mode: GameSession.Mode) -> bool:
-	return mode == GameSession.Mode.HOST or mode == GameSession.Mode.JOIN
+	match mode:
+		GameSession.Mode.HOST, GameSession.Mode.JOIN:
+			return true
+		GameSession.Mode.OFFLINE:
+			# „Allein spielen“ (#183): ohne Sitzung, die eigene Instanz ist Host.
+			return false
+		_:
+			# Ohne Hauptmenü gestartet (Mode.NONE, z. B. F6 im Editor): offline.
+			return false
 
 
 func _load_world() -> void:
