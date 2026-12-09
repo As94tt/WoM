@@ -156,7 +156,7 @@ func test_werkzeug_npcs_und_panel() -> void:
 	var tool := _npc_tool()
 	var panel := tool.get_panel()
 	check(panel != null and panel.visible, "NPC-Panel sichtbar")
-	check_equal(tool.get_npc(), BuildNpcTool.first_npc(), "zu Beginn der erste NPC")
+	check_equal(tool.get_npc(), tool.first_npc(), "zu Beginn der erste NPC")
 	check_equal(panel.get_npc_field().get_text(), tool.get_npc(), "Liste zeigt ihn")
 	var ids := panel.get_npc_field().get_ids()
 	for row: TableRow in Data.rows("npcs"):
