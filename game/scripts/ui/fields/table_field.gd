@@ -4,7 +4,9 @@ extends VBoxContainer
 ## gebaut aus dem Schema (ColumnSchema). Allgemeiner Baustein: das
 ## Spawner-Panel des Bau-Modus nutzt ihn, der Daten-Editor (W5b) soll ihn
 ## wiederverwenden. create() wählt die passende Art:
-## - Zahl, Text, ID, Liste, Farbe: TableTextField (LineEdit),
+## - Zahl, Text, ID, Farbe: TableTextField (LineEdit),
+## - Liste: seit #176 TableLinesField (TextEdit, ein Eintrag pro Zeile,
+##   z. B. die Begrüßungen in npcs.csv),
 ## - Ja/Nein: TableBoolField (CheckBox),
 ## - Auswahl und Verweis: TableChoiceField (OptionButton mit den IDs aus den
 ##   Daten bzw. den erlaubten Werten),
@@ -52,6 +54,8 @@ static func create(for_column: ColumnSchema, options: Array = []) -> TableField:
 			field = TableChoiceField.new()
 		ColumnSchema.Type.PAIRS:
 			field = TablePairsField.new() if for_column.is_reference() else TableTextField.new()
+		ColumnSchema.Type.LIST:
+			field = TableLinesField.new()
 		_:
 			field = TableTextField.new()
 	field.setup(for_column, options if not options.is_empty() else options_for(for_column))

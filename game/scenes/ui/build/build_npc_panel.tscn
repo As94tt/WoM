@@ -29,6 +29,89 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"ButtonList"
 
+[node name="NewButton" type="Button" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Neu …"
+
+[node name="CreateBox" type="VBoxContainer" parent="Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ButtonList"
+
+[node name="CreateLabel" type="Label" parent="Rows/CreateBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Name des neuen NPC *"
+
+[node name="NameEdit" type="LineEdit" parent="Rows/CreateBox"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "z. B. Alma Birkhain"
+
+[node name="CreateError" type="Label" parent="Rows/CreateBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ErrorText"
+autowrap_mode = 3
+
+[node name="CreateButtons" type="HBoxContainer" parent="Rows/CreateBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ButtonRow"
+
+[node name="CreateButton" type="Button" parent="Rows/CreateBox/CreateButtons"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Anlegen"
+
+[node name="CancelButton" type="Button" parent="Rows/CreateBox/CreateButtons"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Abbrechen"
+
+[node name="CreateHint" type="Label" parent="Rows/CreateBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
+[node name="EditBox" type="VBoxContainer" parent="Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ButtonList"
+
+[node name="IdLabel" type="Label" parent="Rows/EditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+autowrap_mode = 3
+
+[node name="Fields" type="VBoxContainer" parent="Rows/EditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ButtonList"
+
+[node name="GreetingHint" type="Label" parent="Rows/EditBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
+[node name="CheckLabel" type="Label" parent="Rows/EditBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ErrorText"
+autowrap_mode = 3
+
 [node name="ControlsHint" type="Label" parent="Rows"]
 unique_name_in_owner = true
 layout_mode = 2

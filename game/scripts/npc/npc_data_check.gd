@@ -9,6 +9,8 @@ extends RefCounted
 ##   es beim NPC nicht gibt; Seite (außer „start“) ohne Text oder mit mehreren
 ##   Texten; Seite, die von „start“ aus nicht erreichbar ist; Text der
 ##   Startseite, obwohl der NPC Begrüßungen hat
+## - npcs.csv (#176): NPC ohne Begrüßung und ohne Text auf der Startseite
+##   (der Dialog hätte keinen Text)
 ## - unbekannte Platzhalter (erlaubt nur {name} und {klasse}, NpcText) in
 ##   Begrüßungen, Seiten, Optionen und Rollentexten
 ## - Händler (#116): Rolle „haendler“ ohne parameter bzw. ohne Zeile in
@@ -27,6 +29,7 @@ const PAGES := "npc_gespraeche"
 const SIMPLE_ROLE := &"einfach"
 const MERCHANTS := "haendler"
 const ITEMS := "gegenstaende"
+const GREETING_MISSING := "NPC ‚%s‘ braucht mindestens eine Begrüßung (oder Text auf der Startseite in npc_gespraeche.csv)."
 
 
 static func check(data_set: DataSet) -> void:
@@ -67,6 +70,8 @@ static func check(data_set: DataSet) -> void:
 			data_set.add_warning(NPCS + ".csv", npc_row.line, "id",
 					"NPC ‚%s‘ hat keine Rolle (npc_rollen.csv); der Dialog zeigt nur die Begrüßung." % npc)
 		var page_rows: Array = rows_by_npc.get(npc, [])
+		if greetings.is_empty() and not _has_start_text(page_rows):
+			data_set.add_error(NPCS + ".csv", npc_row.line, "begruessungen", GREETING_MISSING % npc)
 		if page_rows.is_empty():
 			continue
 		if not roles.has(String(SIMPLE_ROLE)):
@@ -74,6 +79,15 @@ static func check(data_set: DataSet) -> void:
 					"NPC ‚%s‘ hat Gesprächsseiten, aber nicht die Rolle „einfach“; sie werden nicht gezeigt." % npc)
 		_check_tree(data_set, npc, page_rows, not greetings.is_empty())
 	_check_wares(data_set)
+
+
+## Hat die Seite „start“ in page_rows (Zeilen eines NPCs aus
+## npc_gespraeche.csv) einen Text?
+static func _has_start_text(page_rows: Array) -> bool:
+	for row: TableRow in page_rows:
+		if str(row.get_value("seite", "")) == String(NpcConversation.START) and str(row.get_value("text", "")) != "":
+			return true
+	return false
 
 
 ## Rolle „haendler“ (#116): parameter nennt einen Händler mit Waren.

@@ -90,13 +90,27 @@ static func is_npc_point(node: Node) -> bool:
 
 
 ## Beschriftung eines NPC-Punkts (#164): „Name (npc_id)“ aus npcs.csv, bei
-## unbekannter ID „? npc_id“.
-static func npc_label(npc_id: StringName) -> String:
+## unbekannter ID „? npc_id“. Seit #176 mit mode aus „Daten +
+## ungespeicherter Stand“ des Bau-Modus (BuildMode.npc_cells), sonst aus den
+## Daten.
+static func npc_label(npc_id: StringName, mode: BuildMode = null) -> String:
+	if mode != null:
+		return mode.npc_label(String(npc_id))
 	var row := Data.npc(npc_id)
-	if row == null:
+	return npc_label_from(npc_id, {"name": str(row.get_value("name", ""))} if row != null else {})
+
+
+## Beschriftung aus den Zellen einer NPC-Zeile ({} = unbekannte ID).
+static func npc_label_from(npc_id: StringName, cells: Dictionary) -> String:
+	if cells.is_empty():
 		return "? %s" % npc_id
-	var name := String(row.get_value("name", ""))
+	var name := str(cells.get("name", ""))
 	return "%s (%s)" % [name, npc_id] if name != "" and name != String(npc_id) else String(npc_id)
+
+
+## Bau-Modus des Baums, in dem node hängt, oder null.
+static func build_mode_of(node: Node) -> BuildMode:
+	return BuildMode.find_in(node.get_tree()) if node != null and node.is_inside_tree() else null
 
 
 ## Spawnbereich (EnemySpawnArea) direkt unter Enemies (#139).
@@ -523,7 +537,7 @@ static func describe(node: Node3D) -> PackedStringArray:
 		var area := node as EnemySpawnArea
 		lines.append("Spawner: %s · %s" % [area.spawn_group, spawn_shape_text(area)])
 	if node is NpcSpawnPoint:
-		lines.append("NPC: %s" % npc_label((node as NpcSpawnPoint).npc_id))
+		lines.append("NPC: %s" % npc_label((node as NpcSpawnPoint).npc_id, build_mode_of(node)))
 	if needs_restart_hint(node):
 		lines.append(RESTART_HINT)
 	return lines

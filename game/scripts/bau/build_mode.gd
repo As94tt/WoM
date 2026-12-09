@@ -138,6 +138,13 @@ extends Node
 ## npc_rollen.csv stehen. Gespeichert wird nur die Gebiets-Szene; die NPCs
 ## erscheinen im Spiel erst nach Speichern und Neustart. Die Markierung
 ## zeigt „Name (npc_id)“ aus npcs.csv.
+##
+## Seit #176 (W6a-2) legt create_npc eine neue Zeile in npcs.csv an (ID aus
+## dem Namen, new_npc_id), ein Schritt im Verlauf; Änderungen laufen wie beim
+## Spawner über commit_row. npc_ids, npc_cells und npc_label lesen „Daten +
+## ungespeicherter Stand“, damit ein neuer NPC sofort gewählt, gesetzt und
+## beschriftet werden kann. Gesetzt wird ein NPC erst, wenn er eine
+## Begrüßung hat (oder Text auf der Startseite in npc_gespraeche.csv).
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -205,6 +212,19 @@ const NPCS := &"Npcs"
 const NPC_POINT_SCRIPT := "res://scripts/world/npc_spawn_point.gd"
 const NPC_POINT_TYPE := "Marker3D"
 const UNKNOWN_NPC := "NPC %s gibt es nicht in npcs.csv: nichts gesetzt."
+## NPC-Einträge anlegen und ändern (#176).
+const NPC_TABLE := "npcs"
+const NPC_NAME_NO_ID := "Name braucht mindestens einen Buchstaben oder eine Ziffer."
+const NPC_NEEDS_GREETING := "NPC %s braucht zuerst eine Begrüßung: nichts gesetzt."
+## Platzhalterfarbe neuer NPCs (Graubox-Grau, im Panel änderbar; keine
+## Stilentscheidung).
+const NPC_DEFAULT_COLOR := "#808080"
+## Buchstaben mit Akzent für IDs aus Namen (ä, ö, ü, ß behandelt
+## AssetWrapper.id_from_name).
+const ID_LETTERS := {"à": "a", "á": "a", "â": "a", "ã": "a", "å": "a", "æ": "ae", "ç": "c",
+		"è": "e", "é": "e", "ê": "e", "ë": "e", "ì": "i", "í": "i", "î": "i", "ï": "i", "ñ": "n",
+		"ò": "o", "ó": "o", "ô": "o", "õ": "o", "ø": "o", "œ": "oe", "ù": "u", "ú": "u", "û": "u",
+		"ý": "y", "ÿ": "y"}
 ## Austauschen (#170).
 const REPLACE_STEP := "%s → %s (%s)"
 const REPLACED := "Ausgetauscht: %s. Höhe prüfen, dann speichern (%s)."
@@ -233,6 +253,11 @@ const RESTORED_LINE := "Zurückgespielt: %s (aus der Sicherung)"
 const NOTHING_WRITTEN := "Nichts gespeichert: erst die Fehler beheben."
 const TABLES_RELOADED := "Tabellen neu geladen: neue Werte gelten ab dem nächsten Erscheinen, Anzahl und Bereiche nach Neustart."
 const INPUT_ERRORS_LINE := "Ungültige Eingabe im Spawner-Panel: Speichern gesperrt."
+## Dasselbe für das NPC-Panel (#176).
+const NPC_INPUT_ERRORS_LINE := "Ungültige Eingabe im NPC-Panel: Speichern gesperrt."
+## Quellen ungültiger Eingaben (set_input_errors).
+const INPUT_SPAWNER := &"spawner"
+const INPUT_NPC := &"npc"
 ## Werkzeug „Route“ (#146).
 const ROUTE_INCOMPLETE_LINE := "Route unvollständig: %s hat 1 Wegpunkt (mindestens 2): Speichern gesperrt."
 const ROUTE_MAX_POINTS := "Höchstens %d Wegpunkte je Route."
@@ -280,6 +305,8 @@ var _spawner_editor: BuildSpawnerEditor = null
 var _table_checks: Dictionary = {}
 ## Ungültige Eingaben im Spawner-Panel (#107).
 var _input_errors := 0
+## Ungültige Eingaben je Panel (#176): {Quelle: Anzahl}.
+var _input_error_sources: Dictionary = {}
 var _selected: Node3D = null
 ## Auswahlmenge (#156); _selected ist ihr Anker.
 var _multi := BuildMultiSelection.new(self)
@@ -561,7 +588,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Tippen in ein Textfeld (#136: Zahlenfeld, Suchfeld des Katalogs):
 	# Tasten ohne Strg (Pfeile, R, +/−, Entf) wirken nicht auf die Welt.
 	if event is InputEventKey and not (event as InputEventKey).is_command_or_control_pressed() \
-			and get_viewport().gui_get_focus_owner() is LineEdit and not event.is_action_pressed(CANCEL_ACTION):
+			and _typing_focus() and not event.is_action_pressed(CANCEL_ACTION):
 		return
 	if event.is_action_pressed(CANCEL_ACTION) and not event.is_echo():
 		if _active_tool == null or not _active_tool.handle_cancel():
@@ -615,6 +642,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _camera.handle_input(event):
 		get_viewport().set_input_as_handled()
+
+
+## Hat ein Textfeld den Fokus (LineEdit, seit #176 auch das mehrzeilige
+## Feld der Begrüßungen)?
+func _typing_focus() -> bool:
+	var focus := get_viewport().gui_get_focus_owner()
+	return focus is LineEdit or focus is TextEdit
 
 
 func _process(_delta: float) -> void:
@@ -1313,8 +1347,7 @@ func get_check_lines() -> PackedStringArray:
 			lines.append("Prüfung %s.csv: %s" % [name, result["error"]])
 		for warning: String in result.get("warnings", PackedStringArray()):
 			lines.append("Warnung: %s" % warning)
-	if _input_errors > 0:
-		lines.append(INPUT_ERRORS_LINE)
+	lines.append_array(_input_error_lines())
 	for entry: Dictionary in changes.get_incomplete_routes():
 		lines.append(ROUTE_INCOMPLETE_LINE % entry["node_path"])
 	return lines
@@ -1332,15 +1365,30 @@ func is_check_ok() -> bool:
 	return true
 
 
-## Ungültige (nicht übernommene) Eingaben im Spawner-Panel melden; solange
-## es welche gibt, ist Speichern gesperrt.
-func set_input_errors(count: int) -> void:
-	if count == _input_errors:
+## Ungültige (nicht übernommene) Eingaben eines Panels melden (source:
+## INPUT_SPAWNER oder seit #176 INPUT_NPC); solange es welche gibt, ist
+## Speichern gesperrt.
+func set_input_errors(count: int, source: StringName = INPUT_SPAWNER) -> void:
+	if int(_input_error_sources.get(source, 0)) == count:
 		return
-	_input_errors = count
+	_input_error_sources[source] = count
+	var total := 0
+	for key: StringName in _input_error_sources:
+		total += int(_input_error_sources[key])
+	_input_errors = total
 	_on_changes_changed()
 	check_changed.emit()
 	_update_info()
+
+
+## Zeilen „Ungültige Eingabe im …-Panel“ je Panel mit Eingabefehlern.
+func _input_error_lines() -> PackedStringArray:
+	var lines := PackedStringArray()
+	if int(_input_error_sources.get(INPUT_SPAWNER, 0)) > 0:
+		lines.append(INPUT_ERRORS_LINE)
+	if int(_input_error_sources.get(INPUT_NPC, 0)) > 0:
+		lines.append(NPC_INPUT_ERRORS_LINE)
+	return lines
 
 
 func get_input_errors() -> int:
@@ -1969,20 +2017,145 @@ static func npc_node_base(npc_id: StringName) -> String:
 ## -Z) unter Npcs des Gebiets an dieser Stelle; Name „Haendlerin“, belegt
 ## „Haendlerin2“ … Ein Schritt im Verlauf; der neue Punkt ist danach
 ## ausgewählt. Die Tabellen bleiben unverändert. null (mit Hinweis)
-## außerhalb aller Gebiete oder bei unbekannter ID.
+## außerhalb aller Gebiete, bei unbekannter ID (seit #176 zählen auch neue,
+## ungespeicherte Zeilen) und ohne Begrüßung (#176).
 func place_npc(npc_id: String, world_xz: Vector2) -> NpcSpawnPoint:
 	var zone := zone_at(world_xz)
 	if zone == null:
 		show_notice(OUTSIDE_ZONES)
 		_show_message(OUTSIDE_ZONES)
 		return null
-	if npc_id == "" or Data.npc(StringName(npc_id)) == null:
+	if npc_id == "" or npc_cells(npc_id).is_empty():
 		show_notice(UNKNOWN_NPC % npc_id)
+		return null
+	if npc_needs_greeting(npc_id):
+		show_notice(NPC_NEEDS_GREETING % npc_id)
+		_show_message(NPC_NEEDS_GREETING % npc_id)
 		return null
 	var world := Vector3(world_xz.x, ground_height(world_xz.x, world_xz.y), world_xz.y)
 	var entry := npc_entry(unique_node_name(zone, NPCS, npc_node_base(StringName(npc_id))), StringName(npc_id),
 			Transform3D(Basis.IDENTITY, _to_parent_local(zone, NPCS, world)))
 	return _add_step("%s setzen" % entry["name"], zone.scene_file_path, entry) as NpcSpawnPoint
+
+
+# --- NPC-Einträge anlegen und ändern (#176) --------------------------------------------
+
+## ID aus einem NPC-Namen: wie AssetWrapper.id_from_name (klein, ä→ae, ö→oe,
+## ü→ue, ß→ss, sonst alles außer a–z und 0–9 → „_“, zusammengefasst, Ränder
+## gekürzt), dazu Akzente ohne Zeichen („Ärztin Zoë“ → „aerztin_zoe“). "" =
+## der Name ergibt keine ID.
+static func npc_id_from_name(text: String) -> String:
+	var lower := text.strip_edges().to_lower()
+	for letter: String in ID_LETTERS:
+		lower = lower.replace(letter, ID_LETTERS[letter])
+	return AssetWrapper.id_from_name(lower)
+
+
+## Neue, freie NPC-ID aus dem Namen: npc_id_from_name, belegt (Daten, Datei,
+## in dieser Sitzung berührt) „_2“, „_3“ … "" = der Name ergibt keine ID.
+func new_npc_id(name_text: String) -> String:
+	var base := npc_id_from_name(name_text)
+	return new_table_id(NPC_TABLE, base) if base != "" else ""
+
+
+## Grund, warum aus name_text kein NPC entsteht ("" = geht).
+func npc_create_error(name_text: String) -> String:
+	if npc_id_from_name(name_text) == "":
+		return NPC_NAME_NO_ID
+	var schema := table_saver.load_schema(NPC_TABLE)
+	var column := schema.get_column("name") if schema != null else null
+	if column != null:
+		var normalized := TableTextPatcher.normalize(column, name_text.strip_edges())
+		if normalized[1] != "":
+			return String(normalized[1])
+	return ""
+
+
+## Zellen eines neuen NPC ({Spalte: Text}): Standardwerte des Schemas
+## (gesinnung „freundlich“, groesse 1), sonst leer; id, name und die
+## Platzhalterfarbe NPC_DEFAULT_COLOR. begruessungen bleibt leer (Pflicht,
+## das Panel zeigt den Fehler am Feld).
+func new_npc_cells(key: String, name_text: String) -> Dictionary:
+	var cells := {}
+	var schema := table_saver.load_schema(NPC_TABLE)
+	if schema != null:
+		for column in schema.columns:
+			var normalized := TableTextPatcher.normalize(column, column.default_value)
+			cells[column.name] = normalized[0] if normalized[1] == "" else ""
+			if column.name == "name":
+				cells["name"] = TableTextPatcher.normalize(column, name_text.strip_edges())[0]
+	cells["id"] = key
+	cells["farbe"] = NPC_DEFAULT_COLOR
+	return cells
+
+
+## Neuen NPC-Eintrag in npcs.csv anlegen (ID aus dem Namen, danach fest):
+## ein Schritt „NPC <id> anlegen“ im Verlauf. Gibt die ID zurück, "" (mit
+## Hinweis) bei einem Namen ohne ID oder ungültigem Namen.
+func create_npc(name_text: String) -> String:
+	var error := npc_create_error(name_text)
+	if error != "":
+		show_notice(error)
+		return ""
+	var key := new_npc_id(name_text)
+	var cells := new_npc_cells(key, name_text)
+	history.add_step("NPC %s anlegen" % key, _apply_npc_add.bind(key, cells), _apply_npc_remove.bind(key))
+	return key
+
+
+## Verlaufsschritt: neue NPC-Zeile erscheint.
+func _apply_npc_add(key: String, cells: Dictionary) -> void:
+	changes.add_row(NPC_TABLE, key, cells)
+	run_table_check(NPC_TABLE)
+	row_applied.emit(NPC_TABLE, key)
+	_update_info()
+
+
+## Verlaufsschritt: neue NPC-Zeile verschwindet (Anlegen rückgängig).
+func _apply_npc_remove(key: String) -> void:
+	changes.remove_row(NPC_TABLE, key, data_row_cells(NPC_TABLE, key))
+	run_table_check(NPC_TABLE)
+	row_applied.emit(NPC_TABLE, key)
+	_update_info()
+
+
+## Alle NPC-IDs aus „Daten + ungespeicherter Stand“ (ohne gelöschte, mit
+## neuen), sortiert.
+func npc_ids() -> PackedStringArray:
+	var seen: Dictionary = {}
+	for row: TableRow in Data.rows(NPC_TABLE):
+		if not changes.is_row_removed(NPC_TABLE, row.id()):
+			seen[row.id()] = true
+	for key in changes.touched_keys(NPC_TABLE):
+		if not changes.get_row(NPC_TABLE, key).is_empty():
+			seen[key] = true
+	var result := PackedStringArray(seen.keys())
+	result.sort()
+	return result
+
+
+## Aktuelle Zellen eines NPC ({} = gibt es nicht).
+func npc_cells(npc_id: String) -> Dictionary:
+	return current_row_cells(NPC_TABLE, npc_id) if npc_id != "" else {}
+
+
+## Beschriftung „Name (id)“ aus dem aktuellen Stand, „? id“ bei unbekannter
+## ID.
+func npc_label(npc_id: String) -> String:
+	return BuildSelection.npc_label_from(StringName(npc_id), npc_cells(npc_id))
+
+
+## Hat der NPC weder eine Begrüßung noch Text auf der Startseite
+## (npc_gespraeche.csv)? Dann lässt er sich nicht setzen und nicht speichern.
+func npc_needs_greeting(npc_id: String) -> bool:
+	var cells := npc_cells(npc_id)
+	if cells.is_empty() or str(cells.get("begruessungen", "")).strip_edges() != "":
+		return false
+	for row: TableRow in Data.npc_seiten(StringName(npc_id)):
+		if StringName(str(row.get_value("seite", ""))) == NpcConversation.START \
+				and str(row.get_value("text", "")) != "":
+			return false
+	return true
 
 
 # --- Spawner anlegen, kopieren, löschen (#139) ----------------------------------------
@@ -2014,13 +2187,18 @@ static func zone_id(zone: WorldZone) -> String:
 ## ist jede ID aus der Tabelle (Daten und Datei) und jede in dieser Sitzung
 ## berührte (neu angelegte und noch nicht gespeichert gelöschte).
 func new_spawn_id(base: String) -> String:
+	return new_table_id(SPAWN_TABLE, base)
+
+
+## Neue, freie ID für table wie new_spawn_id (seit #176 auch für npcs.csv).
+func new_table_id(table: String, base: String) -> String:
 	var taken: Dictionary = {}
-	for row: TableRow in Data.rows(SPAWN_TABLE):
+	for row: TableRow in Data.rows(table):
 		taken[row.id()] = true
-	for key in changes.touched_keys(SPAWN_TABLE):
+	for key in changes.touched_keys(table):
 		taken[key] = true
-	var schema := table_saver.load_schema(SPAWN_TABLE)
-	var file := table_saver.target_file(SPAWN_TABLE)
+	var schema := table_saver.load_schema(table)
+	var file := table_saver.target_file(table)
 	if schema != null and FileAccess.file_exists(file):
 		var text: String = TableTextPatcher.decode(FileAccess.get_file_as_bytes(file))["text"]
 		for key: String in TableTextPatcher.read_table(text, schema).get("rows", {}):
@@ -2510,7 +2688,12 @@ func has_unsaved() -> bool:
 ## und TableSaver.save_table, "restored": zurückgespielte Dateien}.
 ## Die Zeilen stehen SAVE_REPORT_SECONDS lang im Infofeld; ein Fehler
 ## erscheint zusätzlich oben in der Mitte.
+## Seit #176 verliert ein Textfeld zuerst den Fokus: eine noch nicht
+## übernommene Eingabe (z. B. im Feld der Begrüßungen, das erst beim
+## Verlassen übernimmt) wird so vor dem Speichern übernommen.
 func save() -> Dictionary:
+	if is_inside_tree() and _typing_focus():
+		get_viewport().gui_release_focus()
 	var report := {"ok": true, "saved": 0, "lines": PackedStringArray(), "results": [], "restored": []}
 	var lines := PackedStringArray()
 	if not editor_check.call():
@@ -2520,7 +2703,7 @@ func save() -> Dictionary:
 		lines.append(NOTHING_TO_SAVE)
 	elif _input_errors > 0:
 		report["ok"] = false
-		lines.append("Nicht gespeichert: %s" % INPUT_ERRORS_LINE)
+		lines.append("Nicht gespeichert: %s" % _input_error_lines()[0])
 	elif not changes.get_incomplete_routes().is_empty():
 		report["ok"] = false
 		var first: Dictionary = changes.get_incomplete_routes()[0]
