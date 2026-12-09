@@ -152,6 +152,12 @@ func _scan() -> void:
 					seen[path] = true
 					_items.append(_make_item(path, StringName(dir), "", false))
 	for entry in data.entries:
+		if entry != null and seen.has(entry.scene) and entry.display_name != "":
+			# Name aus den Daten geht dem Metadatum vor (#167, Antwort 4).
+			for item in _items:
+				if item["path"] == entry.scene:
+					item["name"] = entry.display_name
+			continue
 		if entry == null or entry.scene == "" or seen.has(entry.scene) or not ResourceLoader.exists(entry.scene):
 			continue
 		seen[entry.scene] = true

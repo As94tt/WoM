@@ -28,6 +28,12 @@ extends BuildTool
 ## allen Gebieten oder einem gegen ein anderes (BuildMode.replace_asset,
 ## Vorschau über BuildMode.replace_plan). Anders als Löschen ist das ein
 ## Schritt im Verlauf; gespeichert wird wie sonst.
+##
+## Seit #167 (W7b-2) ändert der Bereich „Bearbeiten“ Anzeigename, Kollision
+## (Kiste/keine) und Boden-Andocken eines Wrappers in Standardform
+## (AssetWrapper.edit): Sicherung unter saver.backup_dir, Datei komplett neu
+## geschrieben, Szene neu geladen. Kein Schritt im Verlauf, keine Rückfrage;
+## gilt für frisch gesetzte Objekte sofort, für schon gesetzte nach Neustart.
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_asset_manager.tscn")
 const CREATED := "Angelegt: %s"
@@ -37,6 +43,8 @@ const DELETE_TITLE := "Asset löschen"
 const DELETE_QUESTION := "„%s“ löschen?\nDie Datei %s wird entfernt (Sicherung unter %s). Die .glb %s bleibt im Eingangsordner und erscheint wieder unter „Neues Asset“."
 const DELETE_CONFIRM := "Löschen"
 const DELETE_CANCEL := "Abbrechen"
+## Bearbeiten (#167).
+const EDITED := "Gespeichert: %s (Sicherung: %s) · gilt für gesetzte Exemplare nach Neustart"
 
 var _panel: BuildAssetPanel = null
 var _dialog: MessageDialog = null
@@ -90,6 +98,8 @@ func get_panel() -> BuildAssetPanel:
 		_panel.replace_checker = func(source: String, target: String, zone_path: String) -> Dictionary:
 			return build_mode.replace_plan(source, target, zone_path)
 		_panel.replace_requested.connect(replace)
+		_panel.edit_checker = edit_error
+		_panel.edit_requested.connect(edit)
 		_setup_panel()
 	return _panel
 
@@ -188,6 +198,44 @@ func replace(source: String, target: String, zone_path := "") -> Dictionary:
 	var result := build_mode.replace_asset(source, target, zone_path)
 	if _panel != null:
 		_panel.update_detail()
+	return result
+
+
+## Grund, warum „Übernehmen“ im Bereich „Bearbeiten“ gesperrt ist, oder ""
+## (#167); AssetWrapper.NOTHING_CHANGED, solange nichts geändert ist.
+func edit_error(scene_path: String, form: Dictionary) -> String:
+	if build_mode == null:
+		return "Kein Bau-Modus."
+	var lock := AssetWrapper.edit_lock(scene_path, build_mode.catalog_data.root_dir)
+	if lock != "":
+		return lock
+	if not build_mode.can_start():
+		return BuildMode.BLOCKED_MESSAGE
+	return AssetWrapper.edit_error(scene_path, form, build_mode.catalog_data.root_dir, build_mode.get_catalog(),
+			build_mode.has_unsaved())
+
+
+## Wrapper bearbeiten (#167, ohne Rückfrage; Ergebnis wie AssetWrapper.edit).
+## Danach Katalog und „Wo benutzt?“ neu einlesen; das Infofeld nennt Datei
+## und Sicherung.
+func edit(scene_path: String, form: Dictionary) -> Dictionary:
+	if build_mode == null:
+		return {"ok": false, "path": scene_path, "backup": "", "error": "Kein Bau-Modus."}
+	if not build_mode.can_start():
+		_report_delete_error(BuildMode.BLOCKED_MESSAGE)
+		return {"ok": false, "path": scene_path, "backup": "", "error": BuildMode.BLOCKED_MESSAGE}
+	var result := AssetWrapper.edit(scene_path, form, build_mode.catalog_data.root_dir, build_mode.get_catalog(),
+			build_mode.has_unsaved(), build_mode.saver)
+	if not result["ok"]:
+		_report_delete_error(result["error"])
+		return result
+	if _panel != null:
+		_panel.reset_edit()
+	build_mode.reload_catalog()
+	build_mode.rebuild_asset_usage()
+	if _panel != null:
+		_panel.refresh_assets()
+	build_mode.show_notice(EDITED % [BuildSaver.display_path(scene_path), BuildSaver.display_path(result["backup"])])
 	return result
 
 

@@ -33,6 +33,15 @@ extends PanelContainer
 ## Hindernissen mit Fundstellen), der Hinweis, die Höhe danach zu prüfen, und
 ## der Button „Austauschen“ (nur bei fehlerfreier Vorschau, ohne Rückfrage).
 ##
+## Seit #167 (W7b-2) steht zwischen „Wo benutzt?“ und „Löschen“ der Bereich
+## „Bearbeiten“: Name (LineEdit), Kollision („Kiste“ / „keine“ als
+## ChoiceButtons), Schalter „Auf den Boden setzen“, Sperrgrund (ErrorText)
+## und „Übernehmen“. Vorbelegt mit dem Stand der Datei (AssetWrapper.
+## read_wrapper); bei Handszenen und von Hand angepassten Wrappern sind alle
+## Felder gesperrt, bei einem Namen aus asset_katalog.tres nur das
+## Namensfeld. „Übernehmen“ ist gesperrt, solange nichts geändert ist (ohne
+## Meldung) oder ein Grund gilt.
+##
 ## Kommt das Spielfenster wieder in den Vordergrund (z. B. nachdem der
 ## Editor ein Modell eingelesen hat), wird die Liste neu eingelesen.
 
@@ -43,6 +52,9 @@ signal delete_requested(scene_path: String)
 ## „Austauschen“ gedrückt (#170): source durch target ersetzen, zone_path ""
 ## = alle Gebiete.
 signal replace_requested(source: String, target: String, zone_path: String)
+## „Übernehmen“ im Bereich „Bearbeiten“ gedrückt (#167); form wie
+## get_edit_form.
+signal edit_requested(scene_path: String, form: Dictionary)
 
 const NEW_CATEGORY := "Neue Kategorie …"
 const EMPTY_TEXT := "Keine neuen Modelle in %s."
@@ -77,6 +89,9 @@ var delete_checker: Callable = Callable()
 ## Vorschau „Austauschen“ (#170): (source, target, zone_path) → wie
 ## AssetReplace.plan.
 var replace_checker: Callable = Callable()
+## Grund, warum „Übernehmen“ gesperrt ist (#167): (scene_path, form) → Text,
+## "" oder AssetWrapper.NOTHING_CHANGED.
+var edit_checker: Callable = Callable()
 
 var _inbox_dir := ""
 var _root_dir := ""
@@ -104,6 +119,9 @@ var _replace_all := true
 var _replace_zone := ""
 var _scope_group := ButtonGroup.new()
 var _replace_plan: Dictionary = {}
+## Bearbeiten (#167): Asset, mit dem die Felder vorbelegt sind.
+var _edit_source := ""
+var _edit_group := ButtonGroup.new()
 
 
 func _ready() -> void:
@@ -140,6 +158,16 @@ func _ready() -> void:
 		if _chosen_asset != "" and not %ReplaceButton.disabled:
 			replace_requested.emit(_chosen_asset, _replace_target, get_replace_zone()))
 	%ReplaceHintLabel.text = REPLACE_HINT
+	%EditBoxButton.button_group = _edit_group
+	%EditNoneButton.button_group = _edit_group
+	%EditBoxButton.toggled.connect(func(_on: bool) -> void: _on_edit_input())
+	%EditNoneButton.toggled.connect(func(_on: bool) -> void: _on_edit_input())
+	%EditGroundCheck.toggled.connect(func(_on: bool) -> void: _on_edit_input())
+	%EditNameEdit.text_changed.connect(func(_text: String) -> void: _on_edit_input())
+	%EditNameEdit.text_submitted.connect(func(_text: String) -> void: %EditNameEdit.release_focus())
+	%EditApplyButton.pressed.connect(func() -> void:
+		if _chosen_asset != "" and not %EditApplyButton.disabled:
+			edit_requested.emit(_chosen_asset, get_edit_form()))
 	_apply_view()
 
 
@@ -403,6 +431,8 @@ func update_detail() -> void:
 	if item.is_empty():
 		%DeleteButton.disabled = true
 		%ReplaceButton.disabled = true
+		%EditApplyButton.disabled = true
+		_edit_source = ""
 		return
 	var path := String(item["path"])
 	%DetailNameLabel.text = String(item["name"])
@@ -418,6 +448,7 @@ func update_detail() -> void:
 	%DeleteErrorLabel.text = error
 	%DeleteErrorLabel.visible = error != ""
 	%DeleteButton.disabled = error != "" or not delete_checker.is_valid()
+	_update_edit(item)
 	_update_replace(path, usage)
 
 
@@ -443,6 +474,108 @@ func get_delete_error_text() -> String:
 
 func get_delete_button() -> Button:
 	return %DeleteButton
+
+
+# --- Bearbeiten (#167) ---------------------------------------------------------------
+
+## Eingaben des Bereichs „Bearbeiten“: {"name", "collision", "ground_snap"}.
+func get_edit_form() -> Dictionary:
+	return {"name": %EditNameEdit.text,
+			"collision": AssetWrapper.COLLISION_NONE if %EditNoneButton.button_pressed else AssetWrapper.COLLISION_BOX,
+			"ground_snap": %EditGroundCheck.button_pressed}
+
+
+func set_edit_name(text: String) -> void:
+	%EditNameEdit.text = text
+	_on_edit_input()
+
+
+func set_edit_collision(collision: StringName) -> void:
+	%EditBoxButton.button_pressed = collision == AssetWrapper.COLLISION_BOX
+	%EditNoneButton.button_pressed = collision == AssetWrapper.COLLISION_NONE
+
+
+func set_edit_ground_snap(on: bool) -> void:
+	%EditGroundCheck.button_pressed = on
+
+
+## Felder beim nächsten Nachführen neu aus der Datei vorbelegen (nach
+## „Übernehmen“).
+func reset_edit() -> void:
+	_edit_source = ""
+
+
+func get_edit_error_text() -> String:
+	return %EditErrorLabel.text if %EditErrorLabel.visible else ""
+
+
+func get_edit_apply_button() -> Button:
+	return %EditApplyButton
+
+
+func get_edit_name_edit() -> LineEdit:
+	return %EditNameEdit
+
+
+func get_edit_collision_buttons() -> Array[Button]:
+	return [%EditBoxButton, %EditNoneButton]
+
+
+func get_edit_ground_check() -> CheckButton:
+	return %EditGroundCheck
+
+
+## Bereich „Bearbeiten“ für item nachführen: bei einem neu gewählten Asset
+## die Felder aus der Datei vorbelegen und sperren, dann Sperrgrund und
+## „Übernehmen“.
+func _update_edit(item: Dictionary) -> void:
+	var path := String(item["path"])
+	if path != _edit_source:
+		_edit_source = path
+		var info := AssetWrapper.read_wrapper(path) if item.get("wrapper", false) else {}
+		%EditNameEdit.text = String(item["name"])
+		var collision: StringName = info.get("collision",
+				AssetWrapper.COLLISION_BOX if item.get("collision", false) else AssetWrapper.COLLISION_NONE)
+		%EditBoxButton.set_pressed_no_signal(collision == AssetWrapper.COLLISION_BOX)
+		%EditNoneButton.set_pressed_no_signal(collision == AssetWrapper.COLLISION_NONE)
+		%EditGroundCheck.set_pressed_no_signal(bool(info.get("ground_snap", false)))
+		var locked := AssetWrapper.edit_lock(path, _root_dir) != ""
+		%EditNameEdit.editable = not locked and AssetWrapper.entry_name(path, _catalog) == ""
+		%EditBoxButton.disabled = locked
+		%EditNoneButton.disabled = locked
+		%EditGroundCheck.disabled = locked
+	_update_edit_state()
+
+
+## Sperrgrund und „Übernehmen“ aus den aktuellen Eingaben. Ohne anderen
+## Grund steht bei einem Namen aus asset_katalog.tres der Hinweis, warum das
+## Namensfeld gesperrt ist.
+func _update_edit_state() -> void:
+	if _chosen_asset == "":
+		return
+	var error := String(edit_checker.call(_chosen_asset, get_edit_form())) if edit_checker.is_valid() 			else AssetWrapper.NOTHING_CHANGED
+	var shown := "" if error == AssetWrapper.NOTHING_CHANGED else error
+	if shown == "" and AssetWrapper.entry_name(_chosen_asset, _catalog) != "" 			and AssetWrapper.edit_lock(_chosen_asset, _root_dir) == "":
+		shown = AssetWrapper.NAME_IN_ENTRY
+	%EditErrorLabel.text = shown
+	%EditErrorLabel.visible = shown != ""
+	%EditApplyButton.disabled = error != ""
+
+
+func _on_edit_input() -> void:
+	_update_edit_state()
+	_show_edit()
+
+
+## Nach einer Eingabe im Bereich „Bearbeiten“ den Button sichtbar scrollen.
+func _show_edit() -> void:
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_scroll_to_edit):
+		get_tree().process_frame.connect(_scroll_to_edit, CONNECT_ONE_SHOT)
+
+
+func _scroll_to_edit() -> void:
+	if %DetailScroll.visible:
+		(%DetailScroll as ScrollContainer).ensure_control_visible(%EditApplyButton)
 
 
 # --- Austauschen (#170) -------------------------------------------------------------

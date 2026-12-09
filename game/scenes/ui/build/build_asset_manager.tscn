@@ -244,6 +244,64 @@ layout_mode = 2
 theme_type_variation = &"SmallHintText"
 autowrap_mode = 3
 
+[node name="EditTitleLabel" type="Label" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Bearbeiten"
+
+[node name="EditNameEdit" type="LineEdit" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "Name"
+select_all_on_focus = true
+
+[node name="EditCollisionChoices" type="GridContainer" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChoiceGrid"
+columns = 2
+
+[node name="EditBoxButton" type="Button" parent="Rows/ListBox/DetailScroll/DetailBox/EditCollisionChoices"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_type_variation = &"ChoiceButton"
+toggle_mode = true
+button_pressed = true
+text = "Kiste"
+
+[node name="EditNoneButton" type="Button" parent="Rows/ListBox/DetailScroll/DetailBox/EditCollisionChoices"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_type_variation = &"ChoiceButton"
+toggle_mode = true
+text = "keine"
+
+[node name="EditGroundCheck" type="CheckButton" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "Auf den Boden setzen"
+
+[node name="EditErrorLabel" type="Label" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ErrorText"
+autowrap_mode = 3
+
+[node name="EditApplyButton" type="Button" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+disabled = true
+text = "Übernehmen"
+
 [node name="DeleteErrorLabel" type="Label" parent="Rows/ListBox/DetailScroll/DetailBox"]
 unique_name_in_owner = true
 visible = false
