@@ -369,18 +369,19 @@ func _build_role_block(role: String, options: Array) -> Dictionary:
 	block.name = "Role_" + role
 	block.theme_type_variation = &"ButtonList"
 	%RoleList.add_child(block)
-	var head := HBoxContainer.new()
-	head.name = "Head"
-	head.theme_type_variation = &"ButtonRow"
-	block.add_child(head)
+	# Kopfzeile allein (bei 400 px Breite passt der Name neben drei Buttons
+	# nicht), darunter die Buttons.
 	var label := Label.new()
 	label.name = "TitleLabel"
 	label.theme_type_variation = &"SmallLabel"
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.tooltip_text = "Rolle %s in npc_rollen.csv. Die erste Rolle ist die Hauptrolle (Mauszeiger), der Dialog zeigt die Optionen in dieser Reihenfolge." % role
 	label.mouse_filter = Control.MOUSE_FILTER_PASS
-	head.add_child(label)
+	block.add_child(label)
+	var head := HBoxContainer.new()
+	head.name = "Buttons"
+	head.theme_type_variation = &"ButtonRow"
+	block.add_child(head)
 	var parts := {"block": block, "label": label, PARAMETER_COLUMN: null, TEXT_COLUMN: null, "hint": null}
 	for button_entry: Array in [["earlier", "Früher", -1], ["later", "Später", 1], ["remove", "Entfernen", 0]]:
 		var button := Button.new()
@@ -404,6 +405,8 @@ func _build_role_block(role: String, options: Array) -> Dictionary:
 		column.description = PARAMETER_DESCRIPTIONS.get(role, "")
 		var field := TableField.create(column, options) as TableChoiceField
 		field.set_label_text(PARAMETER_LABELS[role])
+		# Lange Einträge („id (fehlt)“) verbreitern das Panel nicht.
+		field.get_option_button().clip_text = true
 		block.add_child(field)
 		field.committed.connect(func(name: String, text: String) -> void: role_cell_committed.emit(role, name, text))
 		field.input_error_changed.connect(func(_field: TableField) -> void: _count_input_errors())
@@ -492,7 +495,14 @@ func _fit_scroll() -> void:
 		var block := get_role_block(_scroll_target)
 		_scroll_target = ""
 		if block != null:
-			scroll.ensure_control_visible.call_deferred(block)
+			_ensure_visible(block)
+
+
+## Block sichtbar scrollen, sobald die Größen nach dem Einpassen stehen.
+func _ensure_visible(block: Control) -> void:
+	await get_tree().process_frame
+	if is_instance_valid(block) and block.is_inside_tree():
+		(%Scroll as ScrollContainer).ensure_control_visible(block)
 
 
 ## Höhe des Scrollbereichs (Tests, Tour).
