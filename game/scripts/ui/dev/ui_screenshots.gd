@@ -621,6 +621,19 @@ extends Node
 ##                                        Händlerfenster mit Kauf. Danach
 ##                                        aufgeräumt. Lage im Log („Probe:“).
 ##                                        Dateien bau179_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-npc-vorlagen
+##                                        NPC-Vorlagen und „Eintrag löschen“
+##                                        (#181) im Startdorf (offline,
+##                                        Bau-Modus): Anlegebereich mit
+##                                        geöffneter Vorlagenauswahl,
+##                                        „Warenverkäufer“ mit fokussierter
+##                                        Händler-Auswahl, Löschen abgelehnt
+##                                        (Punkte, Quests, Gesprächsseiten),
+##                                        gelöscht ohne Rückfrage, Rückgängig,
+##                                        Vorlage „Lehrer“, gespeichert in
+##                                        Kopien unter user://bau_tour/. Danach
+##                                        aufgeräumt. Stand im Log („Probe:“).
+##                                        Dateien bau181_<Breite>x<Höhe>_*.png
 ##                                        Dateien bau170_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
@@ -699,6 +712,7 @@ const ARG_ASSET_CATEGORY := "--ui-screenshots-asset-kategorie"
 const ARG_NPC_PLACE := "--ui-screenshots-npc-setzen"
 const ARG_NPC_EDIT := "--ui-screenshots-npc-bearbeiten"
 const ARG_NPC_ROLES := "--ui-screenshots-npc-rollen"
+const ARG_NPC_TEMPLATES := "--ui-screenshots-npc-vorlagen"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -784,6 +798,7 @@ var _asset_category_tour := false
 var _npc_place_tour := false
 var _npc_edit_tour := false
 var _npc_roles_tour := false
+var _npc_templates_tour := false
 var _is_client := false
 
 
@@ -867,6 +882,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var npc_place := false
 	var npc_edit := false
 	var npc_roles := false
+	var npc_templates := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -1013,6 +1029,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			npc_edit = true
 		elif arg == ARG_NPC_ROLES:
 			npc_roles = true
+		elif arg == ARG_NPC_TEMPLATES:
+			npc_templates = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -1095,6 +1113,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._npc_place_tour = npc_place and hud
 	node._npc_edit_tour = npc_edit and hud
 	node._npc_roles_tour = npc_roles and hud
+	node._npc_templates_tour = npc_templates and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -1102,7 +1121,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _npc_roles_tour:
+	if _npc_templates_tour:
+		_run_npc_templates_tour()
+	elif _npc_roles_tour:
 		_run_npc_roles_tour()
 	elif _npc_edit_tour:
 		_run_npc_edit_tour()
@@ -11681,6 +11702,9 @@ func _run_npc_edit_tour() -> void:
 	# 2. Anlegen: sofort in der Liste, Begrüßung fehlt (Feld rot), Setzen
 	# abgelehnt.
 	var id := tool.create(panel.get_name_edit().text)
+	# Seit #181 bringt die Vorlage „Normaler NPC“ die Rolle „einfach“ mit; die
+	# Tour zeigt wie in #176 einen NPC ohne Rolle.
+	tool.remove_role("einfach")
 	panel.get_name_edit().release_focus()
 	get_viewport().gui_release_focus()
 	var refused := tool.click(camera.unproject_position(at.call(8, -8)))
@@ -11888,6 +11912,9 @@ func _run_npc_roles_tour() -> void:
 	await _shot(_npc_roles_name("01_panel_unter_leiste"))
 	# 2. Neuer NPC mit Begrüßung und der Rolle „Händler“ (ID vorbelegt).
 	var id := tool.create("Test Händlerin")
+	# Seit #181 bringt die Vorlage „Normaler NPC“ die Rolle „einfach“ mit; die
+	# Tour fügt die Rollen wie in #179 selbst hinzu.
+	tool.remove_role("einfach")
 	get_viewport().gui_release_focus()
 	(panel.get_field("begruessungen") as TableLinesField).enter_text("Willkommen, {name}! Frisches Brot, frische Ware.")
 	panel.select_add_role("haendler")
@@ -12011,6 +12038,211 @@ func _run_npc_roles_tour() -> void:
 		npc.queue_free()
 	await _wait(0.2)
 	Data._data = real_data
+	var tables_same := true
+	for path: String in table_hashes:
+		tables_same = tables_same and FileAccess.get_md5(path) == table_hashes[path]
+	print("Probe: echte Gebiets-Szenen unverändert %s, NPC-Tabellen unverändert %s" % [
+			_build_zone_hashes() == hashes, tables_same])
+	mode.changes.clear()
+	_build_remove_dir(BUILD_TOUR_DIR)
+	print("Probe: user://bau_tour aufgeräumt %s" % (not DirAccess.dir_exists_absolute(BUILD_TOUR_DIR)))
+	get_tree().quit()
+
+
+# --- Tour „NPC-Vorlagen und Eintrag löschen“ (#181) ---------------------------------------
+
+func _npc_templates_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau181_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand fürs Log: Lage von Panel und Werkzeugleiste, Vorlage, Fokus,
+## Rollen, Ablehnung, „Eintrag löschen“, Verlauf und Infofeld.
+func _npc_templates_log(label: String, mode: BuildMode, tool: BuildNpcTool) -> void:
+	var panel := tool.get_panel()
+	var bar := mode.get_toolbar().get_panel_rect()
+	var rect := panel.get_global_rect()
+	var screen := get_viewport().get_visible_rect().size
+	var focus := get_viewport().gui_get_focus_owner()
+	var focus_text := "–"
+	if focus != null:
+		focus_text = String(focus.name)
+		var parameter := panel.get_role_parameter("haendler")
+		var greetings := panel.get_field("begruessungen") as TableLinesField
+		if parameter != null and focus == parameter.get_option_button():
+			focus_text = "Händler-Auswahl"
+		elif greetings != null and focus == greetings.get_text_edit():
+			focus_text = "Begrüßungen"
+	var roles := PackedStringArray()
+	for role in panel.get_role_ids():
+		var parameter := panel.get_role_parameter(role)
+		roles.append("%s%s" % [panel.get_role_title(role), " [%s]" % parameter.get_text() if parameter != null else ""])
+	print("Probe: %s – Fenster %s, Leiste %s, Panel %s, überlappt Leiste %s, unten frei %d px" % [
+			label, screen, bar, rect, rect.intersects(bar), int(screen.y - rect.end.y)])
+	print("Probe: %s – NPC %s, Anlegen offen %s (Vorlage %s), Fokus %s, Rollen [%s], „Eintrag löschen“ %s, Ablehnung „%s“, Verlauf %d („%s“), Infofeld „%s“" % [
+			label, tool.get_npc(), panel.is_create_open(), panel.get_template(), focus_text, " | ".join(roles),
+			"aus" if panel.get_delete_button().disabled else "an", panel.get_delete_error(), mode.history.undo_count(),
+			mode.history.get_undo_name(), mode.get_toolbar().get_info().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#181) im Startdorf: Anlegebereich mit geöffneter
+## Auswahl „Vorlage“, „Warenverkäufer“ mit fokussierter Händler-Auswahl,
+## zweimal gesetzt, „Eintrag löschen“ abgelehnt (Punkte im Startdorf;
+## Schmied: Quests; Dorfbewohnerin: alle drei Gründe), Punkte gelöscht und
+## NPC ohne Rückfrage gelöscht, Rückgängig, Vorlage „Lehrer“ und Speichern
+## beider Tabellen. Geschrieben wird nur in Kopien unter user://bau_tour/
+## (Szene, npcs.csv, npc_rollen.csv), die danach gelöscht werden;
+## Gebiets-Szenen und NPC-Tabellen bleiben unverändert (Prüfsummen im Log).
+func _run_npc_templates_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var village: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Startdorf":
+			village = zone
+	if mode == null or village == null:
+		push_error("UiScreenshots: Bau-Modus oder Startdorf fehlen")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	var table_hashes := {}
+	for table: String in ["npcs", "npc_rollen", "npc_gespraeche", "quests", "haendler"]:
+		var path := "res://data/tables/%s.csv" % table
+		table_hashes[path] = FileAccess.get_md5(path)
+	_build_redirect_saves(mode)
+	# npcs.csv und npc_rollen.csv nur als Kopien unter user://bau_tour/
+	# schreiben; Data lädt nicht neu (die echten Tabellen bleiben aktiv).
+	var copies := {}
+	for table: String in ["npcs", "npc_rollen"]:
+		var copy := BUILD_TOUR_DIR.path_join("data/tables/%s.csv" % table)
+		DirAccess.make_dir_recursive_absolute(copy.get_base_dir())
+		var copy_file := FileAccess.open(copy, FileAccess.WRITE)
+		copy_file.store_buffer(FileAccess.get_file_as_bytes("res://data/tables/%s.csv" % table))
+		copy_file.close()
+		copies[table + ".csv"] = copy
+	mode.table_saver.path_resolver = func(file: String) -> String:
+		return copies.get(file.get_file(), BUILD_TOUR_DIR.path_join("nicht_erlaubt").path_join(file.get_file()))
+	mode.table_saver.backup_dir = BUILD_TOUR_DIR.path_join("sicherung")
+	mode.table_saver.check_dir = BUILD_TOUR_DIR.path_join("pruefung")
+	mode.table_saver.reload_after_save = false
+	var at := func(x: float, z: float) -> Vector3:
+		var p := village.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	var center: Vector3 = at.call(14, -10)
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(0, 20, 22))
+	var camera := mode.get_camera()
+	await _wait(0.6)
+	mode.select_tool(&"npcs")
+	var tool := mode.get_active_tool() as BuildNpcTool
+	var panel := tool.get_panel()
+	tool.choose("haendlerin")
+	# 1. „Neu …“: Anlegebereich mit der Auswahl „Vorlage“ (aufgeklappt).
+	panel.get_new_button().pressed.emit()
+	panel.get_name_edit().text = "Test Warenhändlerin"
+	panel.get_name_edit().release_focus()
+	var option := panel.get_template_option()
+	# Erst nach dem Einpassen des Panels aufklappen (sonst sitzt die Liste
+	# an der alten Stelle).
+	await _wait(0.4)
+	option.show_popup()
+	await _wait(0.5)
+	print("Probe: Vorlagen [%s], vorgewählt %s" % [", ".join(panel.get_template_labels()), panel.get_template()])
+	_npc_templates_log("Tour Vorlagenauswahl", mode, tool)
+	await _shot(_npc_templates_name("01_vorlage_auswahl"))
+	option.get_popup().hide()
+	# 2. „Warenverkäufer“ anlegen: Händler-Auswahl fokussiert.
+	panel.select_template("warenverkaeufer")
+	await _wait(0.3)
+	_npc_templates_log("Tour Warenverkäufer gewählt", mode, tool)
+	await _shot(_npc_templates_name("02_warenverkaeufer_gewaehlt"))
+	panel.get_create_button().pressed.emit()
+	var id := tool.get_npc()
+	tool.update_mouse(camera.unproject_position(at.call(8, -8)))
+	await _wait(0.6)
+	_npc_templates_log("Tour Warenverkäufer angelegt", mode, tool)
+	await _shot(_npc_templates_name("03_haendler_auswahl_fokussiert"))
+	# 3. Begrüßung, zweimal setzen, „Eintrag löschen“: abgelehnt (Punkte).
+	(panel.get_field("begruessungen") as TableLinesField).enter_text("Willkommen, {name}! Frische Ware aus dem Dorf.")
+	get_viewport().gui_release_focus()
+	var first := tool.click(camera.unproject_position(at.call(8, -8)))
+	var second := tool.click(camera.unproject_position(at.call(22, -6)))
+	print("Probe: gesetzt %s, %s" % [first.name if first != null else "–", second.name if second != null else "–"])
+	tool.choose(id)
+	panel.get_delete_button().pressed.emit()
+	tool.update_mouse(camera.unproject_position(at.call(4, -2)))
+	await _wait(0.5)
+	_npc_templates_log("Tour abgelehnt Punkte", mode, tool)
+	await _shot(_npc_templates_name("04_loeschen_abgelehnt_punkte"))
+	# 4. Schmied (Punkt, Quests) und Dorfbewohnerin (alle drei Gründe).
+	tool.choose("schmied")
+	tool.delete_entry()
+	await _wait(0.4)
+	_npc_templates_log("Tour abgelehnt Schmied", mode, tool)
+	await _shot(_npc_templates_name("05_loeschen_abgelehnt_schmied"))
+	tool.choose("dorfbewohnerin")
+	tool.delete_entry()
+	await _wait(0.4)
+	_npc_templates_log("Tour abgelehnt Dorfbewohnerin", mode, tool)
+	await _shot(_npc_templates_name("06_loeschen_abgelehnt_dorfbewohnerin"))
+	# Hinweis im Infofeld auslaufen lassen (die Ablehnung im Panel bleibt).
+	await _wait(BuildMode.NOTICE_SECONDS + 0.3)
+	# 5. Beide Punkte löschen (Entf), sofort den NPC löschen: ohne Rückfrage.
+	for point: Node3D in [first, second]:
+		if point != null:
+			mode.select_node(point)
+			mode.delete_selected()
+	tool.choose(id)
+	var deleted := tool.delete_entry()
+	print("Probe: gelöscht %s, danach gewählt %s, NPC noch in der Liste %s" % [deleted, tool.get_npc(),
+			mode.npc_ids().has(id)])
+	await _wait(0.5)
+	_npc_templates_log("Tour gelöscht", mode, tool)
+	await _shot(_npc_templates_name("07_geloescht"))
+	# 6. Rückgängig: NPC mit Rolle wieder da und gewählt; Wiederholen löscht.
+	mode.undo()
+	await _wait(0.4)
+	_npc_templates_log("Tour Rückgängig", mode, tool)
+	await _shot(_npc_templates_name("08_rueckgaengig"))
+	mode.redo()
+	print("Probe: Wiederholen – NPC in der Liste %s, Tabellen ungespeichert %s" % [mode.npc_ids().has(id),
+			mode.changes.is_table_dirty("npcs") or mode.changes.is_table_dirty("npc_rollen")])
+	# 7. Vorlage „Lehrer“: Fokus in „Begrüßungen“, Klasse vorbelegt; speichern.
+	panel.get_new_button().pressed.emit()
+	panel.get_name_edit().text = "Test Lehrling"
+	panel.select_template("lehrer")
+	panel.get_create_button().pressed.emit()
+	var trainer := tool.get_npc()
+	await _wait(0.5)
+	_npc_templates_log("Tour Lehrer", mode, tool)
+	await _shot(_npc_templates_name("09_vorlage_lehrer"))
+	(panel.get_field("begruessungen") as TableLinesField).enter_text("Seid gegrüßt, {klasse}.")
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
+	for table: String in copies:
+		for line in FileAccess.get_file_as_string(copies[table]).split("\n"):
+			if line.begins_with(trainer + ";") or line.begins_with(id + ";"):
+				print("Probe: Kopie %s – %s" % [table, line])
+	var data := DataSet.load_all(Data.SCHEMA_DIR, Data.TABLE_DIR,
+			{"npcs": copies["npcs.csv"], "npc_rollen": copies["npc_rollen.csv"]})
+	print("Probe: gespeicherter Stand gültig %s, Fehler %d, Warnungen zum NPC %s" % [data.is_valid(), data.errors.size(),
+			data.warnings.filter(func(w: DataError) -> bool: return w.message.contains(trainer)).map(
+				func(w: DataError) -> String: return w.message)])
+	await _wait(0.6)
+	_npc_templates_log("Tour gespeichert", mode, tool)
+	await _shot(_npc_templates_name("10_gespeichert"))
+	mode.stop()
+	await _wait(0.3)
 	var tables_same := true
 	for path: String in table_hashes:
 		tables_same = tables_same and FileAccess.get_md5(path) == table_hashes[path]

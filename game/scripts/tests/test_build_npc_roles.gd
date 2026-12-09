@@ -130,9 +130,12 @@ func _aim(local: Vector3) -> Vector2:
 	return camera.unproject_position(target)
 
 
-## Neuen NPC mit Begrüßung anlegen; seine ID.
+## Neuen NPC mit Begrüßung anlegen; seine ID. Seit #181 bringt die Vorlage
+## „Normaler NPC“ die Rolle „einfach“ mit; sie wird hier wieder entfernt,
+## damit die Tests wie in W6a-3 mit einem NPC ohne Rolle beginnen.
 func _create(tool: BuildNpcTool, name_text: String) -> String:
 	var id := tool.create(name_text)
+	tool.remove_role("einfach")
 	(tool.get_panel().get_field("begruessungen") as TableLinesField).enter_text("Willkommen, {name}!")
 	return id
 

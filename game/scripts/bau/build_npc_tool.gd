@@ -35,6 +35,16 @@ extends BuildTool
 ## und Änderungen an Parameter und Ablehnungstext an BuildMode weiter (je
 ## ein Schritt im Verlauf). Eine Ablehnung (z. B. „questgeber“ bleibt) steht
 ## im Panel. Das Panel beginnt unter der Werkzeugleiste (set_toolbar).
+##
+## Seit #181 (W6a-4) legt „Neu …“ den NPC aus einer Vorlage an
+## (BuildMode.NPC_TEMPLATES, „Normaler NPC“ vorgewählt); bei
+## „Warenverkäufer“ bekommt danach die Händler-Auswahl den Fokus, sonst das
+## Feld „Begrüßungen“. „Eintrag löschen“ (delete_entry) löscht den gewählten
+## NPC samt Rollen ohne Rückfrage (BuildMode.delete_npc) oder zeigt im Panel
+## alle Gründe, warum er bleibt. Danach ist der erste NPC gewählt; kommt der
+## gelöschte durch Rückgängig zurück, wird er wieder gewählt (sofern
+## inzwischen kein anderer gewählt wurde). Ohne NPC zeigt das Panel keine
+## Felder, „Eintrag löschen“ ist aus und ein Klick setzt nichts.
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_npc_panel.tscn")
 
@@ -45,6 +55,9 @@ var _target: Variant = null
 var _target_zone: WorldZone = null
 var _mouse := Vector2.ZERO
 var _panel: BuildNpcPanel = null
+## Gewählter NPC, der verschwunden ist (Löschen, Anlegen rückgängig); kommt
+## er zurück, wird er wieder gewählt (#181). "" nach einer eigenen Wahl.
+var _vanished := ""
 
 
 func _init() -> void:
@@ -92,7 +105,13 @@ func deactivate() -> void:
 func refresh() -> void:
 	if build_mode == null:
 		return
-	if _npc == "" or _cells(_npc).is_empty():
+	if _vanished != "" and _vanished != _npc and not _cells(_vanished).is_empty():
+		# Wieder da (Rückgängig des Löschens, #181): wieder wählen.
+		_npc = _vanished
+		_vanished = ""
+	elif _npc == "" or _cells(_npc).is_empty():
+		if _npc != "":
+			_vanished = _npc
 		_npc = first_npc()
 	if _panel != null and _panel.visible:
 		_panel.set_options(npc_options())
@@ -121,6 +140,8 @@ func get_panel() -> BuildNpcPanel:
 		build_mode.get_canvas_layer().add_child(_panel)
 		_panel.npc_chosen.connect(choose)
 		_panel.create_requested.connect(create)
+		_panel.delete_requested.connect(delete_entry)
+		_panel.set_templates(BuildMode.NPC_TEMPLATES)
 		_panel.cell_committed.connect(_on_cell_committed)
 		_panel.input_errors_changed.connect(func(count: int) -> void:
 			build_mode.set_input_errors(count, BuildMode.INPUT_NPC))
@@ -199,17 +220,19 @@ func first_npc() -> String:
 	return ids[0] if not ids.is_empty() else ""
 
 
-## Neuen NPC mit diesem Namen anlegen (#176, „Anlegen“ im Panel): danach
-## gewählt, Setzen an, Fokus im Feld der Begrüßungen. Gibt die ID zurück, ""
-## mit dem Grund im Panel.
-func create(name_text: String) -> String:
-	var error := build_mode.npc_create_error(name_text)
+## Neuen NPC mit diesem Namen aus der Vorlage template_id anlegen (#176,
+## „Anlegen“ im Panel; Vorlage seit #181): danach gewählt, Setzen an, Fokus
+## im Feld der Begrüßungen bzw. (Vorlage mit focus, „Warenverkäufer“) auf
+## der Parameterauswahl der Rolle. Gibt die ID zurück, "" mit dem Grund im
+## Panel.
+func create(name_text: String, template_id := BuildMode.NPC_TEMPLATE_DEFAULT) -> String:
+	var error := build_mode.npc_create_error(name_text, template_id)
 	if error != "":
 		if _panel != null:
 			_panel.show_create_error(error)
 		build_mode.show_notice(error)
 		return ""
-	var id := build_mode.create_npc(name_text)
+	var id := build_mode.create_npc(name_text, template_id)
 	if id == "":
 		return ""
 	if _panel != null:
@@ -217,8 +240,25 @@ func create(name_text: String) -> String:
 	choose(id)
 	refresh()
 	if _panel != null:
-		_panel.focus_greetings()
+		var focus := str(BuildMode.npc_template(template_id).get("focus", ""))
+		if focus == "" or not _panel.focus_role_parameter(focus):
+			_panel.focus_greetings()
 	return id
+
+
+## Gewählten NPC-Eintrag löschen (#181, „Eintrag löschen“, ohne Rückfrage):
+## samt Rollen, danach ist der erste NPC gewählt. false mit allen Gründen im
+## Panel (und im Infofeld), wenn ein Punkt, eine Quest oder eine
+## Gesprächsseite ihn nutzt.
+func delete_entry() -> bool:
+	if build_mode == null:
+		return false
+	var reason := build_mode.npc_delete_error(_npc)
+	var ok := build_mode.delete_npc(_npc)
+	if _panel != null:
+		_panel.show_delete_error("" if ok else reason)
+	refresh()
+	return ok
 
 
 ## Bedienzeile unter der Auswahlliste.
@@ -234,6 +274,7 @@ func choose(npc_id: String) -> void:
 		return
 	var changed := npc_id != _npc
 	_npc = npc_id
+	_vanished = ""
 	_armed = true
 	if _panel != null and _panel.get_npc_field().get_text() != npc_id:
 		_panel.get_npc_field().set_text(npc_id)
@@ -262,6 +303,8 @@ func get_target_zone() -> WorldZone:
 func get_info_text() -> String:
 	if not _armed:
 		return "Klick wählt ein Objekt · NPC wählen setzt wieder"
+	if _npc == "":
+		return BuildMode.NO_NPC
 	var where := ""
 	if _target == null:
 		where = "Mauszeiger auf das Gelände"
@@ -311,6 +354,10 @@ func click(screen_position: Vector2) -> NpcSpawnPoint:
 	if not _armed:
 		build_mode.select_node(build_mode.pick_at(screen_position))
 		return null
+	if _npc == "":
+		# Keine NPCs (#181): Setzen ist aus.
+		build_mode.show_notice(BuildMode.NO_NPC)
+		return null
 	_update_preview()
 	if _target == null:
 		return null
@@ -320,7 +367,7 @@ func click(screen_position: Vector2) -> NpcSpawnPoint:
 
 
 func _update_preview() -> void:
-	if build_mode == null or not _armed or not build_mode.is_active():
+	if build_mode == null or not _armed or not build_mode.is_active() or _npc == "":
 		_hide_preview()
 		return
 	_target = build_mode.ray_on_ground(_mouse) if build_mode.is_inside_tree() else null
