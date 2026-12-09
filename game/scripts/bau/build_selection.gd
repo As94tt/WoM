@@ -29,8 +29,11 @@ extends RefCounted
 const COLLECTIONS: Array[StringName] = [&"Buildings", &"Placeholders", &"Gather", &"Points", &"Npcs", &"Props",
 		&"Enemies"]
 ## Sammelknoten, deren Szenen-Instanzen gelöscht und kopiert werden dürfen
-## (#106); Punkte, NPC-Punkte und Sammelobjekte gehören W4 bis W6.
+## (#106); Punkte und Sammelobjekte gehören W4 bis W6.
 const DELETABLE_COLLECTIONS: Array[StringName] = [&"Buildings", &"Props"]
+## Sammelknoten der NPC-Punkte (#164): dort dürfen NpcSpawnPoint-Knoten
+## gelöscht und kopiert werden (gleiche npc_id, die Tabellen bleiben).
+const NPC_COLLECTION := &"Npcs"
 ## Sammelknoten der Spawnbereiche (#139): dort dürfen EnemySpawnArea-Knoten
 ## gelöscht und (mit Radius) kopiert werden; die Platzhalter-Pfosten unter
 ## Placeholders bleiben ausgenommen.
@@ -64,11 +67,12 @@ static func is_selectable(node: Node) -> bool:
 
 
 ## Darf gelöscht werden (#106): auswählbare Szenen-Instanz direkt unter
-## Buildings oder Props, seit #139 auch ein Spawnbereich unter Enemies.
+## Buildings oder Props, seit #139 auch ein Spawnbereich unter Enemies, seit
+## #164 ein NPC-Punkt unter Npcs.
 static func can_delete(node: Node) -> bool:
 	if not is_selectable(node):
 		return false
-	if is_spawn_area(node):
+	if is_spawn_area(node) or is_npc_point(node):
 		return true
 	return node.scene_file_path != "" and DELETABLE_COLLECTIONS.has(node.get_parent().name)
 
@@ -78,6 +82,21 @@ static func can_delete(node: Node) -> bool:
 ## #145, ebenfalls nicht).
 static func can_duplicate(node: Node) -> bool:
 	return can_delete(node) and (not is_spawn_area(node) or has_radius_handle(node))
+
+
+## NPC-Punkt (NpcSpawnPoint) direkt unter Npcs (#164).
+static func is_npc_point(node: Node) -> bool:
+	return node is NpcSpawnPoint and node.get_parent() != null and node.get_parent().name == NPC_COLLECTION
+
+
+## Beschriftung eines NPC-Punkts (#164): „Name (npc_id)“ aus npcs.csv, bei
+## unbekannter ID „? npc_id“.
+static func npc_label(npc_id: StringName) -> String:
+	var row := Data.npc(npc_id)
+	if row == null:
+		return "? %s" % npc_id
+	var name := String(row.get_value("name", ""))
+	return "%s (%s)" % [name, npc_id] if name != "" and name != String(npc_id) else String(npc_id)
 
 
 ## Spawnbereich (EnemySpawnArea) direkt unter Enemies (#139).
@@ -503,6 +522,8 @@ static func describe(node: Node3D) -> PackedStringArray:
 	if node is EnemySpawnArea:
 		var area := node as EnemySpawnArea
 		lines.append("Spawner: %s · %s" % [area.spawn_group, spawn_shape_text(area)])
+	if node is NpcSpawnPoint:
+		lines.append("NPC: %s" % npc_label((node as NpcSpawnPoint).npc_id))
 	if needs_restart_hint(node):
 		lines.append(RESTART_HINT)
 	return lines

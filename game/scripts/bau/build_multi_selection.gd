@@ -12,7 +12,8 @@ extends RefCounted
 ##   Gruppe bleibt starr). Ein Schritt im Verlauf („3 Objekte bewegen“,
 ##   BuildMode.apply_group_values); Pfeiltasten werden über merge_key (die
 ##   sortierten Knotenpfade) zusammengefasst.
-## - Gruppe löschen: nur, was BuildSelection.can_delete erlaubt; Spawner
+## - Gruppe löschen: nur, was BuildSelection.can_delete erlaubt (seit #164
+##   auch NPC-Punkte unter Npcs); Spawner
 ##   werden in Gruppen nicht mitgelöscht (sie dürfen aber mitverschoben
 ##   werden). Meldung „1 von 3 nicht gelöscht: …“; der Rest bleibt gewählt.
 ## - Gruppe drehen (#159, W2b-4): R/Umschalt+R drehen alle Positionen um den
@@ -44,7 +45,7 @@ const NOT_COPIED := "%d von %d nicht kopiert: %s."
 const SPAWNER_COPY_SINGLE := "Spawner einzeln kopieren"
 const NOTHING_COPYABLE := "Nichts kopiert: %s."
 const NO_ROOM := "Kein Platz im Gebiet: nichts kopiert."
-const ONLY_BUILDINGS_PROPS := "nur Objekte unter Buildings und Props"
+const ONLY_BUILDINGS_PROPS := "nur Objekte unter Buildings und Props und NPC-Punkte"
 const NOTHING_DELETABLE := "Nichts gelöscht: %s."
 ## So viele Namen nennt die Auswahlzeile, danach „und 2 weitere“.
 const NAMES_SHOWN := 3

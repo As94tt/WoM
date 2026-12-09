@@ -1042,6 +1042,8 @@ func _setup_build_mode() -> void:
 	_build_mode.register_tool(BuildSpawnTool.new())
 	# Seit #146: Wegpunkte einer Patrouille auf dem ausgewählten Spawner.
 	_build_mode.register_tool(BuildRouteTool.new())
+	# Seit #164: NPCs aus npcs.csv setzen (Punkte unter Npcs).
+	_build_mode.register_tool(BuildNpcTool.new())
 	# Seit #162: Asset-Manager (Wrapper-Szene aus einer .glb anlegen).
 	_build_mode.register_tool(BuildAssetTool.new())
 

@@ -129,6 +129,15 @@ extends Node
 ## laufenden Welt auf den neuen Pfad, der Verlauf ist geleert (seine Schritte
 ## trugen den alten Pfad), Katalog und „Wo benutzt?“ sind neu gelesen. Kein
 ## Schritt im Verlauf; der Rückweg ist der Wechsel zurück.
+##
+## Seit #164 (W6a-1) setzt place_npc (Werkzeug „NPCs“, BuildNpcTool) einen
+## NPC-Punkt (Marker3D mit npc_spawn_point.gd und npc_id) unter Npcs des
+## Gebiets an der Stelle (fehlt Npcs, entsteht er), ein Schritt im Verlauf.
+## Entf und Strg+D gelten auch für NPC-Punkte: die Kopie verweist auf
+## dieselbe npc_id, Löschen lässt die Einträge in npcs.csv und
+## npc_rollen.csv stehen. Gespeichert wird nur die Gebiets-Szene; die NPCs
+## erscheinen im Spiel erst nach Speichern und Neustart. Die Markierung
+## zeigt „Name (npc_id)“ aus npcs.csv.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -182,7 +191,7 @@ const NOT_A_NUMBER := "Keine Zahl: „%s“."
 const PROPS := &"Props"
 const CATALOG_DATA: AssetCatalogData = preload("res://data/world/asset_katalog.tres")
 const OUTSIDE_ZONES := "Außerhalb aller Gebiete: nichts gesetzt."
-const NOT_DELETABLE := "Löschen und Kopieren nur für Objekte unter Buildings und Props und Spawner unter Enemies."
+const NOT_DELETABLE := "Löschen und Kopieren nur für Objekte unter Buildings und Props, Spawner unter Enemies und NPC-Punkte unter Npcs."
 ## Spawner (#139).
 const ENEMIES := &"Enemies"
 const SPAWN_AREA_SCRIPT := "res://scripts/world/enemy_spawn_area.gd"
@@ -191,6 +200,11 @@ const NO_COPY_FIXED_POINTS := "Kopieren nur für Bereiche mit Radius, ohne Route
 const GROUP_KEPT := "Gruppe %s bleibt (noch %d %s)."
 const GROUP_MISSING := "Gruppe %s fehlt in spawngruppen.csv: nicht kopiert."
 const UNKNOWN_ENEMY := "Gegner %s gibt es nicht: nichts gesetzt."
+## NPC-Punkte (#164).
+const NPCS := &"Npcs"
+const NPC_POINT_SCRIPT := "res://scripts/world/npc_spawn_point.gd"
+const NPC_POINT_TYPE := "Marker3D"
+const UNKNOWN_NPC := "NPC %s gibt es nicht in npcs.csv: nichts gesetzt."
 ## Austauschen (#170).
 const REPLACE_STEP := "%s → %s (%s)"
 const REPLACED := "Ausgetauscht: %s. Höhe prüfen, dann speichern (%s)."
@@ -355,6 +369,11 @@ func _ready() -> void:
 	_thumbnails.size = catalog_data.thumbnail_size
 	add_child(_thumbnails)
 	Network.players_changed.connect(_on_players_changed)
+	# Beschriftung der NPC-Punkte folgt einer geänderten npcs.csv-Zeile (#164,
+	# vorbereitet für #176).
+	row_applied.connect(func(table: String, _key: String) -> void:
+		if table == "npcs":
+			_overlay.refresh_marker_labels())
 
 
 func _exit_tree() -> void:
@@ -1541,6 +1560,11 @@ func copy_entry(node: Node3D, world_xz: Vector2, extra_taken := PackedStringArra
 	var zone := BuildSelection.zone_of(node)
 	var parent := String(node.get_parent().name)
 	var world := Vector3(world_xz.x, ground_height(world_xz.x, world_xz.y), world_xz.y)
+	if BuildSelection.is_npc_point(node):
+		# NPC-Punkt (#164): gleiche npc_id (Verweis), gleiche Drehung.
+		var npc_id := (node as NpcSpawnPoint).npc_id
+		return npc_entry(unique_node_name(zone, parent, npc_node_base(npc_id), extra_taken), npc_id,
+				Transform3D(node.transform.basis, _to_parent_local(zone, parent, world)))
 	return {"scene": node.scene_file_path, "parent": parent,
 			"name": unique_name(zone, parent, node.scene_file_path, extra_taken),
 			"transform": Transform3D(node.transform.basis, _to_parent_local(zone, parent, world))}
@@ -1830,7 +1854,7 @@ func _apply_add(zone_path: String, entry: Dictionary) -> void:
 	changes.note_added(zone_path, node_path, stored)
 	if _active:
 		_selectable.append(node)
-		if node is EnemySpawnArea:
+		if node is EnemySpawnArea or node is NpcSpawnPoint:
 			_refresh_spawn_overlay()
 		select_node(node)
 	_update_info()
@@ -1871,7 +1895,7 @@ func _apply_remove(zone_path: String, node_path: String) -> void:
 	_selectable.erase(node)
 	node.get_parent().remove_child(node)
 	node.queue_free()
-	if _active and node is EnemySpawnArea:
+	if _active and (node is EnemySpawnArea or node is NpcSpawnPoint):
 		_refresh_spawn_overlay()
 	_update_info()
 
@@ -1904,6 +1928,9 @@ func _entry_of(node: Node3D) -> Dictionary:
 				if child is Marker3D:
 					points.append({"name": String(child.name), "transform": (child as Marker3D).transform})
 			entry["route"] = {"name": String(route_node.name), "transform": route_node.transform, "points": points}
+	elif node is NpcSpawnPoint and node.scene_file_path == "":
+		# NPC-Punkt (#164): Skript und npc_id.
+		entry.merge(npc_entry(String(node.name), (node as NpcSpawnPoint).npc_id, node.transform), true)
 	return entry
 
 
@@ -1920,6 +1947,42 @@ func _find_zone(zone_path: String) -> WorldZone:
 		if zone.scene_file_path == zone_path:
 			return zone
 	return null
+
+
+# --- NPC-Punkte setzen (#164) -----------------------------------------------------------
+
+## Eintrag für einen NPC-Punkt unter Npcs (für _apply_add und den
+## Szenen-Patcher): Marker3D mit npc_spawn_point.gd und npc_id.
+static func npc_entry(node_name: String, npc_id: StringName, transform: Transform3D) -> Dictionary:
+	return {"scene": "", "parent": String(NPCS), "name": node_name, "type": NPC_POINT_TYPE,
+			"script": NPC_POINT_SCRIPT, "properties": {"npc_id": StringName(npc_id)}, "defaults": {},
+			"transform": transform}
+
+
+## Knotenname eines NPC-Punkts ohne Nummer: ID in PascalCase
+## („haendlerin“ → „Haendlerin“).
+static func npc_node_base(npc_id: StringName) -> String:
+	return String(npc_id).to_pascal_case()
+
+
+## NPC npc_id (Zeile in npcs.csv) an Welt-X/Z setzen (Höhe = Gelände, Blick
+## -Z) unter Npcs des Gebiets an dieser Stelle; Name „Haendlerin“, belegt
+## „Haendlerin2“ … Ein Schritt im Verlauf; der neue Punkt ist danach
+## ausgewählt. Die Tabellen bleiben unverändert. null (mit Hinweis)
+## außerhalb aller Gebiete oder bei unbekannter ID.
+func place_npc(npc_id: String, world_xz: Vector2) -> NpcSpawnPoint:
+	var zone := zone_at(world_xz)
+	if zone == null:
+		show_notice(OUTSIDE_ZONES)
+		_show_message(OUTSIDE_ZONES)
+		return null
+	if npc_id == "" or Data.npc(StringName(npc_id)) == null:
+		show_notice(UNKNOWN_NPC % npc_id)
+		return null
+	var world := Vector3(world_xz.x, ground_height(world_xz.x, world_xz.y), world_xz.y)
+	var entry := npc_entry(unique_node_name(zone, NPCS, npc_node_base(StringName(npc_id))), StringName(npc_id),
+			Transform3D(Basis.IDENTITY, _to_parent_local(zone, NPCS, world)))
+	return _add_step("%s setzen" % entry["name"], zone.scene_file_path, entry) as NpcSpawnPoint
 
 
 # --- Spawner anlegen, kopieren, löschen (#139) ----------------------------------------

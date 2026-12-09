@@ -23,6 +23,10 @@ extends Node3D
 ## - seit #156 bei einer Mehrfachauswahl ein Umriss je gewähltem Objekt
 ##   (set_group; die Kreise gewählter Spawnbereiche hell, aber kein
 ##   Radius-Griff und keine Wegpunkt-Nummern),
+## - seit #164 bei NPC-Punkten statt des Knotennamens „Name (npc_id)“ aus
+##   npcs.csv als Beschriftung („? npc_id“ bei unbekannter ID) und beim
+##   Setzen eines NPCs eine Markierung unter dem Mauszeiger (Farben wie die
+##   Hüllbox-Vorschau beim Setzen, Beschriftung = gewählter NPC),
 ## folgt den Knoten jedes Bild (auch nach Verschieben, Drehen, Rückgängig)
 ## und hängt nie an den Knoten der Gebiets-Szene selbst. Farben und Größen aus
 ## BuildEditSettings (Daten), keine UI-Farben.
@@ -64,6 +68,8 @@ var _route_labels: Array[Label3D] = []
 var _route_single_ring: MeshInstance3D = null
 ## Aktiver Wegpunkt im Werkzeug „Route“ (-1 = keiner, #146).
 var _active_route_point := -1
+## Markierung beim Setzen eines NPCs (#164).
+var _npc_preview: Node3D = null
 
 
 func _init() -> void:
@@ -155,6 +161,40 @@ func is_spawn_preview_visible() -> bool:
 ## Mitte des Kreises beim Setzen (für Tests und die Tour).
 func get_spawn_preview_center() -> Vector3:
 	return _spawn_preview.global_position if _spawn_preview != null else Vector3.ZERO
+
+
+# --- NPC setzen (#164) ----------------------------------------------------------------
+
+## Markierung (Würfel mit Pfeil nach -Z, Beschriftung text) an at (Welt, am
+## Boden) beim Setzen eines NPCs; valid = false (außerhalb aller Gebiete)
+## zeigt placement_invalid_color.
+func show_npc_preview(at: Vector3, text: String, valid: bool) -> void:
+	if _npc_preview == null:
+		_npc_preview = _marker_body(_placement_material)
+		_npc_preview.name = "NpcPreview"
+		add_child(_npc_preview)
+	_npc_preview.global_transform = Transform3D(Basis.IDENTITY, at)
+	(_npc_preview.get_node(^"Label") as Label3D).text = text
+	_placement_material.albedo_color = settings.placement_color if valid else settings.placement_invalid_color
+	_npc_preview.visible = true
+
+
+func hide_npc_preview() -> void:
+	if _npc_preview != null:
+		_npc_preview.visible = false
+
+
+func is_npc_preview_visible() -> bool:
+	return _npc_preview != null and _npc_preview.visible
+
+
+## Stelle und Beschriftung der Markierung beim Setzen (Tests, Tour).
+func get_npc_preview_position() -> Vector3:
+	return _npc_preview.global_position if _npc_preview != null else Vector3.ZERO
+
+
+func get_npc_preview_text() -> String:
+	return (_npc_preview.get_node(^"Label") as Label3D).text if _npc_preview != null else ""
 
 
 # --- Spawnbereiche (#107) ------------------------------------------------------------
@@ -422,6 +462,29 @@ func get_marker_count() -> int:
 	return _markers.size()
 
 
+## Beschriftungen aller Markierungen neu lesen (#164: NPC-Name aus npcs.csv,
+## z. B. nach Rückgängig oder einer Namensänderung in #176).
+func refresh_marker_labels() -> void:
+	for marker: Node3D in _markers:
+		var node := _markers[marker]
+		if is_instance_valid(node) and is_instance_valid(marker):
+			(marker.get_node(^"Label") as Label3D).text = marker_text(node)
+
+
+## Beschriftung der Markierung: Knotenname, bei NPC-Punkten (#164)
+## „Name (npc_id)“ bzw. „? npc_id“.
+static func marker_text(node: Node3D) -> String:
+	if node is NpcSpawnPoint:
+		return BuildSelection.npc_label((node as NpcSpawnPoint).npc_id)
+	return String(node.name)
+
+
+## Text der Markierung zu node ("" ohne Markierung).
+func get_marker_text(node: Node3D) -> String:
+	var marker := get_marker_for(node)
+	return (marker.get_node(^"Label") as Label3D).text if marker != null else ""
+
+
 ## Markierung zu node oder null.
 func get_marker_for(node: Node3D) -> Node3D:
 	for marker: Node3D in _markers:
@@ -491,10 +554,18 @@ func _update_markers() -> void:
 
 ## Würfel mit Pfeil nach -Z und Beschriftung.
 func _create_marker(node: Node3D) -> Node3D:
-	var root := Node3D.new()
-	root.name = MARKER_PREFIX + String(node.name)
 	var material := StandardMaterial3D.new()
 	material.albedo_color = settings.marker_color
+	var root := _marker_body(material)
+	root.name = MARKER_PREFIX + String(node.name)
+	(root.get_node(^"Label") as Label3D).text = marker_text(node)
+	return root
+
+
+## Würfel mit Pfeil nach -Z und leerer Beschriftung „Label“ (Markierung und
+## Vorschau beim Setzen eines NPCs, #164).
+func _marker_body(material: Material) -> Node3D:
+	var root := Node3D.new()
 	var s := settings.marker_size
 	var cube := BoxMesh.new()
 	cube.size = Vector3.ONE * s
@@ -511,7 +582,6 @@ func _create_marker(node: Node3D) -> Node3D:
 	root.add_child(tip_instance)
 	var label := Label3D.new()
 	label.name = "Label"
-	label.text = String(node.name)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.pixel_size = LABEL_PIXEL_SIZE
 	label.font_size = LABEL_FONT_SIZE

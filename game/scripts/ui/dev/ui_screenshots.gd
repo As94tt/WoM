@@ -582,6 +582,17 @@ extends Node
 ##                                        „Erst speichern“. Alles unter
 ##                                        user://bau_tour/. Dateien
 ##                                        bau169_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-npc-setzen
+##                                        NPCs setzen (#164) im Startdorf
+##                                        (offline, Bau-Modus): Werkzeug
+##                                        „NPCs“ mit Panel und Vorschau,
+##                                        Marta Kesselbach zweimal gesetzt,
+##                                        einmal kopiert, Schmied gelöscht,
+##                                        Vorschau außerhalb der Gebiete,
+##                                        gespeichert in eine Kopie unter
+##                                        user://bau_tour/ (danach
+##                                        aufgeräumt). Dateien
+##                                        bau164_<Breite>x<Höhe>_*.png
 ##                                        Dateien bau170_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
@@ -657,6 +668,7 @@ const ARG_ASSET_REPLACE := "--ui-screenshots-asset-austauschen"
 const ARG_ASSET_EDIT := "--ui-screenshots-asset-bearbeiten"
 const ARG_ASSET_HULL := "--ui-screenshots-asset-genau"
 const ARG_ASSET_CATEGORY := "--ui-screenshots-asset-kategorie"
+const ARG_NPC_PLACE := "--ui-screenshots-npc-setzen"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -739,6 +751,7 @@ var _asset_replace_tour := false
 var _asset_edit_tour := false
 var _asset_hull_tour := false
 var _asset_category_tour := false
+var _npc_place_tour := false
 var _is_client := false
 
 
@@ -819,6 +832,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var asset_edit := false
 	var asset_hull := false
 	var asset_category := false
+	var npc_place := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -959,6 +973,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			asset_hull = true
 		elif arg == ARG_ASSET_CATEGORY:
 			asset_category = true
+		elif arg == ARG_NPC_PLACE:
+			npc_place = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -1038,6 +1054,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._asset_edit_tour = asset_edit and hud
 	node._asset_hull_tour = asset_hull and hud
 	node._asset_category_tour = asset_category and hud
+	node._npc_place_tour = npc_place and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -1045,7 +1062,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _asset_category_tour:
+	if _npc_place_tour:
+		_run_npc_place_tour()
+	elif _asset_category_tour:
 		_run_asset_category_tour()
 	elif _asset_hull_tour:
 		_run_asset_hull_tour()
@@ -11378,4 +11397,146 @@ func _run_asset_category_tour() -> void:
 			_build_zone_hashes() == zone_hashes])
 	mode.stop()
 	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- NPCs setzen (#164) ---------------------------------------------------------------
+
+func _npc_place_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau164_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand im Log („Probe:“): NPC-Punkte unter Npcs mit Beschriftung,
+## Auswahl, Verlauf, Infofeld.
+func _npc_place_log(label: String, mode: BuildMode, village: WorldZone) -> void:
+	var points := PackedStringArray()
+	for child in village.get_node(^"Npcs").get_children():
+		if child is NpcSpawnPoint:
+			points.append("%s=%s" % [child.name, mode.get_overlay().get_marker_text(child as Node3D)])
+	var node := mode.get_selected()
+	print("Probe: %s – Punkte [%s], Auswahl %s, Verlauf %d, Vorschau %s „%s“, Infofeld „%s“" % [label,
+			", ".join(points), BuildSelection.node_path_of(node) if node != null else "–", mode.history.undo_count(),
+			mode.get_overlay().is_npc_preview_visible(), mode.get_overlay().get_npc_preview_text(),
+			mode.get_toolbar().get_info().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#164) im Startdorf: Werkzeug „NPCs“ mit Panel und
+## Markierung unter dem Mauszeiger, Marta Kesselbach zweimal gesetzt (mit
+## Namensbeschriftung), eine davon mit Strg+D kopiert, den Schmied
+## gelöscht, die graue Vorschau außerhalb aller Gebiete und das Ergebnis
+## des Speicherns. Geschrieben wird nur eine Kopie unter user://bau_tour/,
+## die danach wieder gelöscht wird; Gebiets-Szenen und NPC-Tabellen bleiben
+## unverändert (Prüfsummen im Log).
+func _run_npc_place_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var village: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Startdorf":
+			village = zone
+	if mode == null or village == null:
+		push_error("UiScreenshots: Bau-Modus oder Startdorf fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	var table_hashes := {}
+	for table: String in ["npcs", "npc_rollen", "npc_gespraeche"]:
+		var path := "res://data/tables/%s.csv" % table
+		table_hashes[path] = FileAccess.get_md5(path)
+	_build_redirect_saves(mode)
+	var at := func(x: float, z: float) -> Vector3:
+		var p := village.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	var center: Vector3 = at.call(14, -10)
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(0, 20, 22))
+	var camera := mode.get_camera()
+	await _wait(0.6)
+	mode.select_tool(&"npcs")
+	var tool := mode.get_active_tool() as BuildNpcTool
+	tool.get_panel().get_npc_field().choose("haendlerin")
+	# 1. Werkzeug mit Panel und Markierung unter dem Mauszeiger.
+	tool.update_mouse(camera.unproject_position(at.call(8, -8)))
+	await _wait(0.4)
+	_npc_place_log("Tour Werkzeug", mode, village)
+	await _shot(_npc_place_name("01_werkzeug_vorschau"))
+	# 2. Marta Kesselbach zweimal setzen.
+	var first := tool.click(camera.unproject_position(at.call(8, -8)))
+	var second := tool.click(camera.unproject_position(at.call(22, -6)))
+	tool.update_mouse(camera.unproject_position(at.call(4, -2)))
+	await _wait(0.4)
+	print("Probe: gesetzt %s, %s" % [first.name if first != null else "–", second.name if second != null else "–"])
+	_npc_place_log("Tour zweimal gesetzt", mode, village)
+	await _shot(_npc_place_name("02_zweimal_gesetzt"))
+	# 3. Die zweite mit Strg+D kopieren (gleiche npc_id), Setzen aus.
+	tool.handle_cancel()
+	mode.select_node(second)
+	var copy := mode.duplicate_selected()
+	await _wait(0.4)
+	print("Probe: Kopie %s mit npc_id %s" % [copy.name if copy != null else "–",
+			(copy as NpcSpawnPoint).npc_id if copy != null else &""])
+	_npc_place_log("Tour kopiert", mode, village)
+	await _shot(_npc_place_name("03_kopiert"))
+	# 4. Schmied auswählen und löschen.
+	var smith := village.get_node_or_null(^"Npcs/Schmied") as Node3D
+	mode.select_node(smith)
+	await _wait(0.3)
+	_npc_place_log("Tour Schmied gewählt", mode, village)
+	await _shot(_npc_place_name("04_schmied_gewaehlt"))
+	mode.delete_selected()
+	await _wait(0.4)
+	_npc_place_log("Tour Schmied gelöscht", mode, village)
+	await _shot(_npc_place_name("05_schmied_geloescht"))
+	# 5. Außerhalb aller Gebiete: graue Markierung, nichts gesetzt.
+	tool.choose("haendlerin")
+	# Erste Stelle knapp außerhalb des Dorfs, die in keinem Gebiet liegt.
+	var outside_center: Vector3 = at.call(0, 160)
+	var found := false
+	for distance: float in [95.0, 105.0, 120.0, 140.0]:
+		for angle_deg in range(0, 360, 45):
+			var local := Vector2(distance, 0).rotated(deg_to_rad(angle_deg))
+			var candidate: Vector3 = at.call(local.x, local.y)
+			if not found and mode.zone_at(Vector2(candidate.x, candidate.z)) == null:
+				outside_center = candidate
+				found = true
+	_build_look(mode, outside_center, Vector3(0, 18, 20))
+	await _wait(0.3)
+	tool.update_mouse(camera.unproject_position(outside_center))
+	var none := tool.click(camera.unproject_position(outside_center))
+	await _wait(0.4)
+	print("Probe: außerhalb gesetzt %s, Zielgebiet %s" % [none != null, tool.get_target_zone()])
+	_npc_place_log("Tour außerhalb", mode, village)
+	await _shot(_npc_place_name("06_ausserhalb"))
+	# 6. Speichern (nur in die Kopie) und Ergebnis im Infofeld.
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(0, 20, 22))
+	tool.handle_cancel()
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
+	var copy_path := String(mode.saver.path_resolver.call(village.scene_file_path))
+	var lines := FileAccess.get_file_as_string(copy_path).split("\n")
+	for i in lines.size():
+		if lines[i].contains("parent=\"Npcs\"") or lines[i].begins_with("npc_id = "):
+			print("Probe: Kopie – %s" % lines[i])
+	await _wait(0.6)
+	_npc_place_log("Tour gespeichert", mode, village)
+	await _shot(_npc_place_name("07_gespeichert"))
+	var tables_same := true
+	for path: String in table_hashes:
+		tables_same = tables_same and FileAccess.get_md5(path) == table_hashes[path]
+	print("Probe: echte Gebiets-Szenen unverändert %s, NPC-Tabellen unverändert %s" % [
+			_build_zone_hashes() == hashes, tables_same])
+	mode.stop()
+	mode.changes.clear()
+	_build_remove_dir(BUILD_TOUR_DIR)
+	print("Probe: user://bau_tour aufgeräumt %s" % (not DirAccess.dir_exists_absolute(BUILD_TOUR_DIR)))
 	get_tree().quit()
