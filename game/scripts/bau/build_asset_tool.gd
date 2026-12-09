@@ -34,6 +34,11 @@ extends BuildTool
 ## (AssetWrapper.edit): Sicherung unter saver.backup_dir, Datei komplett neu
 ## geschrieben, Szene neu geladen. Kein Schritt im Verlauf, keine Rückfrage;
 ## gilt für frisch gesetzte Objekte sofort, für schon gesetzte nach Neustart.
+##
+## Seit #168 (W7b-3) gibt es beim Anlegen und Bearbeiten die dritte
+## Kollision „Genau“: eine konvexe Hülle der Meshes (höchstens 64 Punkte),
+## eingebettet in der Wrapper-Szene (AssetWrapper.COLLISION_HULL). Das
+## Werkzeug reicht das Formular nur durch.
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_asset_manager.tscn")
 const CREATED := "Angelegt: %s"
