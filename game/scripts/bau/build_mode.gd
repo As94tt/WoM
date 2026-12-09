@@ -145,6 +145,15 @@ extends Node
 ## ungespeicherter Stand“, damit ein neuer NPC sofort gewählt, gesetzt und
 ## beschriftet werden kann. Gesetzt wird ein NPC erst, wenn er eine
 ## Begrüßung hat (oder Text auf der Startseite in npc_gespraeche.csv).
+##
+## Seit #179 (W6a-3) prüfen run_table_check und save alle geänderten
+## Tabellen gemeinsam (TableSaver.check_tables/save_tables): ein neuer NPC
+## und seine Rollen bestehen so auch ungespeichert. add_npc_role,
+## remove_npc_role und move_npc_role ändern npc_rollen.csv (je ein Schritt im
+## Verlauf); Parameter und Ablehnungstext laufen über commit_row.
+## npc_role_rows liest die Rollen eines NPC aus „Daten + ungespeicherter
+## Stand“. Die Rolle „questgeber“ bleibt, solange eine Quest den NPC als
+## Geber oder Abgabe nennt (quest_users_of_npc).
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -219,6 +228,17 @@ const NPC_NEEDS_GREETING := "NPC %s braucht zuerst eine Begrüßung: nichts gese
 ## Platzhalterfarbe neuer NPCs (Graubox-Grau, im Panel änderbar; keine
 ## Stilentscheidung).
 const NPC_DEFAULT_COLOR := "#808080"
+## Rollen der NPCs (#179).
+const ROLE_TABLE := "npc_rollen"
+const ROLE_QUEST_GIVER := &"questgeber"
+const ROLE_MERCHANT := &"haendler"
+const ROLE_TRAINER := &"lehrer"
+const ROLE_UNKNOWN := "Rolle %s gibt es nicht."
+const ROLE_EXISTS := "NPC %s hat die Rolle %s schon."
+const ROLE_MISSING := "NPC %s hat die Rolle %s nicht."
+const ROLE_NO_MERCHANTS := "Keine Händler in haendler.csv: Rolle haendler nicht hinzugefügt."
+const ROLE_NO_CLASSES := "Keine Klasse vorhanden: Rolle lehrer nicht hinzugefügt."
+const ROLE_QUEST_KEPT := "Rolle „questgeber“ bleibt: Quest(s) %s nennen den NPC als Geber oder Abgabe."
 ## Buchstaben mit Akzent für IDs aus Namen (ä, ö, ü, ß behandelt
 ## AssetWrapper.id_from_name).
 const ID_LETTERS := {"à": "a", "á": "a", "â": "a", "ã": "a", "å": "a", "æ": "ae", "ç": "c",
@@ -1298,18 +1318,29 @@ func spawn_areas_of(key: String) -> Array[EnemySpawnArea]:
 	return result
 
 
-## Datenprüfung als Trockenlauf für table (bzw. alle Tabellen mit
-## Änderungen): patcht die Datei im Speicher und lädt sie mit allen Tabellen.
-func run_table_check(table := "") -> void:
-	var tables := PackedStringArray([table]) if table != "" else changes.get_dirty_tables()
-	for name in tables:
-		if changes.is_table_dirty(name):
-			_table_checks[name] = table_saver.check_table(name, changes.get_table_changes(name), changes.get_table_added(name),
-					changes.get_table_removed(name))
-		else:
-			_table_checks.erase(name)
+## Datenprüfung als Trockenlauf: patcht die Dateien im Speicher und lädt sie
+## mit allen Tabellen. Seit #179 (W6a-3) immer alle Tabellen mit Änderungen
+## gemeinsam (TableSaver.check_tables), damit z. B. Rollen eines neuen NPC
+## bestehen; table bleibt der Kompatibilität wegen (Aufrufer nennen die
+## Tabelle, die sie geändert haben). Tabellen ohne Änderung fallen heraus.
+func run_table_check(_table := "") -> void:
+	var tables := changes.get_dirty_tables()
+	_table_checks.clear()
+	if not tables.is_empty():
+		var checked := table_saver.check_tables(_table_specs(tables))
+		for name in tables:
+			_table_checks[name] = checked["tables"][name]
 	_on_changes_changed()
 	check_changed.emit()
+
+
+## Änderungen der Tabellen für TableSaver.check_tables/save_tables (#179).
+func _table_specs(tables: PackedStringArray) -> Array:
+	var specs: Array = []
+	for name in tables:
+		specs.append({"table": name, "changes": changes.get_table_changes(name),
+				"added": changes.get_table_added(name), "removed": changes.get_table_removed(name)})
+	return specs
 
 
 ## Fehler der letzten Prüfung (DataError aus der Ladeprüfung) über alle
@@ -2158,6 +2189,235 @@ func npc_needs_greeting(npc_id: String) -> bool:
 	return true
 
 
+# --- NPC-Rollen bearbeiten (#179) ------------------------------------------------------
+
+## Schlüssel einer Zeile in npc_rollen.csv: „npc|rolle“.
+static func role_key(npc_id: String, role_id: String) -> String:
+	return DataSet.KEY_JOIN.join([npc_id, role_id])
+
+
+## Rollen eines NPC aus „Daten + ungespeicherter Stand“ (ohne gelöschte, mit
+## neuen): [{"key", "role", "cells": {Spalte: Text}}, …], sortiert wie
+## Data.npc_rollen (reihenfolge, bei Gleichstand Tabellenreihenfolge, neue
+## dahinter). Die erste ist die Hauptrolle.
+func npc_role_rows(npc_id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if npc_id == "":
+		return result
+	var entries: Array = []
+	var seen: Dictionary = {}
+	var index := 0
+	for row: TableRow in Data.rows(ROLE_TABLE):
+		index += 1
+		var npc := str(row.get_value("npc", ""))
+		var key := role_key(npc, str(row.get_value("rolle", "")))
+		seen[key] = true
+		if npc != npc_id:
+			continue
+		var cells := current_row_cells(ROLE_TABLE, key)
+		if not cells.is_empty():
+			entries.append([_role_order(cells), index, key, cells])
+	# Neue Zeilen (auch schon gespeicherte, solange Data nicht neu geladen ist).
+	for key in changes.touched_keys(ROLE_TABLE):
+		index += 1
+		var cells := changes.get_row(ROLE_TABLE, key)
+		if seen.has(key) or cells.is_empty() or str(cells.get("npc", "")) != npc_id:
+			continue
+		entries.append([_role_order(cells), index, key, cells])
+	entries.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	for entry: Array in entries:
+		result.append({"key": entry[2], "role": str((entry[3] as Dictionary).get("rolle", "")), "cells": entry[3]})
+	return result
+
+
+## Wert von reihenfolge (leer = 1, Standard des Schemas).
+static func _role_order(cells: Dictionary) -> int:
+	var text := str(cells.get("reihenfolge", "")).strip_edges()
+	return text.to_int() if text != "" else 1
+
+
+## Auswahl für den Parameter einer Rolle: [{"id", "label"}]. haendler =
+## verschiedene Händler-IDs aus haendler.csv (sortiert), lehrer = Klassen
+## (GameData.get_classes, „Name (id)“), sonst leer.
+func npc_role_options(role_id: String) -> Array:
+	var result: Array = []
+	if StringName(role_id) == ROLE_MERCHANT:
+		var ids: Dictionary = {}
+		for row: TableRow in Data.rows("haendler"):
+			var id := str(row.get_value("haendler", ""))
+			if id != "":
+				ids[id] = true
+		var sorted := PackedStringArray(ids.keys())
+		sorted.sort()
+		for id in sorted:
+			result.append({"id": id, "label": id})
+	elif StringName(role_id) == ROLE_TRAINER:
+		for class_data in GameData.get_classes():
+			var id := String(class_data.id)
+			var label := "%s (%s)" % [class_data.display_name, id] if class_data.display_name != "" else id
+			result.append({"id": id, "label": label})
+	return result
+
+
+## IDs der Quests aus quests.csv, die den NPC als geber oder abgabe nennen.
+func quest_users_of_npc(npc_id: String) -> PackedStringArray:
+	var result := PackedStringArray()
+	for row: TableRow in Data.quests():
+		if str(row.get_value("geber", "")) == npc_id or str(row.get_value("abgabe", "")) == npc_id:
+			result.append(row.id())
+	return result
+
+
+## Rollen, die der NPC noch nicht hat (Auswahl „Rolle hinzufügen“), in der
+## Reihenfolge von NpcRoles.
+func npc_free_roles(npc_id: String) -> PackedStringArray:
+	var taken: Dictionary = {}
+	for entry in npc_role_rows(npc_id):
+		taken[entry["role"]] = true
+	var result := PackedStringArray()
+	for id: StringName in NpcRoles.get_ids():
+		if not taken.has(String(id)):
+			result.append(String(id))
+	return result
+
+
+## Rolle role_id für den NPC hinzufügen: ein Schritt „<npc>: Rolle <rolle>
+## hinzufügen“. parameter: haendler = kleinste Händler-ID, lehrer = erste
+## Klasse, sonst leer; reihenfolge = höchste des NPC + 1 (ohne Rolle 1).
+## false (mit Hinweis) bei unbekanntem NPC oder unbekannter Rolle,
+## vorhandener Rolle oder ohne Händler bzw. Klasse.
+func add_npc_role(npc_id: String, role_id: String) -> bool:
+	var reason := npc_role_add_error(npc_id, role_id)
+	if reason != "":
+		show_notice(reason)
+		return false
+	var options := npc_role_options(role_id)
+	var parameter := str(options[0]["id"]) if not options.is_empty() else ""
+	var rows := npc_role_rows(npc_id)
+	var order := 0
+	for entry in rows:
+		order = maxi(order, _role_order(entry["cells"]))
+	var key := role_key(npc_id, role_id)
+	var cells := {"npc": npc_id, "rolle": role_id, "parameter": parameter, "text": "",
+			"reihenfolge": str(order + 1), "notiz": ""}
+	history.add_step("%s: Rolle %s hinzufügen" % [npc_id, role_id], _apply_role_add.bind(key, cells),
+			_apply_role_remove.bind(key))
+	return true
+
+
+## Grund, warum die Rolle nicht hinzugefügt werden kann ("" = geht).
+func npc_role_add_error(npc_id: String, role_id: String) -> String:
+	if npc_cells(npc_id).is_empty():
+		return UNKNOWN_NPC % npc_id
+	if not NpcRoles.has_role(StringName(role_id)):
+		return ROLE_UNKNOWN % role_id
+	if npc_role_rows(npc_id).any(func(entry: Dictionary) -> bool: return entry["role"] == role_id):
+		return ROLE_EXISTS % [npc_id, role_id]
+	if StringName(role_id) == ROLE_MERCHANT and npc_role_options(role_id).is_empty():
+		return ROLE_NO_MERCHANTS
+	if StringName(role_id) == ROLE_TRAINER and npc_role_options(role_id).is_empty():
+		return ROLE_NO_CLASSES
+	return ""
+
+
+## Grund, warum die Rolle nicht entfernt werden kann ("" = geht): die Rolle
+## fehlt, oder questgeber bleibt, solange eine Quest den NPC nennt.
+func npc_role_remove_error(npc_id: String, role_id: String) -> String:
+	if current_row_cells(ROLE_TABLE, role_key(npc_id, role_id)).is_empty():
+		return ROLE_MISSING % [npc_id, role_id]
+	if StringName(role_id) == ROLE_QUEST_GIVER:
+		var quests := quest_users_of_npc(npc_id)
+		if not quests.is_empty():
+			return ROLE_QUEST_KEPT % ", ".join(quests)
+	return ""
+
+
+## Rolle entfernen: ein Schritt „<npc>: Rolle <rolle> entfernen“; false (mit
+## Hinweis) siehe npc_role_remove_error. Die übrigen Rollen behalten ihre
+## reihenfolge (Lücken bleiben). einfach geht auch bei Gesprächsseiten (das
+## Panel zeigt dann einen Hinweis).
+func remove_npc_role(npc_id: String, role_id: String) -> bool:
+	var reason := npc_role_remove_error(npc_id, role_id)
+	if reason != "":
+		show_notice(reason)
+		return false
+	var key := role_key(npc_id, role_id)
+	var cells := current_row_cells(ROLE_TABLE, key)
+	history.add_step("%s: Rolle %s entfernen" % [npc_id, role_id], _apply_role_remove.bind(key),
+			_apply_role_add.bind(key, cells))
+	return true
+
+
+## Rolle früher (delta -1) oder später (+1): ein Schritt, der reihenfolge mit
+## dem Nachbarn tauscht. Haben zwei Rollen des NPC denselben Wert, werden im
+## selben Schritt vorher alle 1…n nummeriert (bisherige Sortierung). false an
+## den Enden oder ohne die Rolle.
+func move_npc_role(npc_id: String, role_id: String, delta: int) -> bool:
+	var rows := npc_role_rows(npc_id)
+	var index := -1
+	for i in rows.size():
+		if rows[i]["role"] == role_id:
+			index = i
+	var other := index + signi(delta)
+	if index < 0 or delta == 0 or other < 0 or other >= rows.size():
+		return false
+	var orders: Array[int] = []
+	var duplicate := false
+	for entry in rows:
+		var order := _role_order(entry["cells"])
+		duplicate = duplicate or orders.has(order)
+		orders.append(order)
+	if duplicate:
+		for i in orders.size():
+			orders[i] = i + 1
+	var swap := orders[index]
+	orders[index] = orders[other]
+	orders[other] = swap
+	var before: Dictionary = {}
+	var after: Dictionary = {}
+	for i in rows.size():
+		var cells: Dictionary = rows[i]["cells"]
+		if str(orders[i]) == str(cells.get("reihenfolge", "")):
+			continue
+		before[rows[i]["key"]] = cells.duplicate()
+		var changed := cells.duplicate()
+		changed["reihenfolge"] = str(orders[i])
+		after[rows[i]["key"]] = changed
+	history.add_step("%s: Rolle %s %s" % [npc_id, role_id, "früher" if delta < 0 else "später"],
+			_apply_role_rows.bind(after), _apply_role_rows.bind(before))
+	return true
+
+
+## Verlaufsschritt: neue Rollenzeile erscheint (bzw. eine entfernte wieder).
+func _apply_role_add(key: String, cells: Dictionary) -> void:
+	changes.add_row(ROLE_TABLE, key, cells)
+	_role_applied(key)
+
+
+## Verlaufsschritt: Rollenzeile verschwindet.
+func _apply_role_remove(key: String) -> void:
+	changes.remove_row(ROLE_TABLE, key, data_row_cells(ROLE_TABLE, key))
+	_role_applied(key)
+
+
+## Verlaufsschritt: mehrere Rollenzeilen setzen ({Schlüssel: Zellen}), dann
+## eine Prüfung und ein row_applied.
+func _apply_role_rows(rows: Dictionary) -> void:
+	var first := ""
+	for key: String in rows:
+		changes.note_row_base(ROLE_TABLE, key, data_row_cells(ROLE_TABLE, key))
+		changes.set_row(ROLE_TABLE, key, rows[key])
+		if first == "":
+			first = key
+	_role_applied(first)
+
+
+func _role_applied(key: String) -> void:
+	run_table_check(ROLE_TABLE)
+	row_applied.emit(ROLE_TABLE, key)
+	_update_info()
+
+
 # --- Spawner anlegen, kopieren, löschen (#139) ----------------------------------------
 
 ## Eintrag für einen Spawnbereich unter Enemies (für _apply_add und den
@@ -2728,15 +2988,21 @@ func save() -> Dictionary:
 func _save_all(report: Dictionary, lines: PackedStringArray) -> void:
 	var tables := changes.get_dirty_tables()
 	var zones := changes.get_dirty_zones()
-	# 1. Trockenlauf aller Ziele: nichts wird geschrieben, solange einer scheitert.
+	# 1. Trockenlauf aller Ziele: nichts wird geschrieben, solange einer
+	# scheitert. Die Tabellen seit #179 gemeinsam (TableSaver.check_tables).
 	var failed := false
-	for table in tables:
-		var check := table_saver.check_table(table, changes.get_table_changes(table), changes.get_table_added(table),
-				changes.get_table_removed(table))
-		_table_checks[table] = check
-		if not check["ok"]:
+	var specs := _table_specs(tables)
+	if not tables.is_empty():
+		var checked := table_saver.check_tables(specs)
+		for table in tables:
+			var check: Dictionary = checked["tables"][table]
+			_table_checks[table] = check
+			if not check["ok"]:
+				failed = true
+				lines.append("Nicht gespeichert: %s: %s" % [BuildSaver.display_path(check["file"]), check["error"]])
+		if not checked["ok"] and not failed:
 			failed = true
-			lines.append("Nicht gespeichert: %s: %s" % [BuildSaver.display_path(check["file"]), check["error"]])
+			lines.append("Nicht gespeichert: %s" % checked["error"])
 	for zone_path in zones:
 		var check := saver.save_zone(zone_path, changes.get_changes(zone_path), changes.get_added(zone_path),
 				changes.get_removed(zone_path), changes.get_property_changes(zone_path), true, changes.get_route_changes(zone_path))
@@ -2752,9 +3018,10 @@ func _save_all(report: Dictionary, lines: PackedStringArray) -> void:
 	# 2. Tabellen, 3. Gebiete; geschriebene Dateien mit Sicherung merken.
 	var written: Array[Dictionary] = []
 	var saved_lines := PackedStringArray()
-	for table in tables:
-		var result := table_saver.save_table(table, changes.get_table_changes(table), changes.get_table_added(table),
-				changes.get_table_removed(table))
+	var table_results: Array[Dictionary] = []
+	if not tables.is_empty():
+		table_results = table_saver.save_tables(specs)
+	for result in table_results:
 		report["results"].append(result)
 		var shown := BuildSaver.display_path(result["file"])
 		if not result["ok"]:
