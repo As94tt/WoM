@@ -43,6 +43,14 @@ extends PanelContainer
 ## Namensfeld. „Übernehmen“ ist gesperrt, solange nichts geändert ist (ohne
 ## Meldung) oder ein Grund gilt.
 ##
+## Seit #169 (W7b-4) folgt unter „Bearbeiten“ der Bereich „Kategorie“:
+## Zielkategorie (OptionButton mit den vorhandenen Ordnern und „Neue
+## Kategorie …“, dann ein LineEdit für den Namen), Vorschau „1 Datei wird
+## verschoben, n Verweise in k Dateien werden umgeschrieben.“ (BodyText),
+## Sperrgrund (ErrorText), Hinweis und der Button „Verschieben“ (ohne
+## Rückfrage). Vorbelegt ist die aktuelle Kategorie; dann ist „Verschieben“
+## ohne Meldung gesperrt.
+##
 ## Kommt das Spielfenster wieder in den Vordergrund (z. B. nachdem der
 ## Editor ein Modell eingelesen hat), wird die Liste neu eingelesen.
 
@@ -56,6 +64,9 @@ signal replace_requested(source: String, target: String, zone_path: String)
 ## „Übernehmen“ im Bereich „Bearbeiten“ gedrückt (#167); form wie
 ## get_edit_form.
 signal edit_requested(scene_path: String, form: Dictionary)
+## „Verschieben“ im Bereich „Kategorie“ gedrückt (#169): category = Ordner
+## oder "" für eine neue Kategorie namens category_name.
+signal category_requested(scene_path: String, category: String, category_name: String)
 
 const NEW_CATEGORY := "Neue Kategorie …"
 const EMPTY_TEXT := "Keine neuen Modelle in %s."
@@ -82,6 +93,8 @@ const REPLACE_HINT := "Position, Drehung und Größe bleiben, die Namen kommen v
 ## Genau (#168): Hinweiszeile unter der Kollisionswahl.
 const HULL_TEXT := "Hülle: %d Punkte"
 const HULL_SIMPLIFIED_TEXT := "Hülle: %d Punkte (vereinfacht)"
+## Kategorie wechseln (#169).
+const MOVE_HINT := "Datei wandert, alle Verweise werden umgeschrieben · Sicherung unter user://bau_sicherung · kein Rückgängig, der Verlauf wird geleert · Rückweg: Kategorie zurückwechseln"
 const LIST_HINT := "Gezählt wird der gespeicherte Stand aller Gebiets-Szenen · Löschen nur für ungenutzte Wrapper, die .glb bleibt"
 
 ## Index „Wo benutzt?“ (→ AssetUsage), vom Werkzeug gesetzt.
@@ -96,6 +109,9 @@ var replace_checker: Callable = Callable()
 ## Grund, warum „Übernehmen“ gesperrt ist (#167): (scene_path, form) → Text,
 ## "" oder AssetWrapper.NOTHING_CHANGED.
 var edit_checker: Callable = Callable()
+## Vorschau „Kategorie wechseln“ (#169): (scene_path, category,
+## category_name) → wie AssetCategory.plan.
+var category_checker: Callable = Callable()
 
 var _inbox_dir := ""
 var _root_dir := ""
@@ -133,6 +149,10 @@ var _edit_info: Dictionary = {}
 var _hull_cache: Dictionary = {}
 ## Anzahl der Hüllberechnungen (für Tests).
 var hull_computations := 0
+## Kategorie wechseln (#169): Asset, für das die Auswahl aufgebaut ist, und
+## die letzte Vorschau.
+var _category_source := ""
+var _category_plan: Dictionary = {}
 
 
 func _ready() -> void:
@@ -183,6 +203,13 @@ func _ready() -> void:
 	%EditApplyButton.pressed.connect(func() -> void:
 		if _chosen_asset != "" and not %EditApplyButton.disabled:
 			edit_requested.emit(_chosen_asset, get_edit_form()))
+	%MoveCategoryOption.item_selected.connect(func(_index: int) -> void: _on_category_input())
+	%MoveNewCategoryEdit.text_changed.connect(func(_text: String) -> void: _on_category_input())
+	%MoveNewCategoryEdit.text_submitted.connect(func(_text: String) -> void: %MoveNewCategoryEdit.release_focus())
+	%MoveButton.pressed.connect(func() -> void:
+		if _chosen_asset != "" and not %MoveButton.disabled:
+			category_requested.emit(_chosen_asset, get_move_category(), get_move_category_name()))
+	%MoveHintLabel.text = MOVE_HINT
 	_apply_view()
 
 
@@ -196,6 +223,8 @@ func setup(inbox_dir: String, root_dir: String, catalog: AssetCatalog) -> void:
 	_inbox_dir = inbox_dir
 	_root_dir = root_dir
 	_catalog = catalog
+	# Kategorien können sich geändert haben (#169): Auswahl neu aufbauen.
+	_category_source = ""
 	refresh()
 
 
@@ -500,8 +529,11 @@ func update_detail() -> void:
 		%DeleteButton.disabled = true
 		%ReplaceButton.disabled = true
 		%EditApplyButton.disabled = true
+		%MoveButton.disabled = true
 		_edit_source = ""
 		_edit_info = {}
+		_category_source = ""
+		_category_plan = {}
 		return
 	var path := String(item["path"])
 	%DetailNameLabel.text = String(item["name"])
@@ -518,6 +550,7 @@ func update_detail() -> void:
 	%DeleteErrorLabel.visible = error != ""
 	%DeleteButton.disabled = error != "" or not delete_checker.is_valid()
 	_update_edit(item)
+	_update_category(item)
 	_update_replace(path, usage)
 
 
@@ -668,6 +701,150 @@ func _show_edit() -> void:
 func _scroll_to_edit() -> void:
 	if %DetailScroll.visible:
 		(%DetailScroll as ScrollContainer).ensure_control_visible(%EditApplyButton)
+
+
+# --- Kategorie wechseln (#169) --------------------------------------------------------
+
+## Zielkategorie wählen: Ordner einer vorhandenen Kategorie; "" oder ein
+## unbekannter Ordner wählt „Neue Kategorie …“ (ein unbekannter Ordner kommt
+## dann ins Namensfeld).
+func set_move_category(category: String) -> void:
+	var option: OptionButton = %MoveCategoryOption
+	if option.item_count == 0:
+		return
+	var index := option.item_count - 1
+	for i in option.item_count - 1:
+		if String(option.get_item_metadata(i)) == category:
+			index = i
+	option.select(index)
+	if index == option.item_count - 1 and category != "":
+		%MoveNewCategoryEdit.text = category
+	_on_category_input()
+
+
+## Name der neuen Kategorie (wählt „Neue Kategorie …“).
+func set_move_category_name(text: String) -> void:
+	var option: OptionButton = %MoveCategoryOption
+	if option.item_count > 0:
+		option.select(option.item_count - 1)
+	%MoveNewCategoryEdit.text = text
+	_on_category_input()
+
+
+## Gewählter Zielordner oder "" bei „Neue Kategorie …“.
+func get_move_category() -> String:
+	var option: OptionButton = %MoveCategoryOption
+	if option.selected < 0:
+		return ""
+	return String(option.get_item_metadata(option.selected))
+
+
+## Eingetippter Name der neuen Kategorie ("" bei einer vorhandenen).
+func get_move_category_name() -> String:
+	return %MoveNewCategoryEdit.text if get_move_category() == "" else ""
+
+
+## Ordner der Auswahl in Anzeigereihenfolge (ohne „Neue Kategorie …“).
+func get_move_categories() -> PackedStringArray:
+	var result := PackedStringArray()
+	var option: OptionButton = %MoveCategoryOption
+	for i in option.item_count:
+		if String(option.get_item_metadata(i)) != "":
+			result.append(String(option.get_item_metadata(i)))
+	return result
+
+
+func get_move_preview_text() -> String:
+	return %MovePreviewLabel.text if %MovePreviewLabel.visible else ""
+
+
+func get_move_error_text() -> String:
+	return %MoveErrorLabel.text if %MoveErrorLabel.visible else ""
+
+
+func get_move_hint_text() -> String:
+	return %MoveHintLabel.text
+
+
+func get_move_button() -> Button:
+	return %MoveButton
+
+
+func get_move_option() -> OptionButton:
+	return %MoveCategoryOption
+
+
+## Letzte Vorschau (wie AssetCategory.plan) oder {}.
+func get_move_plan() -> Dictionary:
+	return _category_plan
+
+
+## Auswahl beim nächsten Nachführen neu aufbauen (nach dem Verschieben).
+func reset_category() -> void:
+	_category_source = ""
+
+
+## Bereich „Kategorie“ für item nachführen: bei einem neu gewählten Asset
+## die Auswahl mit der aktuellen Kategorie vorbelegen (bei Handszenen
+## gesperrt), dann Vorschau, Sperrgrund und „Verschieben“.
+func _update_category(item: Dictionary) -> void:
+	var path := String(item["path"])
+	if path != _category_source:
+		_category_source = path
+		var option: OptionButton = %MoveCategoryOption
+		option.clear()
+		var current := AssetCategory.category_of(path, _root_dir) if _root_dir != "" else ""
+		if current == "":
+			current = String(item.get("category", ""))
+		var index := -1
+		for id in AssetWrapper.categories_in(_root_dir):
+			option.add_item(_catalog.category_name(StringName(id)) if _catalog != null else id)
+			option.set_item_metadata(option.item_count - 1, id)
+			if id == current:
+				index = option.item_count - 1
+		option.add_item(NEW_CATEGORY)
+		option.set_item_metadata(option.item_count - 1, "")
+		option.select(index if index >= 0 else option.item_count - 1)
+		%MoveNewCategoryEdit.text = ""
+		var movable := bool(item.get("wrapper", false)) and AssetCategory.category_of(path, _root_dir) != ""
+		option.disabled = not movable
+		%MoveNewCategoryEdit.editable = movable
+	_update_category_state()
+
+
+## Vorschau bzw. Sperrgrund und „Verschieben“ aus der aktuellen Auswahl;
+## „Nichts geändert.“ (Ziel = aktuelle Kategorie) sperrt ohne Meldung.
+func _update_category_state() -> void:
+	if _chosen_asset == "":
+		return
+	%MoveNewCategoryEdit.visible = get_move_category() == ""
+	_category_plan = category_checker.call(_chosen_asset, get_move_category(), get_move_category_name()) \
+			if category_checker.is_valid() else {}
+	var ok := bool(_category_plan.get("ok", false))
+	var error := String(_category_plan.get("error", ""))
+	var shown := "" if error == AssetCategory.NOTHING_CHANGED else error
+	%MovePreviewLabel.text = String(_category_plan.get("text", ""))
+	%MovePreviewLabel.visible = ok
+	%MoveErrorLabel.text = shown
+	%MoveErrorLabel.visible = shown != ""
+	%MoveButton.disabled = not ok
+
+
+func _on_category_input() -> void:
+	_update_category_state()
+	_show_category()
+
+
+## Nach einer Eingabe im Bereich „Kategorie“ Vorschau und Button sichtbar
+## scrollen.
+func _show_category() -> void:
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_scroll_to_category):
+		get_tree().process_frame.connect(_scroll_to_category, CONNECT_ONE_SHOT)
+
+
+func _scroll_to_category() -> void:
+	if %DetailScroll.visible:
+		(%DetailScroll as ScrollContainer).ensure_control_visible(%MoveButton)
 
 
 # --- Austauschen (#170) -------------------------------------------------------------
