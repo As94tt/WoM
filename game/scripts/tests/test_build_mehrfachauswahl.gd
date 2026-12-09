@@ -433,7 +433,7 @@ func test_gruppe_loeschen() -> void:
 	check(is_instance_valid(spawner) and spawner.is_inside_tree(), "Spawner bleibt")
 	check_equal(_mode.get_selection(), [teleport, spawner] as Array[Node3D], "der Rest bleibt gewählt")
 	var info := _mode.info_text()
-	check(info.contains("2 von 5 nicht gelöscht: nur Objekte unter Buildings und Props; Spawner einzeln löschen."),
+	check(info.contains("2 von 5 nicht gelöscht: nur Objekte unter Buildings und Props und NPC-Punkte; Spawner einzeln löschen."),
 			"Meldung: %s" % info)
 	# Rückgängig: die wiederhergestellten sind die Auswahl.
 	_mode.undo()
@@ -639,7 +639,7 @@ func test_gruppe_kopieren() -> void:
 	check(_mode.get_selected() == copies[1], "Anker = Kopie des Ankers")
 	check_equal(_zone.get_node(^"Enemies").get_child_count(), enemies, "Spawner nicht kopiert")
 	var info := _mode.info_text()
-	check(info.contains("2 von 5 nicht kopiert: nur Objekte unter Buildings und Props; Spawner einzeln kopieren."),
+	check(info.contains("2 von 5 nicht kopiert: nur Objekte unter Buildings und Props und NPC-Punkte; Spawner einzeln kopieren."),
 			"Meldung: %s" % info)
 	# Rückgängig: Kopien weg, Originale gewählt; Wiederholen: Kopien gewählt.
 	_mode.undo()
