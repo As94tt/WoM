@@ -30,6 +30,10 @@ extends RefCounted
 ## „Genau“, die konvexe Hülle): die Datei wird nach
 ## einer Sicherung aus den gelesenen Werten komplett neu geschrieben.
 ##
+## Seit #169 (W7b-4) wechselt AssetCategory die Kategorie eines Wrappers
+## (Datei verschieben, Verweise umschreiben); dafür setzt bzw. entfernt
+## with_category_name nur die Zeile metadata/kategoriename im Text.
+##
 ## Ein Modell gilt als „eingebunden“, sobald eine .tscn unter root_dir seinen
 ## Pfad enthält (Textsuche); es erscheint dann nicht mehr in der Liste.
 ## Ohne <datei>.glb.import (der Editor hat es noch nicht eingelesen) bleibt
@@ -955,6 +959,47 @@ static func edit(scene_path: String, form: Dictionary, root_dir: String, catalog
 		return result
 	result["ok"] = true
 	return result
+
+
+## Text einer Wrapper-Szene mit gesetzter (category_name nicht leer) bzw.
+## entfernter Zeile metadata/kategoriename an der Wurzel (#169, Kategorie
+## wechseln). Kopfzeile samt uid und alle übrigen Zeilen bleiben unverändert;
+## eine neue Zeile steht nach metadata/anzeigename, sonst am Ende der Zeilen
+## der Wurzel. Ohne Wurzelknoten bleibt der Text, wie er ist.
+static func with_category_name(text: String, category_name: String) -> String:
+	var lines := text.split("\n")
+	var key := "metadata/%s = " % META_CATEGORY_NAME
+	var root_start := -1
+	var root_end := lines.size()
+	for i in lines.size():
+		if not lines[i].begins_with("["):
+			continue
+		if root_start >= 0:
+			root_end = i
+			break
+		if lines[i].begins_with("[node ") and not SceneTextPatcher.header_attributes(lines[i]).has("parent"):
+			root_start = i
+	if root_start < 0:
+		return text
+	var existing := -1
+	var after_name := -1
+	var last_filled := root_start
+	for i in range(root_start + 1, root_end):
+		if lines[i].begins_with(key):
+			existing = i
+		elif lines[i].begins_with("metadata/%s = " % META_DISPLAY_NAME):
+			after_name = i + 1
+		if lines[i].strip_edges() != "":
+			last_filled = i
+	var new_line := key + var_to_str(category_name)
+	if existing >= 0:
+		if category_name == "":
+			lines.remove_at(existing)
+		else:
+			lines[existing] = new_line
+	elif category_name != "":
+		lines.insert(after_name if after_name >= 0 else last_filled + 1, new_line)
+	return "\n".join(lines)
 
 
 ## Szene neu laden (Zwischenspeicher ersetzen) und prüfen, ob sie sich

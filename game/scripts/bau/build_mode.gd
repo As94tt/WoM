@@ -122,6 +122,13 @@ extends Node
 ## einem gegen ein anderes (Prüfung und Vorschau: replace_plan/AssetReplace),
 ## als ein Schritt im Verlauf (apply_asset_replace); gespeichert wird wie
 ## sonst über save/_save_all.
+##
+## Seit #169 (W7b-4) wechselt change_category die Kategorie eines Wrappers
+## (AssetCategory: Datei verschieben, Verweise umschreiben, alles oder
+## nichts; Vorschau über category_plan). Danach zeigen die Exemplare in der
+## laufenden Welt auf den neuen Pfad, der Verlauf ist geleert (seine Schritte
+## trugen den alten Pfad), Katalog und „Wo benutzt?“ sind neu gelesen. Kein
+## Schritt im Verlauf; der Rückweg ist der Wechsel zurück.
 
 ## Bau-Modus ein- oder ausgeschaltet.
 signal active_changed(active: bool)
@@ -188,6 +195,10 @@ const UNKNOWN_ENEMY := "Gegner %s gibt es nicht: nichts gesetzt."
 const REPLACE_STEP := "%s → %s (%s)"
 const REPLACED := "Ausgetauscht: %s. Höhe prüfen, dann speichern (%s)."
 const REPLACE_MISSING := "%s fehlt in %s (Welt und Datei weichen ab): nichts ausgetauscht."
+## Kategorie wechseln (#169).
+const CATEGORY_CHANGED := "Kategorie gewechselt: %s → %s (%s)."
+const CATEGORY_DETAILS := "%s · Verlauf geleert (Sicherung: %s)."
+const CATEGORY_RELOAD_HINT := "Wrapper oder Gebiet im Godot-Editor offen? Beim Zurückwechseln „Neu laden“ wählen, sonst schreibt der Editor den alten Pfad zurück."
 ## So lange steht ein Hinweis (z. B. „außerhalb aller Gebiete“) im Infofeld.
 const NOTICE_SECONDS := 5.0
 ## Strahl gegen das Gelände: Schrittweite und Reichweite in Metern.
@@ -1653,6 +1664,107 @@ func apply_asset_replace(removes: Array[Dictionary], adds: Array[Dictionary]) ->
 	for add in adds:
 		var entry: Dictionary = add["entry"]
 		changes.set_added_transform(add["zone_path"], "%s/%s" % [entry["parent"], entry["name"]], entry["transform"])
+
+
+# --- Kategorie wechseln (#169) --------------------------------------------------------
+
+## Ordner, in denen der Asset-Manager nach Verweisen sucht (Löschen #163,
+## Kategorie wechseln #169): res:// und umgeleitete Ziel- und Gebietsordner
+## außerhalb von res://.
+func asset_reference_roots() -> PackedStringArray:
+	var roots := PackedStringArray(["res://"])
+	for dir: String in [catalog_data.root_dir, catalog_data.zones_dir]:
+		if dir != "" and not dir.begins_with("res://") and not roots.has(dir):
+			roots.append(dir)
+	return roots
+
+
+## Dateien der Gebiets-Szenen, wie sie gelesen und geschrieben werden (über
+## saver.path_resolver; die Tour leitet auf Kopien um).
+func zone_files() -> PackedStringArray:
+	var result := PackedStringArray()
+	for zone_path in AssetUsage.zones_in(catalog_data.zones_dir):
+		var file := String(saver.path_resolver.call(zone_path))
+		if not result.has(file):
+			result.append(file)
+	return result
+
+
+## Fundstellen eines Wrappers für „Kategorie wechseln“ (AssetCategory.scan).
+func category_scan(scene_path: String) -> Dictionary:
+	return AssetCategory.scan(scene_path, asset_reference_roots(), zone_files())
+
+
+## Prüfung und Vorschau „Kategorie wechseln“ (#169, AssetCategory.plan):
+## category = Ordner einer bestehenden Kategorie oder "" mit dem Namen
+## category_name einer neuen. scan_result leer = jetzt suchen.
+func category_plan(scene_path: String, category: String, category_name := "", scan_result := {}) -> Dictionary:
+	if scan_result.is_empty() and scene_path != "":
+		scan_result = category_scan(scene_path)
+	return AssetCategory.plan(scene_path, category, category_name, catalog_data.root_dir, scan_result, get_catalog(),
+			has_unsaved(), "" if can_start() else BLOCKED_MESSAGE)
+
+
+## Kategorie eines Wrappers wechseln (#169, AssetCategory.move, alles oder
+## nichts, ohne Rückfrage, kein Schritt im Verlauf). Danach in allen
+## geladenen Gebieten scene_file_path der Exemplare auf den neuen Pfad
+## setzen (die Szene unter dem neuen Pfad neu laden), den Verlauf leeren
+## (Schritte tragen den alten Pfad), Katalog und „Wo benutzt?“ neu lesen.
+## Die Meldung steht SAVE_REPORT_SECONDS im Infofeld. Ergebnis wie
+## AssetCategory.move, zusätzlich "instances": umgesetzte Exemplare,
+## "lines": Meldungszeilen.
+func change_category(scene_path: String, category: String, category_name := "", probe := Callable()) -> Dictionary:
+	var name_before := _asset_name(scene_path)
+	var result := AssetCategory.move(scene_path, category, category_name, catalog_data.root_dir,
+			asset_reference_roots(), zone_files(), get_catalog(), has_unsaved(), saver,
+			"" if can_start() else BLOCKED_MESSAGE, probe)
+	result["instances"] = 0
+	result["lines"] = PackedStringArray()
+	if not result["ok"]:
+		show_notice(String(result["error"]))
+		return result
+	var target := String(result["target"])
+	var scene := ResourceLoader.load(target, "PackedScene", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
+	var moved := 0
+	if scene != null:
+		for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+			moved += _retarget_instances(zone, scene_path, target)
+	result["instances"] = moved
+	history.clear()
+	reload_catalog()
+	rebuild_asset_usage()
+	var count: int = result["count"]
+	var files := (result["files"] as PackedStringArray).size()
+	var lines := PackedStringArray([CATEGORY_CHANGED % [name_before,
+			get_catalog().category_name(StringName(result["category"])), BuildSaver.display_path(target)],
+			CATEGORY_DETAILS % [AssetCategory.done_text(count, files), BuildSaver.display_path(saver.backup_dir)]])
+	var open := PackedStringArray()
+	if saver.is_open_in_editor(scene_path):
+		open.append(BuildSaver.display_path(scene_path))
+	for zone_path in AssetUsage.zones_in(catalog_data.zones_dir):
+		if (result["written"] as PackedStringArray).has(String(saver.path_resolver.call(zone_path))) \
+				and saver.is_open_in_editor(zone_path):
+			open.append(BuildSaver.display_path(zone_path))
+	for shown in open:
+		lines.append("Achtung: %s ist im Godot-Editor offen (laut Editor-Layout)." % shown)
+	lines.append(CATEGORY_RELOAD_HINT)
+	result["lines"] = lines
+	_save_report = lines
+	_save_report_until_msec = Time.get_ticks_msec() + int(SAVE_REPORT_SECONDS * 1000.0)
+	_update_info()
+	return result
+
+
+## scene_file_path aller Knoten unter node (samt node) von old_path auf
+## new_path setzen; Anzahl der umgesetzten.
+func _retarget_instances(node: Node, old_path: String, new_path: String) -> int:
+	var count := 0
+	if node.scene_file_path == old_path:
+		node.scene_file_path = new_path
+		count += 1
+	for child in node.get_children():
+		count += _retarget_instances(child, old_path, new_path)
+	return count
 
 
 ## Anzeigename eines Assets aus dem Katalog (sonst Dateiname).

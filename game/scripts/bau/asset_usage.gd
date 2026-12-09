@@ -19,7 +19,10 @@ extends RefCounted
 ## lesen Kopien unter user://).
 ##
 ## find_references sucht zusätzlich in allen .tscn/.tres (andere Szenen,
-## Katalog-Einträge) nach dem Pfad; das braucht erst das Löschen.
+## Katalog-Einträge) nach dem Pfad; das braucht erst das Löschen. Für
+## „Kategorie wechseln“ (#169) zählt reference_counts die Fundstellen je
+## Datei, und find_fixed_references sucht in .gd, .csv, .cfg und
+## project.godot nach Pfaden, die nicht automatisch umgeschrieben werden.
 
 ## Gebiets-Szene → Datei, die gelesen wird.
 var resolver: Callable = func(zone_path: String) -> String: return zone_path
@@ -180,14 +183,87 @@ static func find_references(scene_path: String, roots: PackedStringArray,
 
 ## .tscn und .tres unter dir (rekursiv), ohne Ordner, die mit „.“ beginnen.
 static func _text_resources_in(dir: String) -> PackedStringArray:
+	return _files_in(dir, TEXT_RESOURCE_EXTENSIONS)
+
+
+# --- Verweise umschreiben (#169, Kategorie wechseln) ------------------------------------
+
+## Dateien, deren Verweise sich umschreiben lassen (Szenen, Ressourcen).
+const TEXT_RESOURCE_EXTENSIONS: PackedStringArray = ["tscn", "tres"]
+## Dateien, in denen ein Pfad nicht automatisch umgeschrieben wird (Code,
+## Tabellen, Einstellungen): ein Treffer sperrt das Verschieben.
+const FIXED_EXTENSIONS: PackedStringArray = ["gd", "csv", "cfg", "godot"]
+
+
+## Verweise auf scene_path in .tscn/.tres unter roots und in den Dateien
+## extra_files (z. B. umgeleitete Gebiets-Szenen der Tour): {Datei → Anzahl
+## der Fundstellen "<scene_path>" in Anführungszeichen}, ohne scene_path
+## selbst. Reihenfolge: sortiert.
+static func reference_counts(scene_path: String, roots: PackedStringArray,
+		extra_files: PackedStringArray = PackedStringArray()) -> Dictionary:
+	var needle := "\"%s\"" % scene_path
+	var files := PackedStringArray()
+	for root in roots:
+		for file in _text_resources_in(root):
+			if not files.has(file):
+				files.append(file)
+	for file in extra_files:
+		if not files.has(file) and FileAccess.file_exists(file):
+			files.append(file)
+	files.sort()
+	var result := {}
+	for file in files:
+		if file == scene_path:
+			continue
+		var count := FileAccess.get_file_as_string(file).count(needle)
+		if count > 0:
+			result[file] = count
+	return result
+
+
+## Dateien unter roots mit einer Endung aus FIXED_EXTENSIONS (also auch
+## project.godot), die den Pfad scene_path enthalten (mit oder ohne
+## Anführungszeichen; danach folgt kein weiteres Pfadzeichen). Sortiert.
+static func find_fixed_references(scene_path: String, roots: PackedStringArray) -> PackedStringArray:
+	var result := PackedStringArray()
+	for root in roots:
+		for file in _files_in(root, FIXED_EXTENSIONS):
+			if not result.has(file) and contains_path(FileAccess.get_file_as_string(file), scene_path):
+				result.append(file)
+	result.sort()
+	return result
+
+
+## Enthält text den Pfad path als ganzen Pfad (nicht nur als Anfang eines
+## längeren, z. B. „zaun.tscn“ in „zaun.tscn2“)?
+static func contains_path(text: String, path: String) -> bool:
+	var from := 0
+	while true:
+		var at := text.find(path, from)
+		if at < 0:
+			return false
+		var after := at + path.length()
+		if after >= text.length() or not _is_path_char(text.unicode_at(after)):
+			return true
+		from = at + 1
+	return false
+
+
+static func _is_path_char(code: int) -> bool:
+	return (code >= 48 and code <= 57) or (code >= 65 and code <= 90) or (code >= 97 and code <= 122) \
+			or code == 95 or code == 46 or code == 45 or code == 47
+
+
+## Dateien mit einer der Endungen unter dir (rekursiv), ohne Ordner, die mit
+## „.“ beginnen (z. B. .godot).
+static func _files_in(dir: String, extensions: PackedStringArray) -> PackedStringArray:
 	var result := PackedStringArray()
 	if not DirAccess.dir_exists_absolute(dir):
 		return result
 	for f in DirAccess.get_files_at(dir):
-		var ext := f.get_extension().to_lower()
-		if ext == "tscn" or ext == "tres":
+		if extensions.has(f.get_extension().to_lower()):
 			result.append(dir.path_join(f))
 	for sub in DirAccess.get_directories_at(dir):
 		if not sub.begins_with("."):
-			result.append_array(_text_resources_in(dir.path_join(sub)))
+			result.append_array(_files_in(dir.path_join(sub), extensions))
 	return result

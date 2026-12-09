@@ -39,6 +39,12 @@ extends BuildTool
 ## Kollision „Genau“: eine konvexe Hülle der Meshes (höchstens 64 Punkte),
 ## eingebettet in der Wrapper-Szene (AssetWrapper.COLLISION_HULL). Das
 ## Werkzeug reicht das Formular nur durch.
+##
+## Seit #169 (W7b-4) verschiebt der Bereich „Kategorie“ einen Wrapper in eine
+## andere oder neue Kategorie (BuildMode.change_category, Vorschau über
+## category_plan): Datei verschieben, alle Verweise umschreiben, alles oder
+## nichts, mit Sicherung, ohne Rückfrage und ohne Schritt im Verlauf (der
+## Verlauf wird geleert).
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_asset_manager.tscn")
 const CREATED := "Angelegt: %s"
@@ -58,6 +64,9 @@ var _pending_delete := ""
 ## Szenenpfad → Verweise in anderen Dateien (Textsuche, zwischengespeichert
 ## bis zum nächsten Öffnen, Löschen oder Neueinlesen).
 var _references: Dictionary = {}
+## Kategorie wechseln (#169): Szenenpfad → Fundstellen (AssetCategory.scan),
+## zwischengespeichert wie _references.
+var _category_scans: Dictionary = {}
 
 
 func _init() -> void:
@@ -79,6 +88,7 @@ func activate() -> void:
 		# „Wo benutzt?“ beim Öffnen neu zählen (#163).
 		build_mode.rebuild_asset_usage()
 		_references.clear()
+		_category_scans.clear()
 		panel.visible = true
 		panel.refresh()
 
@@ -105,6 +115,8 @@ func get_panel() -> BuildAssetPanel:
 		_panel.replace_requested.connect(replace)
 		_panel.edit_checker = edit_error
 		_panel.edit_requested.connect(edit)
+		_panel.category_checker = category_plan
+		_panel.category_requested.connect(change_category)
 		_setup_panel()
 	return _panel
 
@@ -128,12 +140,7 @@ func get_delete_dialog() -> MessageDialog:
 ## Ordner, in denen Löschen nach Verweisen sucht: res:// und umgeleitete
 ## Ziel- und Gebietsordner außerhalb von res://.
 func reference_roots() -> PackedStringArray:
-	var roots := PackedStringArray(["res://"])
-	if build_mode != null:
-		for dir: String in [build_mode.catalog_data.root_dir, build_mode.catalog_data.zones_dir]:
-			if dir != "" and not dir.begins_with("res://") and not roots.has(dir):
-				roots.append(dir)
-	return roots
+	return build_mode.asset_reference_roots() if build_mode != null else PackedStringArray(["res://"])
 
 
 ## Grund, warum das Asset nicht gelöscht werden darf, oder "" (#163). Die
@@ -244,6 +251,46 @@ func edit(scene_path: String, form: Dictionary) -> Dictionary:
 	return result
 
 
+## Vorschau „Kategorie wechseln“ (#169): wie BuildMode.category_plan, die
+## Textsuche nach Verweisen läuft erst, wenn die schnellen Prüfungen
+## bestehen, und wird zwischengespeichert.
+func category_plan(scene_path: String, category: String, category_name := "") -> Dictionary:
+	if build_mode == null:
+		return {"ok": false, "error": "Kein Bau-Modus.", "text": ""}
+	var quick := build_mode.category_plan(scene_path, category, category_name,
+			{"counts": {}, "fixed": PackedStringArray()})
+	if not quick["ok"]:
+		return quick
+	if not _category_scans.has(scene_path):
+		_category_scans[scene_path] = build_mode.category_scan(scene_path)
+	return build_mode.category_plan(scene_path, category, category_name, _category_scans[scene_path])
+
+
+## Kategorie wechseln (#169, ohne Rückfrage, kein Schritt im Verlauf;
+## Ergebnis wie BuildMode.change_category). Danach zeigen die Listen und das
+## Werkzeug „Objekte“ das Asset unter dem neuen Pfad.
+func change_category(scene_path: String, category: String, category_name := "") -> Dictionary:
+	if build_mode == null:
+		return {"ok": false, "error": "Kein Bau-Modus."}
+	_category_scans.clear()
+	_references.clear()
+	var result := build_mode.change_category(scene_path, category, category_name)
+	if not result["ok"]:
+		if _panel != null:
+			_panel.update_detail()
+		return result
+	var target := String(result["target"])
+	var place := build_mode.get_tool(&"objekte") as BuildPlaceTool
+	if place != null and place.get_chosen() == scene_path:
+		place.choose(target)
+	if _panel != null:
+		_panel.reset_edit()
+		_panel.reset_category()
+		_panel.refresh_assets()
+		_panel.choose_asset(target)
+	return result
+
+
 func _report_delete_error(text: String) -> void:
 	if _panel != null:
 		_panel.update_detail()
@@ -322,11 +369,13 @@ func _setup_panel() -> void:
 
 func _on_catalog_reloaded() -> void:
 	_references.clear()
+	_category_scans.clear()
 	_setup_panel()
 
 
 ## Nach dem Speichern zählt „Wo benutzt?“ den neuen Stand (#163).
 func _on_saved(_report: Dictionary) -> void:
+	_category_scans.clear()
 	if _panel != null and _panel.visible:
 		_panel.refresh_assets()
 

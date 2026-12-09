@@ -334,6 +334,51 @@ focus_mode = 0
 disabled = true
 text = "Übernehmen"
 
+[node name="MoveTitleLabel" type="Label" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallLabel"
+text = "Kategorie"
+
+[node name="MoveCategoryOption" type="OptionButton" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+
+[node name="MoveNewCategoryEdit" type="LineEdit" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+placeholder_text = "Name der neuen Kategorie"
+select_all_on_focus = true
+
+[node name="MovePreviewLabel" type="Label" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"BodyText"
+autowrap_mode = 3
+
+[node name="MoveErrorLabel" type="Label" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"ErrorText"
+autowrap_mode = 3
+
+[node name="MoveHintLabel" type="Label" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SmallHintText"
+autowrap_mode = 3
+
+[node name="MoveButton" type="Button" parent="Rows/ListBox/DetailScroll/DetailBox"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+disabled = true
+text = "Verschieben"
+
 [node name="DeleteErrorLabel" type="Label" parent="Rows/ListBox/DetailScroll/DetailBox"]
 unique_name_in_owner = true
 visible = false
