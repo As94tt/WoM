@@ -568,6 +568,20 @@ extends Node
 ##                                        Wechsel zu „Kiste“. Alles unter
 ##                                        user://bau_tour/. Dateien
 ##                                        bau168_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-asset-kategorie
+##                                        Kategorie wechseln (#169) auf der
+##                                        Wolfswiese (offline, Bau-Modus):
+##                                        Testwrapper „Übungspuppe“ und
+##                                        „Strohpuppe“, Übungspuppe dreimal
+##                                        gesetzt und in Kopien der
+##                                        Gebiets-Szenen gespeichert, Bereich
+##                                        „Kategorie“ vorbelegt, Vorschau neue
+##                                        und bestehende Kategorie, Handszene
+##                                        gesperrt, verschoben (Infofeld,
+##                                        Verlauf geleert), Kopie mit Strg+D,
+##                                        „Erst speichern“. Alles unter
+##                                        user://bau_tour/. Dateien
+##                                        bau169_<Breite>x<Höhe>_*.png
 ##                                        Dateien bau170_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
@@ -642,6 +656,7 @@ const ARG_ASSET_USAGE := "--ui-screenshots-asset-verwendung"
 const ARG_ASSET_REPLACE := "--ui-screenshots-asset-austauschen"
 const ARG_ASSET_EDIT := "--ui-screenshots-asset-bearbeiten"
 const ARG_ASSET_HULL := "--ui-screenshots-asset-genau"
+const ARG_ASSET_CATEGORY := "--ui-screenshots-asset-kategorie"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -723,6 +738,7 @@ var _asset_usage_tour := false
 var _asset_replace_tour := false
 var _asset_edit_tour := false
 var _asset_hull_tour := false
+var _asset_category_tour := false
 var _is_client := false
 
 
@@ -802,6 +818,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var asset_replace := false
 	var asset_edit := false
 	var asset_hull := false
+	var asset_category := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -940,6 +957,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			asset_edit = true
 		elif arg == ARG_ASSET_HULL:
 			asset_hull = true
+		elif arg == ARG_ASSET_CATEGORY:
+			asset_category = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -1018,6 +1037,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._asset_replace_tour = asset_replace and hud
 	node._asset_edit_tour = asset_edit and hud
 	node._asset_hull_tour = asset_hull and hud
+	node._asset_category_tour = asset_category and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -1025,7 +1045,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _asset_hull_tour:
+	if _asset_category_tour:
+		_run_asset_category_tour()
+	elif _asset_hull_tour:
 		_run_asset_hull_tour()
 	elif _asset_edit_tour:
 		_run_asset_edit_tour()
@@ -11168,6 +11190,187 @@ func _run_asset_hull_tour() -> void:
 	await _wait(0.4)
 	_asset_edit_log("Tour Kiste gewählt", mode, panel)
 	await _shot(_asset_hull_name("05_wechsel_kiste"))
+	var after := {}
+	for scene in AssetWrapper.scenes_in(real_root):
+		after[scene] = FileAccess.get_md5(scene)
+	print("Probe: assets/welt unverändert %s, echte Gebiets-Szenen unverändert %s" % [after == real_hashes,
+			_build_zone_hashes() == zone_hashes])
+	mode.stop()
+	mode.changes.clear()
+	get_tree().quit()
+
+
+# --- Kategorie wechseln (#169) --------------------------------------------------------
+
+func _asset_category_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau169_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand im Log („Probe:“): Wahl, Ziel, Vorschau, Sperrgrund, Button, Infofeld.
+func _asset_category_log(label: String, mode: BuildMode, panel: BuildAssetPanel) -> void:
+	print("Probe: %s – Wahl %s, Ziel „%s“/„%s“, Vorschau „%s“, Sperrgrund „%s“, Verschieben %s, Auswahl %s, Infofeld „%s“" % [
+			label, panel.get_chosen_asset(), panel.get_move_category(), panel.get_move_category_name(),
+			panel.get_move_preview_text().replace("\n", " | "), panel.get_move_error_text(),
+			"frei" if not panel.get_move_button().disabled else "gesperrt",
+			"gesperrt" if panel.get_move_option().disabled else "frei",
+			mode.get_toolbar().get_info().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#169) auf der Wolfswiese mit umgeleitetem Ziel- und
+## Eingangsordner unter user://bau_tour/ wie die Tour zu #167: Testwrapper
+## „Übungspuppe“ (trägt den Kategorienamen „Puppen“) und „Strohpuppe“ aus
+## Kopien der training_dummy.glb, die Übungspuppe zweimal auf der Wolfswiese
+## und einmal im Startdorf gesetzt und in Kopien der Gebiets-Szenen
+## gespeichert. Dann im Werkzeug „Assets“, Ansicht „Vorhandene“: Bereich
+## „Kategorie“ vorbelegt, Vorschau für eine neue Kategorie „Figuren“ und die
+## bestehende „Zäune“, Handszene Zaun gesperrt, „Verschieben“ nach
+## „Figuren“ (Infofeld, Verlauf geleert, Exemplare zeigen auf den neuen
+## Pfad), Kopie mit Strg+D und „Erst speichern“, zuletzt gespeichert.
+## assets/welt/ und die echten Gebiets-Szenen bleiben unverändert.
+func _run_asset_category_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var meadow: WorldZone = null
+	var village: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Wolfswiese":
+			meadow = zone
+		elif zone.name == "Startdorf":
+			village = zone
+	if mode == null or meadow == null or village == null:
+		push_error("UiScreenshots: Bau-Modus, Wolfswiese oder Startdorf fehlen")
+		get_tree().quit(1)
+		return
+	var players: Array = [world.get_local_player()]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var zone_hashes := _build_zone_hashes()
+	var real_root := mode.catalog_data.root_dir
+	var real_hashes := {}
+	for scene in AssetWrapper.scenes_in(real_root):
+		real_hashes[scene] = FileAccess.get_md5(scene)
+	_build_redirect_saves(mode)
+	mode.saver.backup_dir = BUILD_TOUR_DIR.path_join("sicherung")
+	var root := BUILD_TOUR_DIR.path_join("welt")
+	var inbox := BUILD_TOUR_DIR.path_join("modelle")
+	for scene in AssetWrapper.scenes_in(real_root):
+		_asset_manager_copy(scene, root.path_join(scene.trim_prefix(real_root + "/")))
+	var dummy := "res://assets/models/training_dummy/training_dummy.glb"
+	for file: String in ["uebungspuppe", "strohpuppe"]:
+		_asset_manager_copy(dummy, inbox.path_join(file + ".glb"))
+		_asset_manager_copy(dummy + ".import", inbox.path_join(file + ".glb.import"), "uid=")
+	var data := mode.catalog_data.duplicate() as AssetCatalogData
+	data.root_dir = root
+	data.inbox_dir = inbox
+	mode.catalog_data = data
+	mode.reload_catalog()
+	mode.select_tool(&"assets")
+	var tool := mode.get_active_tool() as BuildAssetTool
+	var panel := tool.get_panel()
+	for entry: Array in [["uebungspuppe", "Übungspuppe", "Puppen"], ["strohpuppe", "Strohpuppe", ""]]:
+		var created := tool.create({"model": inbox.path_join(String(entry[0]) + ".glb"), "name": entry[1],
+				"category": "puppen", "category_name": entry[2], "collision": AssetWrapper.COLLISION_BOX,
+				"ground_snap": true})
+		print("Probe: angelegt %s – %s" % [created["path"], created["error"]])
+	var zaun := root.path_join("zaeune/zaun.tscn")
+	var puppe := root.path_join("puppen/uebungspuppe.tscn")
+	var stroh := root.path_join("puppen/strohpuppe.tscn")
+	var at := func(zone: WorldZone, x: float, z: float) -> Vector2:
+		var p := zone.global_transform * Vector3(x, 0, z)
+		return Vector2(p.x, p.z)
+	for p: Vector2 in [Vector2(-37, 30), Vector2(-34, 31)]:
+		mode.place_scene(puppe, at.call(meadow, p.x, p.y), 0.0)
+	mode.place_scene(puppe, at.call(village, 20, 30), 0.0)
+	mode.place_scene(stroh, at.call(meadow, -31, 30), 0.0)
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], " | ".join(report["lines"])])
+	var center := meadow.global_transform * Vector3(-34, 0, 29)
+	center.y = mode.ground_height(center.x, center.z)
+	_build_look(mode, center + Vector3(0, 0.8, 0), Vector3(-2, 7, 9))
+	mode.clear_selection()
+	# 1. Übungspuppe gewählt: Bereich „Kategorie“ mit „Puppen“ vorbelegt.
+	mode.select_tool(&"objekte")
+	mode.select_tool(&"assets")
+	panel.set_view(BuildAssetPanel.VIEW_LIST)
+	panel.choose_asset(puppe)
+	await _wait(0.3)
+	panel._show_category()
+	await _wait(0.4)
+	_asset_category_log("Tour vorbelegt", mode, panel)
+	await _shot(_asset_category_name("01_vorbelegt"))
+	# 2. Neue Kategorie „Figuren“: Vorschau samt Kategoriename für die Strohpuppe.
+	panel.set_move_category_name("Figuren")
+	await _wait(0.4)
+	_asset_category_log("Tour neue Kategorie", mode, panel)
+	await _shot(_asset_category_name("02_vorschau_neu"))
+	# 3. Bestehende Kategorie „Zäune“.
+	panel.set_move_category("zaeune")
+	await _wait(0.4)
+	_asset_category_log("Tour bestehende Kategorie", mode, panel)
+	await _shot(_asset_category_name("03_vorschau_bestehend"))
+	# 4. Handszene Zaun: gesperrt.
+	panel.choose_asset(zaun)
+	await _wait(0.3)
+	panel._show_category()
+	await _wait(0.4)
+	_asset_category_log("Tour Handszene", mode, panel)
+	await _shot(_asset_category_name("04_handszene"))
+	# 5. Übungspuppe nach „Figuren“ verschieben.
+	panel.choose_asset(puppe)
+	panel.set_move_category_name("Figuren")
+	print("Probe: Verlauf vorher – Rückgängig %s" % mode.history.can_undo())
+	panel.get_move_button().pressed.emit()
+	await _wait(0.3)
+	var target := root.path_join("figuren/uebungspuppe.tscn")
+	panel._show_category()
+	await _wait(0.5)
+	_asset_category_log("Tour verschoben", mode, panel)
+	print("Probe: Datei alt %s, neu %s, Ordner puppen %s, Kategoriename Strohpuppe „%s“, Verlauf Rückgängig %s" % [
+			FileAccess.file_exists(puppe), FileAccess.file_exists(target),
+			DirAccess.dir_exists_absolute(root.path_join("puppen")),
+			AssetCatalog.scene_root_meta(stroh, AssetWrapper.META_CATEGORY_NAME), mode.history.can_undo()])
+	var placed := PackedStringArray()
+	for zone: WorldZone in [meadow, village]:
+		for child in zone.get_node(^"Props").get_children():
+			if child.scene_file_path == target or child.scene_file_path == puppe:
+				placed.append("%s/%s → %s" % [zone.name, child.name, BuildSaver.display_path(child.scene_file_path)])
+		var copy_file := String(mode.saver.path_resolver.call(zone.scene_file_path))
+		var text := FileAccess.get_file_as_string(copy_file)
+		print("Probe: Kopie %s – alter Pfad %s, neuer Pfad %s" % [zone.name, text.contains(puppe), text.contains(target)])
+	print("Probe: Exemplare – %s" % ", ".join(placed))
+	await _shot(_asset_category_name("05_verschoben"))
+	# 6. Strg+D auf ein Exemplar: die Kopie ist eine Instanz des neuen Pfads;
+	# danach ist „Verschieben“ bis zum Speichern gesperrt.
+	var first: Node3D = null
+	for child in meadow.get_node(^"Props").get_children():
+		if child.scene_file_path == target:
+			first = child
+			break
+	mode.select_tool(&"auswahl")
+	mode.select_node(first)
+	var copied := mode.duplicate_selected()
+	print("Probe: Kopie %s – %s" % [copied.name if copied != null else "–",
+			BuildSaver.display_path(copied.scene_file_path) if copied != null else "–"])
+	mode.select_tool(&"assets")
+	panel.choose_asset(target)
+	panel.set_move_category("zaeune")
+	await _wait(0.3)
+	panel._show_category()
+	await _wait(0.4)
+	_asset_category_log("Tour ungespeichert", mode, panel)
+	await _shot(_asset_category_name("06_erst_speichern"))
+	report = mode.save()
+	var meadow_text := FileAccess.get_file_as_string(String(mode.saver.path_resolver.call(meadow.scene_file_path)))
+	print("Probe: gespeichert %s, Wolfswiese-Kopie alter Pfad %s, neuer Pfad %d×" % [report["ok"],
+			meadow_text.contains(puppe), meadow_text.count(target)])
 	var after := {}
 	for scene in AssetWrapper.scenes_in(real_root):
 		after[scene] = FileAccess.get_md5(scene)
