@@ -593,6 +593,19 @@ extends Node
 ##                                        user://bau_tour/ (danach
 ##                                        aufgeräumt). Dateien
 ##                                        bau164_<Breite>x<Höhe>_*.png
+##   --host --ui-screenshots=<Ordner> --ui-screenshots-npc-bearbeiten
+##                                        NPC-Eintrag anlegen und bearbeiten
+##                                        (#176) im Startdorf (offline,
+##                                        Bau-Modus): „Neu …“ mit Namensfeld,
+##                                        neuer NPC ohne Begrüßung (Fehler am
+##                                        Feld, Setzen abgelehnt), Begrüßung,
+##                                        zweimal gesetzt, umbenannt (alle
+##                                        Beschriftungen), „|“ abgelehnt,
+##                                        gespeichert in Kopien unter
+##                                        user://bau_tour/, danach im Spiel
+##                                        angesprochen (Dialog ohne Rolle mit
+##                                        Begrüßung). Danach aufgeräumt.
+##                                        Dateien bau176_<Breite>x<Höhe>_*.png
 ##                                        Dateien bau170_<Breite>x<Höhe>_*.png
 ## Optional --ui-screenshots-prefix=<Text> vor jedem Dateinamen (z. B. „1080p_“).
 ## Fenstergröße über Godots --resolution (z. B. --resolution 2560x1440).
@@ -669,6 +682,7 @@ const ARG_ASSET_EDIT := "--ui-screenshots-asset-bearbeiten"
 const ARG_ASSET_HULL := "--ui-screenshots-asset-genau"
 const ARG_ASSET_CATEGORY := "--ui-screenshots-asset-kategorie"
 const ARG_NPC_PLACE := "--ui-screenshots-npc-setzen"
+const ARG_NPC_EDIT := "--ui-screenshots-npc-bearbeiten"
 ## Zielrahmen (#100): Spielername mit der höchsten erlaubten Länge (16).
 const FRAME_LONG_NAME := "Morgensternwache"
 ## Gegner-KI (#37): Mitte des Bildausschnitts auf der Wolfswiese (lokal).
@@ -752,6 +766,7 @@ var _asset_edit_tour := false
 var _asset_hull_tour := false
 var _asset_category_tour := false
 var _npc_place_tour := false
+var _npc_edit_tour := false
 var _is_client := false
 
 
@@ -833,6 +848,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	var asset_hull := false
 	var asset_category := false
 	var npc_place := false
+	var npc_edit := false
 	var join := false
 	for arg in args:
 		if arg.begins_with(ARG_PREFIX + "="):
@@ -975,6 +991,8 @@ static func start_if_requested(tree: SceneTree) -> void:
 			asset_category = true
 		elif arg == ARG_NPC_PLACE:
 			npc_place = true
+		elif arg == ARG_NPC_EDIT:
+			npc_edit = true
 		elif arg == ARG_SPAWNER_PREVIEW:
 			spawner_preview = true
 		elif arg == ARG_POOLS_PROBE:
@@ -1055,6 +1073,7 @@ static func start_if_requested(tree: SceneTree) -> void:
 	node._asset_hull_tour = asset_hull and hud
 	node._asset_category_tour = asset_category and hud
 	node._npc_place_tour = npc_place and hud
+	node._npc_edit_tour = npc_edit and hud
 	node._is_client = join
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(node)
@@ -1062,7 +1081,9 @@ static func start_if_requested(tree: SceneTree) -> void:
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
-	if _npc_place_tour:
+	if _npc_edit_tour:
+		_run_npc_edit_tour()
+	elif _npc_place_tour:
 		_run_npc_place_tour()
 	elif _asset_category_tour:
 		_run_asset_category_tour()
@@ -11536,6 +11557,202 @@ func _run_npc_place_tour() -> void:
 	print("Probe: echte Gebiets-Szenen unverändert %s, NPC-Tabellen unverändert %s" % [
 			_build_zone_hashes() == hashes, tables_same])
 	mode.stop()
+	mode.changes.clear()
+	_build_remove_dir(BUILD_TOUR_DIR)
+	print("Probe: user://bau_tour aufgeräumt %s" % (not DirAccess.dir_exists_absolute(BUILD_TOUR_DIR)))
+	get_tree().quit()
+
+
+# --- Tour „NPC-Eintrag anlegen und bearbeiten“ (#176) -------------------------------------
+
+func _npc_edit_name(label: String) -> String:
+	var size := get_tree().root.size
+	return "bau176_%dx%d_%s" % [size.x, size.y, label]
+
+
+## Stand fürs Log: Punkte mit Beschriftung, gewählter NPC, Felder, Fehler,
+## Verlauf und Infofeld.
+func _npc_edit_log(label: String, mode: BuildMode, village: WorldZone, tool: BuildNpcTool) -> void:
+	var points := PackedStringArray()
+	for child in village.get_node(^"Npcs").get_children():
+		if child is NpcSpawnPoint:
+			points.append("%s=%s" % [child.name, mode.get_overlay().get_marker_text(child as Node3D)])
+	var panel := tool.get_panel()
+	var fields := PackedStringArray()
+	for column in panel.get_field_names():
+		var field := panel.get_field(column)
+		fields.append("%s=„%s“%s" % [column, field.get_text(),
+				" (Fehler: %s)" % field.get_error_text() if field.is_marked_invalid() else ""])
+	print("Probe: %s – NPC %s, Liste [%s], Felder [%s], Punkte [%s], Verlauf %d, Speichern aktiv %s, Infofeld „%s“" % [
+			label, tool.get_npc(), ", ".join(panel.get_npc_field().get_ids()), ", ".join(fields), ", ".join(points),
+			mode.history.undo_count(), not mode.get_save_button().disabled,
+			mode.get_toolbar().get_info().replace("\n", " | ")])
+
+
+## Bildschirmfoto-Tour (#176) im Startdorf: „Neu …“ mit Namensfeld, neuer
+## NPC „Test Zoë“ ohne Begrüßung (Feld rot, Setzen abgelehnt), Begrüßung
+## eingetragen, zweimal gesetzt, in „Test Zoe“ umbenannt (Beschriftungen
+## aller Punkte), „|“ in einer Begrüßung abgelehnt, gespeichert und danach
+## im Spiel angesprochen (NPCs aus dem gespeicherten Stand, Dialog ohne
+## Rolle mit Begrüßung). Geschrieben wird nur in Kopien unter
+## user://bau_tour/ (Gebiets-Szene und npcs.csv), die danach gelöscht
+## werden; Gebiets-Szenen und NPC-Tabellen bleiben unverändert
+## (Prüfsummen im Log).
+func _run_npc_edit_tour() -> void:
+	var world := await _await_world()
+	var mode: BuildMode = world.get_build_mode() if world != null and world.has_method(&"get_build_mode") else null
+	var village: WorldZone = null
+	for zone in get_tree().get_nodes_in_group(WorldZone.GROUP):
+		if zone.name == "Startdorf":
+			village = zone
+	if mode == null or village == null:
+		push_error("UiScreenshots: Bau-Modus oder Startdorf fehlen")
+		get_tree().quit(1)
+		return
+	var player: PlayerCharacter = world.get_local_player()
+	var players: Array = [player]
+	await _bar_alive(players, 2.0)
+	(world.get_hud() as Hud).get_level_up_banner().visible = false
+	_bar_mouse()
+	Network.leave_session()
+	await _wait(2.0)
+	if not mode.start():
+		print("Probe: Bau-Modus gesperrt – %s" % mode.get_blocked_reason())
+		get_tree().quit(1)
+		return
+	var hashes := _build_zone_hashes()
+	var table_hashes := {}
+	for table: String in ["npcs", "npc_rollen", "npc_gespraeche"]:
+		var path := "res://data/tables/%s.csv" % table
+		table_hashes[path] = FileAccess.get_md5(path)
+	_build_redirect_saves(mode)
+	# npcs.csv nur als Kopie unter user://bau_tour/ schreiben; Data lädt
+	# nicht neu (die echten Tabellen bleiben aktiv).
+	var table_copy := BUILD_TOUR_DIR.path_join("data/tables/npcs.csv")
+	DirAccess.make_dir_recursive_absolute(table_copy.get_base_dir())
+	var copy_file := FileAccess.open(table_copy, FileAccess.WRITE)
+	copy_file.store_buffer(FileAccess.get_file_as_bytes("res://data/tables/npcs.csv"))
+	copy_file.close()
+	mode.table_saver.path_resolver = func(file: String) -> String:
+		return table_copy if file.get_file() == "npcs.csv" else BUILD_TOUR_DIR.path_join("nicht_erlaubt").path_join(file.get_file())
+	mode.table_saver.backup_dir = BUILD_TOUR_DIR.path_join("sicherung")
+	mode.table_saver.check_dir = BUILD_TOUR_DIR.path_join("pruefung")
+	mode.table_saver.reload_after_save = false
+	var at := func(x: float, z: float) -> Vector3:
+		var p := village.global_transform * Vector3(x, 0, z)
+		return Vector3(p.x, mode.ground_height(p.x, p.z), p.z)
+	var center: Vector3 = at.call(14, -10)
+	_build_look(mode, center + Vector3(0, 1, 0), Vector3(0, 20, 22))
+	var camera := mode.get_camera()
+	await _wait(0.6)
+	mode.select_tool(&"npcs")
+	var tool := mode.get_active_tool() as BuildNpcTool
+	var panel := tool.get_panel()
+	# 1. „Neu …“: Namensfeld im Panel.
+	panel.open_create()
+	panel.get_name_edit().text = "Test Zoë"
+	tool.update_mouse(camera.unproject_position(at.call(8, -8)))
+	await _wait(0.4)
+	_npc_edit_log("Tour Neu", mode, village, tool)
+	await _shot(_npc_edit_name("01_neu_name"))
+	# 2. Anlegen: sofort in der Liste, Begrüßung fehlt (Feld rot), Setzen
+	# abgelehnt.
+	var id := tool.create(panel.get_name_edit().text)
+	panel.get_name_edit().release_focus()
+	get_viewport().gui_release_focus()
+	var refused := tool.click(camera.unproject_position(at.call(8, -8)))
+	await _wait(0.4)
+	print("Probe: angelegt %s, ohne Begrüßung gesetzt %s" % [id, refused != null])
+	_npc_edit_log("Tour angelegt", mode, village, tool)
+	await _shot(_npc_edit_name("02_angelegt_ohne_begruessung"))
+	# 3. Begrüßung eintragen (eine pro Zeile).
+	var greetings := panel.get_field("begruessungen") as TableLinesField
+	greetings.enter_text("Hallo, {name}!\nSchön, Euch im Dorf zu sehen.")
+	tool.update_mouse(camera.unproject_position(at.call(8, -8)))
+	await _wait(0.4)
+	_npc_edit_log("Tour Begrüßung", mode, village, tool)
+	await _shot(_npc_edit_name("03_begruessung_vorschau"))
+	# 4. Zweimal setzen.
+	var first := tool.click(camera.unproject_position(at.call(8, -8)))
+	var second := tool.click(camera.unproject_position(at.call(22, -6)))
+	tool.update_mouse(camera.unproject_position(at.call(4, -2)))
+	await _wait(0.4)
+	print("Probe: gesetzt %s, %s" % [first.name if first != null else "–", second.name if second != null else "–"])
+	_npc_edit_log("Tour zweimal gesetzt", mode, village, tool)
+	await _shot(_npc_edit_name("04_zweimal_gesetzt"))
+	# 5. Umbenennen: alle Beschriftungen sofort.
+	(panel.get_field("name") as TableTextField).enter_text("Test Zoe")
+	mode.select_node(first)
+	tool.update_mouse(camera.unproject_position(at.call(4, -2)))
+	await _wait(0.4)
+	_npc_edit_log("Tour umbenannt", mode, village, tool)
+	await _shot(_npc_edit_name("05_umbenannt"))
+	# 6. „|“ in einer Begrüßung: abgelehnt, Speichern gesperrt.
+	greetings.enter_text("Hallo|Tschüss")
+	await _wait(0.4)
+	_npc_edit_log("Tour ungültig", mode, village, tool)
+	await _shot(_npc_edit_name("06_strich_abgelehnt"))
+	tool.refresh()
+	# 7. Speichern (nur in die Kopien).
+	var report := mode.save()
+	print("Probe: gespeichert %s – %s" % [report["ok"], report["lines"]])
+	for line in FileAccess.get_file_as_string(table_copy).split("\n"):
+		if line.begins_with(id + ";"):
+			print("Probe: Kopie npcs.csv – %s" % line)
+	var scene_copy := String(mode.saver.path_resolver.call(village.scene_file_path))
+	for line in FileAccess.get_file_as_string(scene_copy).split("\n"):
+		if line.contains("npc_id = &\"%s\"" % id) or (line.contains("parent=\"Npcs\"") and line.contains("TestZoe")):
+			print("Probe: Kopie Szene – %s" % line)
+	await _wait(0.6)
+	_npc_edit_log("Tour gespeichert", mode, village, tool)
+	await _shot(_npc_edit_name("07_gespeichert"))
+	# 8. Im Spiel: NPCs aus dem gespeicherten Stand (Kopie von npcs.csv) an
+	# den gesetzten Punkten erzeugen und einen ansprechen.
+	var spots: Array[Transform3D] = []
+	for child in village.get_node(^"Npcs").get_children():
+		if child is NpcSpawnPoint and (child as NpcSpawnPoint).npc_id == StringName(id):
+			spots.append((child as NpcSpawnPoint).get_spawn_transform())
+	mode.stop()
+	await _wait(0.4)
+	var data := DataSet.load_all(Data.SCHEMA_DIR, Data.TABLE_DIR, {"npcs": table_copy})
+	print("Probe: gespeicherter Stand gültig %s, Warnungen %s" % [data.is_valid(),
+			data.warnings.filter(func(w: DataError) -> bool: return w.message.contains(id)).map(
+				func(w: DataError) -> String: return w.message)])
+	var real_data: DataSet = Data._data
+	Data._data = data
+	var manager := NpcSpawnManager.get_instance(get_tree())
+	var spawned: Array[Npc] = []
+	for spot in spots:
+		var npc := manager.spawn(StringName(id), spot) if manager != null else null
+		if npc != null:
+			spawned.append(npc)
+	print("Probe: im Spiel erzeugt %d (%s)" % [spawned.size(), ", ".join(spawned.map(func(n: Npc) -> String: return n.get_unit_name()))])
+	if not spawned.is_empty():
+		var hud: Hud = world.get_hud()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 176
+		hud.get_npc_dialog().set_rng(rng)
+		var npc := spawned[0]
+		await _wait(0.5)
+		_npc_place(world, npc, 4.0, 0.8, 1.6)
+		await _bar_alive(players, 2.5)
+		_npc_right_click(player, npc)
+		await _bar_alive(players, 1.0)
+		_bar_mouse()
+		var dialog := hud.get_npc_dialog()
+		print("Probe: Dialog offen %s, Text „%s“, Antworten %s, Zeiger %s" % [dialog.is_visible_in_tree(),
+				dialog.get_text(), dialog.get_button_texts(), npc.get_cursor()])
+		await _shot(_npc_edit_name("08_dialog_ohne_rolle"))
+		hud.close_all_windows()
+	for npc in spawned:
+		npc.queue_free()
+	await _wait(0.2)
+	Data._data = real_data
+	var tables_same := true
+	for path: String in table_hashes:
+		tables_same = tables_same and FileAccess.get_md5(path) == table_hashes[path]
+	print("Probe: echte Gebiets-Szenen unverändert %s, NPC-Tabellen unverändert %s" % [
+			_build_zone_hashes() == hashes, tables_same])
 	mode.changes.clear()
 	_build_remove_dir(BUILD_TOUR_DIR)
 	print("Probe: user://bau_tour aufgeräumt %s" % (not DirAccess.dir_exists_absolute(BUILD_TOUR_DIR)))
