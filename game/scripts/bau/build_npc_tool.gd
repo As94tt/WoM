@@ -29,6 +29,12 @@ extends BuildTool
 ## Verlauf auf (auch Rückgängig/Wiederholen und nach dem Speichern). Ist der
 ## gewählte NPC danach weg (Anlegen rückgängig), wird der erste gewählt.
 ## Rein lokal, kein RPC (den Bau-Modus gibt es nur offline).
+##
+## Seit #179 (W6a-3) zeigt das Panel die Rollen des gewählten NPC
+## (BuildMode.npc_role_rows) und gibt Hinzufügen, Entfernen, Früher/Später
+## und Änderungen an Parameter und Ablehnungstext an BuildMode weiter (je
+## ein Schritt im Verlauf). Eine Ablehnung (z. B. „questgeber“ bleibt) steht
+## im Panel. Das Panel beginnt unter der Werkzeugleiste (set_toolbar).
 
 const PANEL_SCENE := preload("res://scenes/ui/build/build_npc_panel.tscn")
 
@@ -52,7 +58,7 @@ func _ready() -> void:
 		# Auffrischen bei jedem Schritt im Verlauf (#176): neue, geänderte oder
 		# zurückgenommene NPC-Zeilen, Speichern, Prüfung.
 		build_mode.row_applied.connect(func(table: String, _key: String) -> void:
-			if table == BuildMode.NPC_TABLE:
+			if table == BuildMode.NPC_TABLE or table == BuildMode.ROLE_TABLE:
 				refresh())
 		build_mode.changes.changed.connect(refresh)
 		build_mode.saved.connect(func(_report: Dictionary) -> void: refresh())
@@ -118,7 +124,72 @@ func get_panel() -> BuildNpcPanel:
 		_panel.cell_committed.connect(_on_cell_committed)
 		_panel.input_errors_changed.connect(func(count: int) -> void:
 			build_mode.set_input_errors(count, BuildMode.INPUT_NPC))
+		_panel.role_add_requested.connect(add_role)
+		_panel.role_remove_requested.connect(remove_role)
+		_panel.role_move_requested.connect(move_role)
+		_panel.role_cell_committed.connect(_on_role_cell_committed)
+		_panel.set_toolbar(build_mode.get_toolbar())
 	return _panel
+
+
+# --- Rollen (#179) ------------------------------------------------------------------------
+
+## Rolle für den gewählten NPC hinzufügen (Panel „Hinzufügen“); der neue
+## Block wird sichtbar gescrollt. false mit Grund im Panel.
+func add_role(role_id: String) -> bool:
+	var reason := build_mode.npc_role_add_error(_npc, role_id)
+	var ok := build_mode.add_npc_role(_npc, role_id)
+	_after_role_step(ok, reason)
+	if ok and _panel != null:
+		_panel.scroll_to_role(role_id)
+	return ok
+
+
+## Rolle des gewählten NPC entfernen; false mit Grund im Panel (z. B.
+## „questgeber“ bleibt, solange eine Quest den NPC nennt).
+func remove_role(role_id: String) -> bool:
+	var reason := build_mode.npc_role_remove_error(_npc, role_id)
+	var ok := build_mode.remove_npc_role(_npc, role_id)
+	_after_role_step(ok, reason)
+	return ok
+
+
+## Rolle früher (-1) oder später (+1).
+func move_role(role_id: String, delta: int) -> bool:
+	var ok := build_mode.move_npc_role(_npc, role_id, delta)
+	_after_role_step(ok, "")
+	return ok
+
+
+func _after_role_step(ok: bool, reason: String) -> void:
+	if _panel == null:
+		return
+	_panel.show_role_error("" if ok else reason)
+	refresh()
+
+
+## Parameter oder Ablehnungstext übernommen: ein Schritt „npc_rollen: …
+## ändern“.
+func _on_role_cell_committed(role_id: String, column_name: String, text: String) -> void:
+	if _npc == "":
+		return
+	_panel.show_role_error("")
+	build_mode.commit_row(BuildMode.ROLE_TABLE, BuildMode.role_key(_npc, role_id), {column_name: text})
+
+
+## Rollen des gewählten NPC ins Panel.
+func _show_roles() -> void:
+	var rows := build_mode.npc_role_rows(_npc)
+	var options: Dictionary = {}
+	var errors: Dictionary = {}
+	for entry in rows:
+		var role: String = entry["role"]
+		var role_options := build_mode.npc_role_options(role)
+		if not role_options.is_empty():
+			options[role] = role_options
+		errors[role] = build_mode.get_row_check_errors(BuildMode.ROLE_TABLE, entry["key"])
+	_panel.show_roles(_npc, rows, options, errors, build_mode.npc_free_roles(_npc),
+			not Data.npc_seiten(StringName(_npc)).is_empty())
 
 
 ## Erster NPC in der Reihenfolge der Auswahlliste (nach ID sortiert, seit
@@ -273,6 +344,8 @@ func _update_check() -> void:
 	if _panel == null or build_mode == null or not _panel.visible:
 		return
 	_panel.set_check(build_mode.get_row_check_errors(BuildMode.NPC_TABLE, _npc))
+	# Rollen samt Fehlern am Feld (#179).
+	_show_roles()
 
 
 func _cells(npc_id: String) -> Dictionary:

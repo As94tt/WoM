@@ -21,6 +21,11 @@ extends RefCounted
 ## nennt den Grund. restore() spielt eine Sicherung zurück (gemeinsames
 ## Speichern mit der Szene: schlägt die Szene fehl, kommt die alte CSV zurück).
 ##
+## Seit #179 (W6a-3) prüfen check_tables und save_tables mehrere Tabellen
+## gemeinsam (Stufe 3 einmal mit allen neuen Fassungen), damit z. B. ein
+## neuer NPC (npcs.csv) und seine Rollen (npc_rollen.csv) zusammen bestehen.
+## check_table und save_table bleiben für eine einzelne Tabelle.
+##
 ## Tests und die Bildschirmfoto-Tour leiten das Schreiben über path_resolver
 ## auf Kopien unter user:// um; echte Tabellen fassen sie nie an.
 
@@ -74,6 +79,120 @@ func save_table(table: String, changes: Array, added: Array = [], removed: Array
 	return _run(table, changes, added, removed, false)
 
 
+## Trockenlauf für mehrere Tabellen gemeinsam (#179, W6a-3): specs =
+## [{"table", "changes", "added", "removed"}, …]. Je Tabelle Stufen 1 und 2,
+## dann Stufe 3 EINMAL für alle: alle neuen Fassungen als Ersatzdateien in
+## einem DataSet.load_all, danach je Tabelle Soll-Werte und gelöschte
+## Schlüssel. So besteht z. B. eine neue Zeile in npc_rollen.csv, die auf
+## einen neuen, ebenfalls ungespeicherten NPC in npcs.csv verweist.
+## Ergebnis: {"ok", "error": erster Grund („<tabelle>.csv: …“) oder "",
+## "tables": {Tabelle → Ergebnis im Format von save_table}}. Fehler der
+## Ladeprüfung (DataError) gehören zur Tabelle ihrer Datei; Fehler in einer
+## Datei ohne Änderung (z. B. quests.csv) zur ersten geänderten Tabelle, damit
+## Speichern gesperrt bleibt und das Infofeld sie nennt. Warnungen je Datei
+## und geänderter Zeile.
+func check_tables(specs: Array) -> Dictionary:
+	return _check_many(specs)["result"]
+
+
+## Mehrere Tabellen gemeinsam prüfen (check_tables) und danach je Tabelle
+## Stufen 4–6 (Sperre, Sicherung, .tmp und Umbenennen) ohne erneute
+## Einzelprüfung (#179). Ergebnis: Ergebnisse im Format von save_table in der
+## Reihenfolge von specs. Scheitert die gemeinsame Prüfung, wird nichts
+## geschrieben (alle Ergebnisse, mindestens eines mit ok == false).
+## Scheitert ein Schreiben, endet die Liste mit diesem Ergebnis (ok ==
+## false); die schon geschriebenen Tabellen spielt der Aufrufer aus ihren
+## Sicherungen zurück (BuildMode._fail_and_restore).
+func save_tables(specs: Array) -> Array[Dictionary]:
+	var checked := _check_many(specs)
+	var tables: Dictionary = checked["result"]["tables"]
+	var prepared: Dictionary = checked["prepared"]
+	var results: Array[Dictionary] = []
+	for spec: Dictionary in specs:
+		var table := str(spec["table"])
+		var result: Dictionary = tables[table]
+		results.append(result)
+		if not checked["result"]["ok"]:
+			continue
+		var entry: Dictionary = prepared.get(table, {})
+		if entry.is_empty() or entry["new_text"] == entry["old_text"]:
+			continue
+		_write(entry, result)
+		if not result["ok"]:
+			return results
+	return results
+
+
+func _check_many(specs: Array) -> Dictionary:
+	var result := {"ok": true, "error": "", "tables": {}}
+	var prepared: Dictionary = {}
+	var order := PackedStringArray()
+	for spec: Dictionary in specs:
+		var table := str(spec["table"])
+		var entry := _prepare(table, spec.get("changes", []), spec.get("added", []), spec.get("removed", []))
+		var table_result: Dictionary = entry["result"]
+		result["tables"][table] = table_result
+		if table_result["error"] != "":
+			_fail(result, table_result)
+		elif entry.has("new_text"):
+			prepared[table] = entry
+			order.append(table)
+	if not result["ok"]:
+		# Stufe 3 entfällt; die übrigen Tabellen zeigen keinen eigenen Fehler,
+		# gespeichert wird trotzdem nichts (result ok == false).
+		for table in order:
+			prepared[table]["result"]["ok"] = true
+		return {"result": result, "prepared": prepared}
+	if order.is_empty():
+		return {"result": result, "prepared": prepared}
+	# 3. Einmal mit allen Ersatzdateien laden.
+	DirAccess.make_dir_recursive_absolute(check_dir)
+	var overrides: Dictionary = {}
+	for table in order:
+		var copy := check_dir.path_join(table + ".csv")
+		overrides[table] = copy
+		if not _write_text(copy, prepared[table]["new_text"]):
+			for written: String in overrides.values():
+				DirAccess.remove_absolute(written)
+			var table_result: Dictionary = prepared[table]["result"]
+			table_result["error"] = "Prüfung fehlgeschlagen: Ersatzdatei unter %s nicht schreibbar" % check_dir
+			_fail(result, table_result)
+			return {"result": result, "prepared": prepared}
+	var data_set := DataSet.load_all(schema_dir, table_dir, overrides)
+	for copy: String in overrides.values():
+		DirAccess.remove_absolute(copy)
+	# Fehler der Tabelle ihrer Datei zuordnen, sonst der ersten.
+	var by_file: Dictionary = {}
+	var errors: Dictionary = {}
+	for table in order:
+		by_file[(prepared[table]["schema"] as TableSchema).file_name()] = table
+		errors[table] = []
+	for e: DataError in data_set.errors:
+		(errors[by_file.get(e.file.get_file(), order[0])] as Array).append(e)
+	for table in order:
+		var entry: Dictionary = prepared[table]
+		var table_result: Dictionary = entry["result"]
+		_collect_warnings(entry["schema"], entry["patched"], data_set, table_result)
+		var load_error := _error_text(errors[table])
+		if load_error != "":
+			table_result["errors"] = errors[table]
+		else:
+			load_error = _verify_rows(table, entry["schema"], entry["patched"], data_set)
+		if load_error != "":
+			table_result["error"] = "Prüfung fehlgeschlagen: %s" % load_error
+			_fail(result, table_result)
+		else:
+			table_result["ok"] = true
+	return {"result": result, "prepared": prepared}
+
+
+static func _fail(result: Dictionary, table_result: Dictionary) -> void:
+	table_result["ok"] = false
+	result["ok"] = false
+	if result["error"] == "":
+		result["error"] = "%s.csv: %s" % [table_result["table"], table_result["error"]]
+
+
 ## Sicherung zurückspielen (über .tmp und Umbenennen). "" oder Grund.
 func restore(file: String, backup: String) -> String:
 	if backup == "" or not FileAccess.file_exists(backup):
@@ -104,31 +223,52 @@ static func is_locked(path: String) -> bool:
 # --- Stufen -------------------------------------------------------------------
 
 func _run(table: String, changes: Array, added: Array, removed: Array, dry_run: bool) -> Dictionary:
+	var entry := _prepare(table, changes, added, removed)
+	var result: Dictionary = entry["result"]
+	if result["error"] != "" or not entry.has("new_text"):
+		return result
+	# 3. Mit allen Tabellen laden und prüfen.
+	var load_error := _verify_load(table, entry["schema"], entry["new_text"], entry["patched"], result)
+	if load_error != "":
+		result["error"] = "Prüfung fehlgeschlagen: %s" % load_error
+		return result
+	if dry_run or entry["new_text"] == entry["old_text"]:
+		result["ok"] = true
+		return result
+	_write(entry, result)
+	return result
+
+
+## Stufen 1 und 2 für eine Tabelle: {"result": Ergebnis wie save_table (ok
+## erst nach Stufe 3), bei Erfolg dazu "schema", "file", "old_text",
+## "new_text", "patched"}. Ohne Änderungen: result ok, kein "new_text".
+func _prepare(table: String, changes: Array, added: Array, removed: Array) -> Dictionary:
 	var file := target_file(table)
 	var result := {"ok": false, "table": table, "file": file, "count": changes.size() + added.size() + removed.size(),
 			"cells": 0, "error": "", "stale": false, "locked": false, "backup": "", "errors": [],
 			"warnings": PackedStringArray(), "key_lines": {}}
+	var entry := {"result": result}
 	if result["count"] == 0:
 		result["ok"] = true
-		return result
+		return entry
 	var schema := load_schema(table)
 	if schema == null:
 		result["error"] = "Schema %s fehlt" % table
-		return result
+		return entry
 	if not FileAccess.file_exists(file):
 		result["error"] = "Datei nicht gefunden"
-		return result
+		return entry
 	var decoded := TableTextPatcher.decode(FileAccess.get_file_as_bytes(file))
 	var old_text: String = decoded["text"]
 	if not decoded["ok"]:
 		result["error"] = "Datei ist kein reiner UTF-8-Text (in Excel als „CSV UTF-8“ speichern)"
-		return result
+		return entry
 	# 1. Patchen.
 	var patched := TableTextPatcher.patch(old_text, schema, changes, added, removed)
 	if not patched["ok"]:
 		result["error"] = patched["error"]
 		result["stale"] = patched["stale"]
-		return result
+		return entry
 	var new_text: String = patched["text"]
 	result["cells"] = patched["count"]
 	result["key_lines"] = patched["key_lines"]
@@ -137,34 +277,38 @@ func _run(table: String, changes: Array, added: Array, removed: Array, dry_run: 
 			patched["added_records"], patched["removed_records"])
 	if record_error != "":
 		result["error"] = "Prüfung fehlgeschlagen: %s" % record_error
-		return result
-	# 3. Mit allen Tabellen laden und prüfen.
-	var load_error := _verify_load(table, schema, new_text, patched, result)
-	if load_error != "":
-		result["error"] = "Prüfung fehlgeschlagen: %s" % load_error
-		return result
-	if dry_run or new_text == old_text:
-		result["ok"] = true
-		return result
+		return entry
+	entry["schema"] = schema
+	entry["file"] = file
+	entry["old_text"] = old_text
+	entry["new_text"] = new_text
+	entry["patched"] = patched
+	return entry
+
+
+## Stufen 4–6 (Sperre, Sicherung, .tmp und Umbenennen) für ein Ergebnis von
+## _prepare; setzt result["ok"] bzw. "error", "locked", "backup".
+func _write(entry: Dictionary, result: Dictionary) -> void:
+	var file: String = entry["file"]
+	result["ok"] = false
 	# 4. Gesperrt?
 	if lock_check.call(file):
 		result["error"] = LOCKED_REASON
 		result["locked"] = true
-		return result
+		return
 	# 5. Sicherung.
-	var backup := _backup(file, old_text)
+	var backup := _backup(file, entry["old_text"])
 	if backup == "":
 		result["error"] = "Sicherung unter %s nicht möglich" % backup_dir
-		return result
+		return
 	result["backup"] = backup
 	# 6. Temp-Datei und Umbenennen.
-	var write_error := write_and_replace(file, new_text)
+	var write_error := write_and_replace(file, entry["new_text"])
 	if write_error != "":
 		result["error"] = write_error
 		result["locked"] = write_error == LOCKED_REASON
-		return result
+		return
 	result["ok"] = true
-	return result
 
 
 ## Neue Fassung als Ersatzdatei laden; Fehler als Text (die ersten drei),
@@ -177,20 +321,39 @@ func _verify_load(table: String, schema: TableSchema, new_text: String, patched:
 		return "Ersatzdatei unter %s nicht schreibbar" % check_dir
 	var data_set := DataSet.load_all(schema_dir, table_dir, {table: copy})
 	DirAccess.remove_absolute(copy)
+	_collect_warnings(schema, patched, data_set, result)
+	if not data_set.is_valid():
+		result["errors"] = data_set.errors
+		return _error_text(data_set.errors)
+	return _verify_rows(table, schema, patched, data_set)
+
+
+## Warnungen der geänderten Zeilen einer Tabelle nach result["warnings"].
+static func _collect_warnings(schema: TableSchema, patched: Dictionary, data_set: DataSet,
+		result: Dictionary) -> void:
 	var lines: Dictionary = {}
 	for key: String in patched["key_lines"]:
 		lines[int(patched["key_lines"][key])] = true
 	for warning: DataError in data_set.warnings:
 		if warning.file == schema.file_name() and lines.has(warning.line):
 			result["warnings"].append(warning.to_text())
-	if not data_set.is_valid():
-		result["errors"] = data_set.errors
-		var texts := PackedStringArray()
-		for e: DataError in data_set.errors.slice(0, 3):
-			texts.append(e.to_text())
-		if data_set.errors.size() > 3:
-			texts.append("… (%d Fehler)" % data_set.errors.size())
-		return " · ".join(texts)
+
+
+## Fehler als ein Text (die ersten drei), "" ohne Fehler.
+static func _error_text(errors: Array) -> String:
+	if errors.is_empty():
+		return ""
+	var texts := PackedStringArray()
+	for e: DataError in errors.slice(0, 3):
+		texts.append(e.to_text())
+	if errors.size() > 3:
+		texts.append("… (%d Fehler)" % errors.size())
+	return " · ".join(texts)
+
+
+## Gelöschte Zeilen fehlen in der neuen Fassung, geänderte und neue haben die
+## Soll-Werte. "" oder Grund.
+static func _verify_rows(table: String, schema: TableSchema, patched: Dictionary, data_set: DataSet) -> String:
 	# Gelöschte Zeilen (#139) fehlen in der neuen Fassung.
 	for key: String in patched.get("removed_keys", PackedStringArray()):
 		if data_set.get_row(table, key) != null:
