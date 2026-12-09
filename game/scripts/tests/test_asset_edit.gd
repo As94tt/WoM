@@ -6,6 +6,8 @@ extends TestSuite
 ## Sperrgründe (Handszene, Handeintrag, Handänderung, ungespeichert, nichts
 ## geändert), Wirkung auf gesetzte Exemplare nach dem Neuladen und der
 ## Bereich im Panel.
+## Seit #168 auch die Kollision „Genau“ (konvexe Hülle): Standardform,
+## Punkte bleiben bei Name/Boden, Wechsel zu und von Kiste/keine, Exemplare.
 ##
 ## Die Testwrapper entstehen aus training_dummy.glb (nur gelesen) unter
 ## user://test_asset_edit/ und werden danach entfernt. assets/welt/, die
@@ -483,6 +485,159 @@ func test_panel_name_aus_eintrag() -> void:
 	check(not panel.get_edit_ground_check().disabled, "Boden frei")
 	panel.set_edit_collision(AssetWrapper.COLLISION_NONE)
 	check(not panel.get_edit_apply_button().disabled, "Kollision änderbar")
+	mode.stop()
+	mode.changes.clear()
+	mode.free()
+
+
+## Text der eingebetteten Hülle („points = PackedVector3Array(…)“) oder "".
+func _points_line(path: String) -> String:
+	for line in FileAccess.get_file_as_string(path).split("\n"):
+		if line.begins_with("points = PackedVector3Array("):
+			return line
+	return ""
+
+
+## #168 AK 7: Hülle gilt als Standardform; Name und Boden ändern die Punkte
+## nicht; Wechsel Hülle ↔ Kiste ↔ keine mit Sicherung und Probeladen.
+func test_huelle_bearbeiten() -> void:
+	var root := _root("huelle", AssetWrapper.COLLISION_HULL)
+	var path := _puppet(root)
+	var catalog := _catalog(root)
+	var saver := _saver("huelle")
+	var hull := AssetWrapper.COLLISION_HULL
+	var info := AssetWrapper.read_wrapper(path)
+	check_equal(info.get("collision"), hull, "Hülle gelesen")
+	var count := (info["points"] as PackedVector3Array).size()
+	check(count >= 4 and count <= AssetWrapper.MAX_HULL_POINTS, "Punkte aus der Datei (%d)" % count)
+	check_equal(AssetWrapper.standard_form_error(path), "", "Hülle = Standardform")
+	check_equal(AssetWrapper.edit_error(path, _form("Übungspuppe", hull, true), root, catalog, false),
+			AssetWrapper.NOTHING_CHANGED, "nichts geändert")
+	var line := _points_line(path)
+	check(line != "", "Punkte in der Datei")
+	# Name und Boden: Punkte unverändert zurückgeschrieben.
+	var renamed := AssetWrapper.edit(path, _form("Strohpuppe", hull, false), root, catalog, false, saver)
+	check(renamed["ok"], "umbenannt: %s" % renamed["error"])
+	check_equal(_points_line(path), line, "Punkte nach Name/Boden unverändert")
+	check_equal(AssetWrapper.read_wrapper(path)["name"], "Strohpuppe", "Name geschrieben")
+	# Eine von Hand verschobene Form bleibt beim Neuschreiben an ihrem Ort.
+	var moved := root.path_join("puppen/puppe_versetzt.tscn")
+	_write(moved, FileAccess.get_file_as_string(path).replace(
+			"[node name=\"Form\" type=\"CollisionShape3D\" parent=\"Kollision\"]\n",
+			"[node name=\"Form\" type=\"CollisionShape3D\" parent=\"Kollision\"]\nposition = Vector3(0, 1, 0)\n"))
+	check_equal(AssetWrapper.standard_form_error(moved), "", "Hülle mit position: Standardform")
+	var lifted: PackedVector3Array = AssetWrapper.read_wrapper(moved)["points"]
+	check_near(lifted[0].y - (AssetWrapper.read_wrapper(path)["points"] as PackedVector3Array)[0].y, 1.0, 0.002,
+			"position in die Punkte eingerechnet")
+	# Hülle → Kiste.
+	var to_box := AssetWrapper.edit(path, _form("Strohpuppe", AssetWrapper.COLLISION_BOX, false), root, catalog, false,
+			saver)
+	check(to_box["ok"], "Hülle → Kiste: %s" % to_box["error"])
+	check(not FileAccess.get_file_as_string(path).contains("ConvexPolygonShape3D"), "Hülle entfernt")
+	check_equal(AssetWrapper.read_wrapper(path)["collision"], AssetWrapper.COLLISION_BOX, "Kiste")
+	# Kiste → Hülle: neu aus dem Modell, gleiche Punkte wie beim Anlegen.
+	var to_hull := AssetWrapper.edit(path, _form("Strohpuppe", hull, false), root, catalog, false, saver)
+	check(to_hull["ok"], "Kiste → Hülle: %s" % to_hull["error"])
+	check_equal(_points_line(path), line, "Hülle neu berechnet = wie beim Anlegen")
+	var node := (ResourceLoader.load(path, "PackedScene") as PackedScene).instantiate()
+	var shape := node.get_node_or_null(^"Kollision/Form") as CollisionShape3D
+	check(shape != null and shape.shape is ConvexPolygonShape3D, "geladene Szene mit Hülle (Zwischenspeicher ersetzt)")
+	node.free()
+	# Hülle → keine → Hülle.
+	var to_none := AssetWrapper.edit(path, _form("Strohpuppe", AssetWrapper.COLLISION_NONE, false), root, catalog,
+			false, saver)
+	check(to_none["ok"], "Hülle → keine: %s" % to_none["error"])
+	check(not FileAccess.get_file_as_string(path).contains("StaticBody3D"), "Körper und Form entfallen")
+	var back := AssetWrapper.edit(path, _form("Strohpuppe", hull, false), root, catalog, false, saver)
+	check(back["ok"], "keine → Hülle: %s" % back["error"])
+	check_equal(_points_line(path), line, "keine → Hülle: gleiche Punkte")
+	check_equal(saver.list_backups("uebungspuppe").size(), 5, "vor jedem Schreiben eine Sicherung")
+	check(not FileAccess.file_exists(path + ".tmp"), "keine .tmp übrig")
+	# Andere Form bleibt gesperrt.
+	var sphere := root.path_join("puppen/puppe_kugel.tscn")
+	_write(sphere, FileAccess.get_file_as_string(path).replace(
+			"[sub_resource type=\"ConvexPolygonShape3D\" id=\"ConvexPolygonShape3D_huelle\"]",
+			"[sub_resource type=\"SphereShape3D\" id=\"ConvexPolygonShape3D_huelle\"]"))
+	check(AssetWrapper.edit_error(sphere, _form("Strohpuppe", hull, false), root, catalog, false).contains("Form: shape"),
+			"SphereShape3D gesperrt")
+
+
+## #168 AK 7: fehlgeschlagene Probe beim Wechsel zu „Genau“ stellt die alte
+## Fassung wieder her.
+func test_huelle_probe_fehlgeschlagen() -> void:
+	var root := _root("huelle_probe")
+	var path := _puppet(root)
+	var old_text := FileAccess.get_file_as_string(path)
+	var result := AssetWrapper.edit(path, _form("Übungspuppe", AssetWrapper.COLLISION_HULL, true), root,
+			_catalog(root), false, _saver("huelle_probe"), func(_p: String) -> bool: return false)
+	check(not result["ok"] and FileAccess.get_file_as_string(path) == old_text, "alte Fassung wieder da")
+
+
+## #168 AK 10: gesetzte Exemplare haben nach dem Neuladen die Hülle.
+func test_exemplare_mit_huelle() -> void:
+	var root := _root("exemplare_huelle", AssetWrapper.COLLISION_NONE)
+	var path := _puppet(root)
+	var zone := DIR.path_join("exemplare_huelle/gebiet.tscn")
+	_write(zone, "\n".join([
+		"[gd_scene format=3]",
+		"",
+		"[ext_resource type=\"PackedScene\" path=\"%s\" id=\"1_puppe\"]" % path,
+		"",
+		"[node name=\"Gebiet\" type=\"Node3D\"]",
+		"",
+		"[node name=\"Uebungspuppe\" parent=\".\" instance=ExtResource(\"1_puppe\")]",
+		"",
+		"[node name=\"Uebungspuppe2\" parent=\".\" instance=ExtResource(\"1_puppe\")]",
+		"transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 0)",
+		""]))
+	var before := (ResourceLoader.load(zone, "PackedScene", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene).instantiate()
+	check(not AssetCatalog.has_world_collision(before), "vorher ohne Kollision")
+	before.free()
+	var result := AssetWrapper.edit(path, _form("Übungspuppe", AssetWrapper.COLLISION_HULL, true), root,
+			_catalog(root), false, _saver("exemplare_huelle"))
+	check(result["ok"], "bearbeitet: %s" % result["error"])
+	var after := (ResourceLoader.load(zone, "PackedScene", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene).instantiate()
+	for node_name in ["Uebungspuppe", "Uebungspuppe2"]:
+		var node := after.get_node(NodePath(node_name))
+		var shape := node.get_node_or_null(^"Kollision/Form") as CollisionShape3D
+		check(shape != null and shape.shape is ConvexPolygonShape3D and AssetCatalog.has_world_collision(node),
+				"%s mit Hülle" % node_name)
+	after.free()
+
+
+## #168 im Panel: „Genau“ wählbar, Hinweis mit Punktzahl, Tippen rechnet
+## nicht neu, Punkte bleiben bei einer Namensänderung.
+func test_panel_genau() -> void:
+	var root := _root("panel_genau")
+	var path := _puppet(root)
+	var mode := _mode("panel_genau", root)
+	mode.select_tool(&"assets")
+	var tool := mode.get_active_tool() as BuildAssetTool
+	var panel := tool.get_panel()
+	panel.set_view(BuildAssetPanel.VIEW_LIST)
+	panel.choose_asset(path)
+	var buttons := panel.get_edit_collision_buttons()
+	check_equal((buttons as Array).map(func(b: Button) -> String: return b.text), ["Kiste", "Genau", "keine"],
+			"drei Kollisionsarten")
+	check_equal(panel.get_edit_hull_text(), "", "Kiste: kein Hinweis")
+	panel.set_edit_collision(AssetWrapper.COLLISION_HULL)
+	check(panel.get_edit_hull_text().begins_with("Hülle: "), "Hinweis: %s" % panel.get_edit_hull_text())
+	check_equal(panel.hull_computations, 1, "einmal berechnet")
+	for text in ["S", "St", "Stroh", "Strohpuppe"]:
+		panel.set_edit_name(text)
+	check_equal(panel.hull_computations, 1, "Tippen rechnet nicht neu")
+	check(not panel.get_edit_apply_button().disabled, "Übernehmen frei: %s" % panel.get_edit_error_text())
+	panel.get_edit_apply_button().pressed.emit()
+	check_equal(AssetWrapper.read_wrapper(path)["collision"], AssetWrapper.COLLISION_HULL, "Hülle geschrieben")
+	var shown := panel.get_edit_hull_text()
+	var line := _points_line(path)
+	check(shown.begins_with("Hülle: "), "nach Übernehmen: Punkte aus der Datei (%s)" % shown)
+	check_equal(panel.get_edit_form()["collision"], AssetWrapper.COLLISION_HULL, "Feld vorbelegt mit Genau")
+	check(panel.get_edit_apply_button().disabled, "danach nichts geändert")
+	panel.set_edit_name("Puppe Genau")
+	panel.get_edit_apply_button().pressed.emit()
+	check_equal(_points_line(path), line, "nur Name geändert: Punkte gleich")
+	check_equal(panel.get_edit_hull_text(), shown, "Punktzahl gleich")
 	mode.stop()
 	mode.changes.clear()
 	mode.free()

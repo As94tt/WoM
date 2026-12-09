@@ -3,7 +3,8 @@ extends TestSuite
 ## noch nicht eingebundenen .glb, Hinweis „noch nicht importiert“,
 ## Wrapper-Szene mit Kiste bzw. ohne Kollision, Boden-Andocken, doppelte ID
 ## und bereits eingebundenes Modell blockieren, Katalog findet das neue
-## Asset.
+## Asset. Seit #168 die Kollision „Genau“ (konvexe Hülle aus allen
+## sichtbaren Meshes, höchstens 64 Punkte, Mindestdicke, Hinweis im Panel).
 ##
 ## Geschrieben wird nur unter user://test_asset_manager/ (umgeleiteter
 ## Zielordner statt assets/welt/). Als importiertes Modell dient die
@@ -246,6 +247,175 @@ metadata/kategoriename = \"Puppen\"
 	check(lifted.contains("instance=ExtResource(\"1_modell\")]
 position = Vector3(0, 0.5, 0)
 "), "Modell angehoben")
+	# #168: Hülle eingebettet, Form ohne position.
+	var hull := AssetWrapper.scene_text("res://m.glb", "", "Puppe", AssetWrapper.COLLISION_HULL, AABB(), false, 0.0, "",
+			"", PackedVector3Array([Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 1.5, 0), Vector3(0, 0, -0.25)]))
+	check(hull.contains("\n".join([
+		"[sub_resource type=\"ConvexPolygonShape3D\" id=\"ConvexPolygonShape3D_huelle\"]",
+		"points = PackedVector3Array(0, 0, 0, 1, 0, 0, 0, 1.5, 0, 0, 0, -0.25)",
+		""])), "Hülle als sub_resource mit Punkten auf Millimeter: %s" % hull)
+	check(hull.contains("\n".join([
+		"[node name=\"Kollision\" type=\"StaticBody3D\" parent=\".\"]",
+		"collision_layer = 1",
+		"collision_mask = 0",
+		"",
+		"[node name=\"Form\" type=\"CollisionShape3D\" parent=\"Kollision\"]",
+		"shape = SubResource(\"ConvexPolygonShape3D_huelle\")",
+		""])), "Körper und Form wie bei der Kiste, ohne position")
+
+
+## Ebenen der Dreiecke einer konvexen Form (nach außen gerichtet).
+static func _hull_planes(shape: ConvexPolygonShape3D) -> Array[Plane]:
+	var planes: Array[Plane] = []
+	var center := Vector3.ZERO
+	for p in shape.points:
+		center += p
+	center /= maxf(shape.points.size(), 1)
+	var faces := shape.get_debug_mesh().get_faces()
+	for i in range(0, faces.size(), 3):
+		var plane := Plane(faces[i], faces[i + 1], faces[i + 2])
+		if plane.normal == Vector3.ZERO:
+			continue
+		if plane.is_point_over(center):
+			plane = -plane
+		planes.append(plane)
+	return planes
+
+
+static func _inside(planes: Array[Plane], point: Vector3, tolerance: float) -> bool:
+	for plane in planes:
+		if plane.distance_to(point) > tolerance:
+			return false
+	return true
+
+
+## #168 AK 1, 2, 11: „Genau“ schreibt eine eingebettete konvexe Hülle in
+## Wrapper-Koordinaten, die der Modellform folgt (enger als die Kiste).
+func test_anlegen_genau() -> void:
+	var root := _root("genau")
+	var result := AssetWrapper.create(_form("Übungspuppe", "puppen", AssetWrapper.COLLISION_HULL, true, "Puppen"), root)
+	check(result["ok"], "angelegt: %s" % result["error"])
+	var path := String(result["path"])
+	var text := FileAccess.get_file_as_string(path)
+	check(text.contains("[sub_resource type=\"ConvexPolygonShape3D\" id=\"ConvexPolygonShape3D_huelle\"]"),
+			"Hülle als eingebettete sub_resource")
+	check(not text.contains("BoxShape3D"), "keine Kiste")
+	check(text.count("position = ") == 1,
+			"Form ohne position (nur das Modell ist angehoben)")
+	var scene := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	check(scene != null and scene.can_instantiate(), "Szene lädt")
+	var node := scene.instantiate() as Node3D
+	var body := node.get_node_or_null(^"Kollision") as StaticBody3D
+	check(body != null and body.collision_layer == 1 and body.collision_mask == 0, "StaticBody3D Ebene 1, Maske 0")
+	var shape_node := node.get_node_or_null(^"Kollision/Form") as CollisionShape3D
+	var hull := shape_node.shape as ConvexPolygonShape3D if shape_node != null else null
+	check(hull != null, "CollisionShape3D mit ConvexPolygonShape3D")
+	check(AssetCatalog.has_world_collision(node), "Katalog erkennt die Hülle als Weltkollision")
+	check(AssetCatalog.scene_has_world_collision(path), "scene_has_world_collision erkennt die Hülle")
+	if hull != null:
+		check(shape_node.position == Vector3.ZERO, "Form ohne Versatz")
+		check(hull.points.size() >= 4 and hull.points.size() <= AssetWrapper.MAX_HULL_POINTS,
+				"höchstens %d Punkte (%d)" % [AssetWrapper.MAX_HULL_POINTS, hull.points.size()])
+		var bounds := AABB(hull.points[0], Vector3.ZERO)
+		for p in hull.points:
+			bounds = bounds.expand(p)
+		check_near(bounds.position.y, 0.0, 0.002, "Unterkante der Hülle bei y = 0")
+		var model_box := AssetWrapper.local_mesh_aabb(node)
+		check_near(bounds.size.y, model_box.size.y, 0.01, "Höhe der Hülle = Höhe des Modells")
+		# Umschließt das Modell (Vertices in Wrapper-Koordinaten), bei
+		# Vereinfachung näherungsweise.
+		var planes := _hull_planes(hull)
+		var cloud := AssetWrapper.local_mesh_points(node)
+		var outside := 0
+		for p in cloud:
+			if not _inside(planes, p, 0.05):
+				outside += 1
+		check(outside <= cloud.size() / 100, "Hülle umschließt das Modell (%d von %d außerhalb)" % [outside, cloud.size()])
+		# Folgt der Form: Ecken der Kiste liegen außerhalb der Hülle.
+		var corners_outside := 0
+		for i in 8:
+			if not _inside(planes, model_box.get_endpoint(i), 0.0):
+				corners_outside += 1
+		check(corners_outside > 0, "enger als die Kiste (%d Ecken außerhalb)" % corners_outside)
+	node.free()
+	var info := AssetWrapper.read_wrapper(path)
+	check_equal(info.get("collision"), AssetWrapper.COLLISION_HULL, "read_wrapper: Hülle")
+	check_equal((info.get("points") as PackedVector3Array).size(), hull.points.size() if hull != null else -1,
+			"read_wrapper: Punkte aus der Datei")
+	check_equal(AssetWrapper.standard_form_error(path), "", "Hülle gilt als Standardform")
+	# Gleiche Eingabe = gleicher Dateitext.
+	var again := AssetWrapper.scene_text(DUMMY, AssetWrapper.import_uid(DUMMY), "Uebungspuppe", AssetWrapper.COLLISION_HULL,
+			AABB(), true, float(info["model_offset"]), "Übungspuppe", "Puppen",
+			AssetWrapper.hull_points(DUMMY, float(info["model_offset"])))
+	check_equal(again, text, "stabiler Dateitext")
+
+
+## #168 AK 3, 4, 6: mehrere Meshes ergeben eine gemeinsame Hülle,
+## unsichtbare zählen nicht; viele Punkte werden vereinfacht; flache Modelle
+## bekommen die Mindestdicke; ohne Meshes keine Hülle.
+func test_huelle_aus_punkten() -> void:
+	var root := Node3D.new()
+	var left := MeshInstance3D.new()
+	left.mesh = BoxMesh.new()
+	left.position = Vector3(-2, 0.5, 0)
+	root.add_child(left)
+	var right := MeshInstance3D.new()
+	right.mesh = BoxMesh.new()
+	right.position = Vector3(2, 0.5, 0)
+	root.add_child(right)
+	var hidden := MeshInstance3D.new()
+	hidden.mesh = BoxMesh.new()
+	hidden.position = Vector3(0, 10, 0)
+	hidden.visible = false
+	root.add_child(hidden)
+	var two := AssetWrapper.hull_from_points(AssetWrapper.local_mesh_points(root), 0.0)
+	var points: PackedVector3Array = two["points"]
+	check_equal(points.size(), 8, "zwei Würfel: eine gemeinsame Hülle mit 8 Ecken")
+	var bounds := AABB(points[0], Vector3.ZERO)
+	for p in points:
+		bounds = bounds.expand(p)
+	check(bounds.is_equal_approx(AABB(Vector3(-2.5, 0, -0.5), Vector3(5, 1, 1))), "über beide Meshes: %s" % bounds)
+	check(not two["simplified"], "nicht vereinfacht")
+	root.free()
+	# Viele Hüllpunkte (feine Kugel) → vereinfacht.
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 64
+	sphere.rings = 32
+	var sphere_points: PackedVector3Array = sphere.get_mesh_arrays()[Mesh.ARRAY_VERTEX]
+	var ball := AssetWrapper.hull_from_points(sphere_points, 0.5)
+	var round_points: PackedVector3Array = ball["points"]
+	check(ball["simplified"], "Kugel: vereinfacht")
+	check(round_points.size() >= 4 and round_points.size() <= AssetWrapper.MAX_HULL_POINTS,
+			"Kugel: höchstens %d Punkte (%d)" % [AssetWrapper.MAX_HULL_POINTS, round_points.size()])
+	var round_box := AABB(round_points[0], Vector3.ZERO)
+	for p in round_points:
+		round_box = round_box.expand(p)
+	check(round_box.size.distance_to(Vector3.ONE) < 0.25, "Kugel: Näherung der Größe (%s)" % round_box.size)
+	check_near(round_box.position.y, 0.0, 0.15, "Kugel: um den Versatz angehoben")
+	check_equal(BuildAssetPanel.hull_text(ball), "Hülle: %d Punkte (vereinfacht)" % round_points.size(),
+			"Anzeige nennt „vereinfacht“")
+	check_equal(BuildAssetPanel.hull_text(two), "Hülle: 8 Punkte", "Anzeige ohne Vereinfachung")
+	# Flaches Modell (Platte).
+	var plate := PlaneMesh.new()
+	var flat := AssetWrapper.hull_from_points(plate.get_mesh_arrays()[Mesh.ARRAY_VERTEX], 0.0)
+	var flat_points: PackedVector3Array = flat["points"]
+	var flat_box := AABB(flat_points[0], Vector3.ZERO)
+	for p in flat_points:
+		flat_box = flat_box.expand(p)
+	check_near(flat_box.size.y, AssetWrapper.MIN_BOX_SIZE, 0.0001, "Platte: Mindestdicke")
+	check_equal(flat_points.size(), 8, "Platte: gültige Hülle mit 8 Ecken")
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = flat_points
+	check(shape.get_debug_mesh().get_faces().size() > 0, "Platte: Hülle hat Flächen")
+	# Ohne Meshes.
+	var empty := Node3D.new()
+	check(AssetWrapper.local_mesh_points(empty).is_empty(), "ohne Meshes keine Punkte")
+	empty.free()
+	check((AssetWrapper.hull_from_points(PackedVector3Array(), 0.0)["points"] as PackedVector3Array).is_empty(),
+			"ohne Punkte keine Hülle")
+	check_equal(AssetWrapper.hull_points("res://gibt_es_nicht.glb", 0.0).size(), 0, "fehlendes Modell: leer")
+	check_equal(BuildAssetPanel.hull_text({}), "", "ohne Punkte keine Anzeige")
+	check(AssetWrapper.NO_MESH.contains("genaue Form"), "Sperrtext nennt die genaue Form")
 
 
 ## Bau-Modus mit umgeleitetem Katalog (Zielordner unter DIR) und den
@@ -331,5 +501,42 @@ func test_werkzeug_assets() -> void:
 	mode.select_tool(&"assets")
 	check(panel.get_listed_models().is_empty(), "eingebundenes Modell nicht mehr in der Liste")
 	check_equal(panel.get_chosen(), "", "keine Wahl mehr")
+	mode.stop()
+	mode.free()
+
+
+## #168: „Genau“ im Formular „Neues Asset“: Hinweis „Hülle: n Punkte“, die
+## Hülle wird einmal berechnet (nicht bei jedem Tastendruck), „Anlegen“
+## schreibt sie.
+func test_panel_genau() -> void:
+	var root := _root("panel_genau")
+	var mode := _mode(root, DUMMY_DIR)
+	mode.select_tool(&"assets")
+	var tool := mode.get_active_tool() as BuildAssetTool
+	var panel := tool.get_panel()
+	panel.choose(DUMMY)
+	var buttons := panel.get_collision_buttons()
+	check_equal(buttons.size(), 3, "drei Kollisionsarten")
+	check_equal((buttons as Array).map(func(b: Button) -> String: return b.text), ["Kiste", "Genau", "keine"],
+			"Kiste, Genau, keine")
+	for button in buttons:
+		check(button.theme_type_variation == &"ChoiceButton", "ChoiceButton")
+	check_equal(panel.get_hull_text(), "", "Kiste: kein Hinweis zur Hülle")
+	check_equal(panel.hull_computations, 0, "Kiste: keine Hülle berechnet")
+	panel.set_collision(AssetWrapper.COLLISION_HULL)
+	check_equal(panel.get_form()["collision"], AssetWrapper.COLLISION_HULL, "Formular: Genau")
+	var expected := AssetWrapper.hull(DUMMY, AssetWrapper.ground_offset(AssetWrapper.measure(DUMMY)))
+	check_equal(panel.get_hull_text(), BuildAssetPanel.hull_text(expected), "Hinweis „Hülle: n Punkte“")
+	check(panel.get_hull_text().begins_with("Hülle: "), "Hinweis sichtbar: %s" % panel.get_hull_text())
+	check_equal(panel.hull_computations, 1, "einmal berechnet")
+	for text in ["Ü", "Üb", "Übu", "Übungspuppe"]:
+		panel.set_model_name(text)
+	check_equal(panel.hull_computations, 1, "Tippen im Namensfeld rechnet nicht neu")
+	panel.set_category("Puppen")
+	check(not panel.get_create_button().disabled, "Anlegen frei: %s" % panel.get_error_text())
+	panel.get_create_button().pressed.emit()
+	var path := root.path_join("puppen/uebungspuppe.tscn")
+	check_equal(AssetWrapper.read_wrapper(path).get("collision"), AssetWrapper.COLLISION_HULL, "mit Hülle angelegt")
+	check(mode.get_catalog().find(path).get("collision", false), "Katalog: mit Kollision")
 	mode.stop()
 	mode.free()

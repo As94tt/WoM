@@ -14,7 +14,8 @@ extends PanelContainer
 ## „Noch nicht importiert – …“; nicht importierte sind deaktiviert), darunter
 ## das Formular: Name (LineEdit), Kategorie (OptionButton mit den vorhandenen
 ## Ordnern und „Neue Kategorie …“, dann ein LineEdit für den Namen),
-## Kollision („Kiste“ / „keine“ als ChoiceButtons), Schalter „Auf den Boden
+## Kollision („Kiste“ / „Genau“ / „keine“ als ChoiceButtons, seit #168
+## „Genau“ mit der Hinweiszeile „Hülle: n Punkte“), Schalter „Auf den Boden
 ## setzen“, die Zieldatei, der Grund, warum „Anlegen“ gesperrt ist
 ## (ErrorText), und der Button „Anlegen“.
 ##
@@ -34,8 +35,8 @@ extends PanelContainer
 ## der Button „Austauschen“ (nur bei fehlerfreier Vorschau, ohne Rückfrage).
 ##
 ## Seit #167 (W7b-2) steht zwischen „Wo benutzt?“ und „Löschen“ der Bereich
-## „Bearbeiten“: Name (LineEdit), Kollision („Kiste“ / „keine“ als
-## ChoiceButtons), Schalter „Auf den Boden setzen“, Sperrgrund (ErrorText)
+## „Bearbeiten“: Name (LineEdit), Kollision („Kiste“ / „Genau“ / „keine“
+## als ChoiceButtons, „Genau“ mit „Hülle: n Punkte“), Schalter „Auf den Boden setzen“, Sperrgrund (ErrorText)
 ## und „Übernehmen“. Vorbelegt mit dem Stand der Datei (AssetWrapper.
 ## read_wrapper); bei Handszenen und von Hand angepassten Wrappern sind alle
 ## Felder gesperrt, bei einem Namen aus asset_katalog.tres nur das
@@ -78,6 +79,9 @@ const COUNT_TEXT := "%d Assets (Wrapper und Handszenen)"
 ## Austauschen (#170).
 const REPLACE_CHOOSE := "Ziel wählen …"
 const REPLACE_HINT := "Position, Drehung und Größe bleiben, die Namen kommen vom neuen Asset · Höhe danach prüfen (der Fußpunkt kann abweichen) · ein Schritt im Verlauf, dann speichern"
+## Genau (#168): Hinweiszeile unter der Kollisionswahl.
+const HULL_TEXT := "Hülle: %d Punkte"
+const HULL_SIMPLIFIED_TEXT := "Hülle: %d Punkte (vereinfacht)"
 const LIST_HINT := "Gezählt wird der gespeicherte Stand aller Gebiets-Szenen · Löschen nur für ungenutzte Wrapper, die .glb bleibt"
 
 ## Index „Wo benutzt?“ (→ AssetUsage), vom Werkzeug gesetzt.
@@ -122,6 +126,13 @@ var _replace_plan: Dictionary = {}
 ## Bearbeiten (#167): Asset, mit dem die Felder vorbelegt sind.
 var _edit_source := ""
 var _edit_group := ButtonGroup.new()
+## Werte der Datei des Bereichs „Bearbeiten“ (AssetWrapper.read_wrapper).
+var _edit_info: Dictionary = {}
+## Genau (#168): berechnete Hüllen je .glb und Versatz („pfad|versatz“ →
+## AssetWrapper.hull), damit eine Eingabe im Namensfeld nichts neu rechnet.
+var _hull_cache: Dictionary = {}
+## Anzahl der Hüllberechnungen (für Tests).
+var hull_computations := 0
 
 
 func _ready() -> void:
@@ -129,12 +140,14 @@ func _ready() -> void:
 	_model_group.allow_unpress = true
 	_asset_group.allow_unpress = true
 	%BoxButton.button_group = _collision_group
+	%HullButton.button_group = _collision_group
 	%NoneButton.button_group = _collision_group
 	%NewViewButton.button_group = _view_group
 	%ListViewButton.button_group = _view_group
 	%NewViewButton.pressed.connect(func() -> void: set_view(VIEW_NEW))
 	%ListViewButton.pressed.connect(func() -> void: set_view(VIEW_LIST))
 	%BoxButton.toggled.connect(func(_on: bool) -> void: update_state())
+	%HullButton.toggled.connect(func(_on: bool) -> void: update_state())
 	%NoneButton.toggled.connect(func(_on: bool) -> void: update_state())
 	%GroundCheck.toggled.connect(func(_on: bool) -> void: update_state())
 	%NameEdit.text_changed.connect(func(_text: String) -> void: update_state())
@@ -159,8 +172,10 @@ func _ready() -> void:
 			replace_requested.emit(_chosen_asset, _replace_target, get_replace_zone()))
 	%ReplaceHintLabel.text = REPLACE_HINT
 	%EditBoxButton.button_group = _edit_group
+	%EditHullButton.button_group = _edit_group
 	%EditNoneButton.button_group = _edit_group
 	%EditBoxButton.toggled.connect(func(_on: bool) -> void: _on_edit_input())
+	%EditHullButton.toggled.connect(func(_on: bool) -> void: _on_edit_input())
 	%EditNoneButton.toggled.connect(func(_on: bool) -> void: _on_edit_input())
 	%EditGroundCheck.toggled.connect(func(_on: bool) -> void: _on_edit_input())
 	%EditNameEdit.text_changed.connect(func(_text: String) -> void: _on_edit_input())
@@ -197,6 +212,8 @@ func get_hint_text() -> String:
 ## Liste und Kategorien neu einlesen; Wahl und Eingaben bleiben, soweit es
 ## sie noch gibt. Seit #163 auch die Liste der vorhandenen Assets.
 func refresh() -> void:
+	# Ein Modell kann inzwischen neu eingelesen sein: Hüllen neu berechnen.
+	_hull_cache.clear()
 	_models = AssetWrapper.list_models(_inbox_dir, _root_dir) if _inbox_dir != "" else []
 	%InboxLabel.text = INBOX_TEXT % BuildSaver.display_path(_inbox_dir)
 	for child in %Models.get_children():
@@ -269,7 +286,17 @@ func set_category(category: String) -> void:
 
 func set_collision(collision: StringName) -> void:
 	%BoxButton.button_pressed = collision == AssetWrapper.COLLISION_BOX
+	%HullButton.button_pressed = collision == AssetWrapper.COLLISION_HULL
 	%NoneButton.button_pressed = collision == AssetWrapper.COLLISION_NONE
+
+
+## Gewählte Kollision aus den ChoiceButtons (sonst Kiste).
+static func _collision_of(hull: Button, none: Button) -> StringName:
+	if hull.button_pressed:
+		return AssetWrapper.COLLISION_HULL
+	if none.button_pressed:
+		return AssetWrapper.COLLISION_NONE
+	return AssetWrapper.COLLISION_BOX
 
 
 func set_ground_snap(on: bool) -> void:
@@ -296,13 +323,49 @@ func get_category() -> String:
 func get_form() -> Dictionary:
 	return {"model": _chosen, "name": %NameEdit.text, "category": get_category(),
 			"category_name": %NewCategoryEdit.text.strip_edges() if _is_new_category() else "",
-			"collision": AssetWrapper.COLLISION_NONE if %NoneButton.button_pressed else AssetWrapper.COLLISION_BOX,
+			"collision": _collision_of(%HullButton, %NoneButton),
 			"ground_snap": %GroundCheck.button_pressed}
 
 
-## Grund, warum „Anlegen“ gesperrt ist, oder "".
+## Grund, warum „Anlegen“ gesperrt ist, oder "". Bei „Genau“ ohne sichtbare
+## Meshes AssetWrapper.NO_MESH (#168).
 func get_error() -> String:
-	return AssetWrapper.validate(get_form(), _root_dir, _catalog)
+	var form := get_form()
+	var error := AssetWrapper.validate(form, _root_dir, _catalog)
+	if error == "" and form["collision"] == AssetWrapper.COLLISION_HULL \
+			and (get_hull_info(_chosen)["points"] as PackedVector3Array).is_empty():
+		return AssetWrapper.NO_MESH
+	return error
+
+
+## Hülle eines Modells wie AssetWrapper.hull (Versatz: Unterkante auf y = 0,
+## wie beim Anlegen; offset überschreibt ihn), je Modell und Versatz nur
+## einmal berechnet.
+func get_hull_info(glb_path: String, offset := NAN) -> Dictionary:
+	if glb_path == "":
+		return {"points": PackedVector3Array(), "simplified": false}
+	var lift := AssetWrapper.ground_offset(AssetWrapper.measure(glb_path)) if is_nan(offset) else offset
+	var key := "%s|%s" % [glb_path, AssetWrapper.number_text(lift)]
+	if not _hull_cache.has(key):
+		_hull_cache[key] = AssetWrapper.hull(glb_path, lift)
+		hull_computations += 1
+	return _hull_cache[key]
+
+
+## „Hülle: n Punkte“ bzw. „Hülle: 64 Punkte (vereinfacht)“; "" ohne Punkte.
+static func hull_text(info: Dictionary) -> String:
+	var count := (info.get("points", PackedVector3Array()) as PackedVector3Array).size()
+	if count == 0:
+		return ""
+	return (HULL_SIMPLIFIED_TEXT if info.get("simplified", false) else HULL_TEXT) % count
+
+
+func get_hull_text() -> String:
+	return %HullLabel.text if %HullLabel.visible else ""
+
+
+func get_collision_buttons() -> Array[Button]:
+	return [%BoxButton, %HullButton, %NoneButton]
 
 
 func get_create_button() -> Button:
@@ -333,6 +396,11 @@ func update_state() -> void:
 	var error := get_error() if _root_dir != "" else AssetWrapper.NO_MODEL
 	show_error(error)
 	%CreateButton.disabled = error != ""
+	var hull := ""
+	if %HullButton.button_pressed and _chosen != "" and AssetWrapper.is_imported(_chosen):
+		hull = hull_text(get_hull_info(_chosen))
+	%HullLabel.text = hull
+	%HullLabel.visible = hull != ""
 
 
 # --- Ansicht „Vorhandene“ (#163) -----------------------------------------------------
@@ -433,6 +501,7 @@ func update_detail() -> void:
 		%ReplaceButton.disabled = true
 		%EditApplyButton.disabled = true
 		_edit_source = ""
+		_edit_info = {}
 		return
 	var path := String(item["path"])
 	%DetailNameLabel.text = String(item["name"])
@@ -481,7 +550,7 @@ func get_delete_button() -> Button:
 ## Eingaben des Bereichs „Bearbeiten“: {"name", "collision", "ground_snap"}.
 func get_edit_form() -> Dictionary:
 	return {"name": %EditNameEdit.text,
-			"collision": AssetWrapper.COLLISION_NONE if %EditNoneButton.button_pressed else AssetWrapper.COLLISION_BOX,
+			"collision": _collision_of(%EditHullButton, %EditNoneButton),
 			"ground_snap": %EditGroundCheck.button_pressed}
 
 
@@ -492,6 +561,7 @@ func set_edit_name(text: String) -> void:
 
 func set_edit_collision(collision: StringName) -> void:
 	%EditBoxButton.button_pressed = collision == AssetWrapper.COLLISION_BOX
+	%EditHullButton.button_pressed = collision == AssetWrapper.COLLISION_HULL
 	%EditNoneButton.button_pressed = collision == AssetWrapper.COLLISION_NONE
 
 
@@ -518,7 +588,11 @@ func get_edit_name_edit() -> LineEdit:
 
 
 func get_edit_collision_buttons() -> Array[Button]:
-	return [%EditBoxButton, %EditNoneButton]
+	return [%EditBoxButton, %EditHullButton, %EditNoneButton]
+
+
+func get_edit_hull_text() -> String:
+	return %EditHullLabel.text if %EditHullLabel.visible else ""
 
 
 func get_edit_ground_check() -> CheckButton:
@@ -533,15 +607,18 @@ func _update_edit(item: Dictionary) -> void:
 	if path != _edit_source:
 		_edit_source = path
 		var info := AssetWrapper.read_wrapper(path) if item.get("wrapper", false) else {}
+		_edit_info = info
 		%EditNameEdit.text = String(item["name"])
 		var collision: StringName = info.get("collision",
 				AssetWrapper.COLLISION_BOX if item.get("collision", false) else AssetWrapper.COLLISION_NONE)
 		%EditBoxButton.set_pressed_no_signal(collision == AssetWrapper.COLLISION_BOX)
+		%EditHullButton.set_pressed_no_signal(collision == AssetWrapper.COLLISION_HULL)
 		%EditNoneButton.set_pressed_no_signal(collision == AssetWrapper.COLLISION_NONE)
 		%EditGroundCheck.set_pressed_no_signal(bool(info.get("ground_snap", false)))
 		var locked := AssetWrapper.edit_lock(path, _root_dir) != ""
 		%EditNameEdit.editable = not locked and AssetWrapper.entry_name(path, _catalog) == ""
 		%EditBoxButton.disabled = locked
+		%EditHullButton.disabled = locked
 		%EditNoneButton.disabled = locked
 		%EditGroundCheck.disabled = locked
 	_update_edit_state()
@@ -560,6 +637,21 @@ func _update_edit_state() -> void:
 	%EditErrorLabel.text = shown
 	%EditErrorLabel.visible = shown != ""
 	%EditApplyButton.disabled = error != ""
+	_update_edit_hull()
+
+
+## „Hülle: n Punkte“ im Bereich „Bearbeiten“ (#168): bei einer Hülle aus der
+## Datei deren Punkte (sie bleiben beim Übernehmen unverändert), sonst die
+## Hülle aus dem Modell (einmal berechnet, siehe get_hull_info).
+func _update_edit_hull() -> void:
+	var text := ""
+	if %EditHullButton.button_pressed and not _edit_info.is_empty():
+		if _edit_info.get("collision") == AssetWrapper.COLLISION_HULL:
+			text = hull_text({"points": _edit_info["points"], "simplified": false})
+		else:
+			text = hull_text(get_hull_info(String(_edit_info["model"]), float(_edit_info["model_offset"])))
+	%EditHullLabel.text = text
+	%EditHullLabel.visible = text != ""
 
 
 func _on_edit_input() -> void:
