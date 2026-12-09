@@ -27,6 +27,14 @@ func _build_input() -> void:
 	_fill("")
 
 
+## Einträge neu setzen (#176, z. B. nach einem neuen NPC): [{"id",
+## "label"}]. Die Wahl bleibt; ein Wert, den es nicht mehr gibt, steht als
+## „id (fehlt)“ in der Liste.
+func set_options(options: Array) -> void:
+	_options = options
+	_fill(get_text())
+
+
 ## Eintrag mit dieser ID wählen und übernehmen (Tests, Tour).
 func choose(id: String) -> bool:
 	return submit(id)
